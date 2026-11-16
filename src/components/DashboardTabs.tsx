@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ComponentRef } from 'react'
 import { AccessibilityInfo, Animated, Easing, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import * as Haptics from 'expo-haptics'
 import { Activity, BarChart3, Building2, ClipboardCheck, FileText, Hospital, LayoutDashboard, type LucideIcon } from 'lucide-react-native'
@@ -73,7 +73,7 @@ function SegmentTabs({ tabs, value, onChange }: Props) {
 }
 
 function ScrollTabs({ tabs, value, onChange }: Props) {
-  const scrollRef = useRef<ScrollView>(null)
+  const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null)
   const frames = useRef<Record<string, { x: number; width: number }>>({})
   const thumbX = useRef(new Animated.Value(0)).current
   const thumbW = useRef(new Animated.Value(0)).current
@@ -100,8 +100,7 @@ function ScrollTabs({ tabs, value, onChange }: Props) {
       thumbX.setValue(frame.x)
       thumbW.setValue(frame.width)
     }
-    const scroller = scrollRef.current as { scrollTo?: (options: { x: number; animated: boolean }) => void } | null
-    scroller?.scrollTo?.({ x: Math.max(0, frame.x - 24), animated: glide })
+    scrollRef.current?.scrollTo({ x: Math.max(0, frame.x - 24), animated: glide })
   }
 
   useEffect(() => {
