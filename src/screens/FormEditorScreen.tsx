@@ -1,0 +1,1761 @@
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { FlatList, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { FlashList, type FlashListRef, type ListRenderItem } from '@shopify/flash-list'
+import type { NativeStackScreenProps } from '@react-navigation/native-stack'
+import {
+  Building2,
+  Check,
+  ChevronDown,
+  ChevronRight,
+  ChevronUp,
+  FolderOpen,
+  ListTodo,
+  Plus,
+  RefreshCw,
+  Save,
+  Search,
+  Trash2,
+  Type,
+  X,
+} from 'lucide-react-native'
+import { cachedCatalog, invalidateCatalog, loadCatalog } from '../api/catalog'
+import { errorText, readData } from '../api/client'
+import { cachedForm, loadFormDetail, rememberFormDetail } from '../api/formCache'
+import {
+  IDENTIFICATION_INPUT_TYPES,
+  INPUT_TYPES,
+  blankIdentificationField,
+  choiceType,
+  groupLabelOf,
+  identificationFieldsOf,
+  identificationPreview,
+  niceName,
+  optionTone,
+  questionList,
+  upper,
+  withNotesLast,
+  type FormModel,
+  type FormVisibilityRule,
+  type IdentificationFieldDef,
+  type IdentificationInputType,
+  type InputType,
+  type OptionTone,
+  type Sector,
+  type VisibilityEffect,
+} from '../api/types'
+import { FadeIn, PressableScale, Skeleton, SlidingSegment, Toggle } from '../components/motion'
+import { AlertBox, Choice, Field, FooterBar, PrimaryButton, Sheet, TopBar, layout } from '../components/ui'
+import type { FormsStack } from '../navigation/types'
+import { colors, font, radius, shadowSoft } from '../theme'
+
+type Props = NativeStackScreenProps<FormsStack, 'FormEditor'>
+type EditorTab = 'modelo' | 'perguntas' | 'regras'
+
+type DraftQuestion = {
+  key: string
+  id?: number
+  text: string
+  group_name: string | null
+  group_name_slim: string | null
+  input_type: InputType
+  required: boolean
+  active: boolean
+  options: string[]
+}
+
+type DraftRule = {
+  key: string
+  name: string
+  effect: VisibilityEffect
+  sectorIds: number[]
+  questionIds: number[]
+  /** Padrão legado (Centro Cirúrgico); se preenchido, salva como sector_pattern. */
+  pattern?: string | null
+}
+
+const TAB_OPTIONS: EditorTab[] = ['modelo', 'perguntas', 'regras']
+const TAB_LABEL: Record<EditorTab, string> = { modelo: 'Modelo', perguntas: 'Perguntas', regras: 'Regras' }
+const EFFECT_OPTIONS: { value: VisibilityEffect; label: string }[] = [
+  { value: 'hide', label: 'Esconder' },
+  { value: 'show_only', label: 'Mostrar só' },
+]
+const MAPS_OPTIONS: { value: string; label: string }[] = [
+  { value: '', label: 'Nenhum (só neste form)' },
+  { value: 'patient', label: 'Paciente (busca/lista)' },
+  { value: 'sector', label: 'Setor (filtro)' },
+  { value: 'attendance', label: 'Atendimento (busca)' },
+]
+
+const OPTION_WELL: Record<OptionTone, { bg: string; ink: string }> = {
+  yes: { bg: colors.okSoft, ink: colors.ok },
+  no: { bg: colors.dangerSoft, ink: colors.danger },
+  na: { bg: colors.fill, ink: colors.muted },
+  neutral: { bg: colors.navySoft, ink: colors.navy },
+}
+
+function keyOf(): string {
+  return `${Date.now()}-${Math.random().toString(16).slice(2)}`
+}
+
+function blankRule(): DraftRule {
+  return {
+    key: keyOf(),
+    name: '',
+    effect: 'hide',
+    sectorIds: [],
+    questionIds: [],
+    pattern: null,
+  }
+}
+
+function rulesFromForm(rules: FormVisibilityRule[] | undefined): DraftRule[] {
+  return (rules ?? []).map((rule) => ({
+    key: keyOf(),
+    name: rule.name,
+    effect: rule.effect,
+    sectorIds: rule.match_type === 'sector_in' ? [...(rule.match_value.sector_ids ?? [])] : [],
+    questionIds: [...(rule.question_ids ?? [])],
+    pattern: rule.match_type === 'sector_pattern' ? rule.match_value.pattern ?? null : null,
+  }))
+}
+
+function blankQuestion(input_type: InputType = 'text'): DraftQuestion {
+  return {
+    key: keyOf(),
+    text: '',
+    group_name: null,
+    group_name_slim: null,
+    input_type,
+    required: false,
+    active: true,
+    options: choiceType(input_type) ? ['Conforme', 'Não conforme', 'Não se aplica'] : [''],
+  }
+}
+
+/** Meta 1…N, depois riscos (Flebite → Bronco → Nutricional → Alergia), depois o restante. */
+function groupRank(label: string): [number, string] {
+  const text = label.trim()
+  const meta = text.match(/^meta\s*([\d.]+)/i)
+  if (meta) return [0, meta[1]]
+  const riskOrder: Record<string, string> = {
+    'risco flebite': '1',
+    'risco broncoaspiração': '2',
+    'risco broncoaspiracao': '2',
+    'risco nutricional': '3',
+    'risco alergia': '4',
+  }
+  const riskKey = text.toLocaleLowerCase('pt-BR')
+  if (riskOrder[riskKey] || /^risco\b/i.test(text) || /^gerenciamento de risco/i.test(text)) {
+    return [1, riskOrder[riskKey] ?? riskKey]
+  }
+  return [2, riskKey]
+}
+
+function compareGroupLabels(a: string, b: string): number {
+  const left = groupRank(a)
+  const right = groupRank(b)
+  if (left[0] !== right[0]) return left[0] - right[0]
+  return left[1].localeCompare(right[1], 'pt-BR', { numeric: true, sensitivity: 'base' })
+}
+
+function typeLabel(value: InputType): string {
+  return INPUT_TYPES.find((type) => type.value === value)?.label ?? value
+}
+
+export function FormEditorScreen({ route, navigation }: Props) {
+  const formId = route.params.id
+  const editing = typeof formId === 'number'
+  const [tab, setTab] = useState<EditorTab>(editing ? 'perguntas' : 'modelo')
+  const [name, setName] = useState('')
+  const [sectorId, setSectorId] = useState('')
+  const [allowedIds, setAllowedIds] = useState<number[]>([])
+  const [sectorsOpen, setSectorsOpen] = useState(false)
+  const [typeOpen, setTypeOpen] = useState(false)
+  const [active, setActive] = useState(true)
+  const [idFields, setIdFields] = useState<IdentificationFieldDef[]>([
+    { ...blankIdentificationField(), key: 'attendance', label: 'Atendimento', maps_to: 'attendance', required: false },
+    { ...blankIdentificationField(), key: 'patient', label: 'Paciente', maps_to: 'patient', required: false },
+    { ...blankIdentificationField(), key: 'sector', label: 'Setor', input_type: 'select', options_source: 'sectors', maps_to: 'sector', required: false },
+  ])
+  const [questions, setQuestions] = useState<DraftQuestion[]>([blankQuestion('radio')])
+  const [rules, setRules] = useState<DraftRule[]>([])
+  const [expandedKey, setExpandedKey] = useState<string | null>(null)
+  const [expandedRuleKey, setExpandedRuleKey] = useState<string | null>(null)
+  const [sectors, setSectors] = useState<Sector[]>(() => cachedCatalog()?.sectors ?? [])
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+  const [pending, setPending] = useState(false)
+  const [loading, setLoading] = useState(editing)
+  const list = useRef<FlashListRef<DraftQuestion>>(null)
+  const questionsRef = useRef(questions)
+  questionsRef.current = questions
+
+  useEffect(() => {
+    loadCatalog()
+      .then((catalog) => setSectors(catalog.sectors))
+      .catch((caught) => setError(errorText(caught)))
+  }, [])
+
+  useEffect(() => {
+    if (!editing) return
+    let alive = true
+
+    function applyForm(form: FormModel) {
+      setName(form.name)
+      const allowed = form.sector_ids ?? []
+      const defaultId = form.sector?.id
+      setAllowedIds(allowed)
+      setSectorId(defaultId && (allowed.length === 0 || allowed.includes(defaultId)) ? String(defaultId) : '')
+      setActive(form.active)
+      setIdFields(identificationFieldsOf(form).map((field) => ({ ...field, options: field.options ?? [], option_ids: field.option_ids ?? [] })))
+      const loaded = questionList(form, { includeInactive: true })
+      const next = loaded.length
+        ? loaded.map((question) => ({
+            key: keyOf(),
+            id: question.id,
+            text: question.text,
+            group_name: question.group_name ?? null,
+            group_name_slim: question.group_name_slim ?? null,
+            input_type: question.input_type,
+            required: question.required,
+            active: question.active !== false,
+            options: question.options?.length ? question.options.map((option) => option.label) : [''],
+          }))
+        : [blankQuestion('radio')]
+      setQuestions(next)
+      setRules(rulesFromForm(form.visibility_rules))
+      setExpandedKey(null)
+      setExpandedRuleKey(null)
+    }
+
+    const known = cachedForm(formId)
+    if (known) {
+      applyForm(known)
+      setLoading(false)
+    }
+    loadFormDetail(formId)
+      .then((form) => {
+        if (!alive || form === known) return
+        applyForm(form)
+        if (known) setNotice('Este modelo mudou em outro aparelho. Carregamos a versão mais recente.')
+      })
+      .catch((caught) => {
+        if (alive && !known) setError(errorText(caught))
+      })
+      .finally(() => {
+        if (alive) setLoading(false)
+      })
+    return () => {
+      alive = false
+    }
+  }, [editing, formId])
+
+  const update = useCallback((key: string, patch: Partial<DraftQuestion>) => {
+    setQuestions((current) =>
+      current.map((question) => {
+        if (question.key !== key) return question
+        const next = { ...question, ...patch }
+        if (patch.input_type && patch.input_type !== question.input_type) {
+          if (choiceType(patch.input_type) && !choiceType(question.input_type)) {
+            next.options = ['Conforme', 'Não conforme', 'Não se aplica']
+          } else if (!choiceType(patch.input_type)) {
+            next.options = ['']
+          }
+        }
+        return next
+      }),
+    )
+  }, [])
+
+  const moveQuestion = useCallback((key: string, direction: -1 | 1) => {
+    setQuestions((current) => {
+      const index = current.findIndex((question) => question.key === key)
+      const target = index + direction
+      if (index < 0 || target < 0 || target >= current.length) return current
+      const next = [...current]
+      const [item] = next.splice(index, 1)
+      next.splice(target, 0, item)
+      return next
+    })
+  }, [])
+
+  const setQuestionActive = useCallback((key: string, active: boolean) => {
+    setQuestions((current) => {
+      const target = current.find((item) => item.key === key)
+      if (!target) return current
+      if (!active) {
+        // Pergunta ainda não salva: pode sair da lista.
+        if (!target.id) {
+          const next = current.filter((item) => item.key !== key)
+          return next.length ? next : current
+        }
+        const activeCount = current.filter((item) => item.active !== false).length
+        if (activeCount <= 1) return current
+      }
+      return current.map((item) => (item.key === key ? { ...item, active } : item))
+    })
+    setExpandedKey(null)
+  }, [])
+
+  const toggleQuestion = useCallback((key: string) => {
+    setExpandedKey((current) => (current === key ? null : key))
+  }, [])
+
+  const revealQuestion = useCallback((key: string) => {
+    setTimeout(() => {
+      const index = questionsRef.current.findIndex((question) => question.key === key)
+      if (index >= 0) void list.current?.scrollToIndex({ index, animated: true, viewOffset: -8 })
+    }, 240)
+  }, [])
+
+  function addQuestion(input_type: InputType) {
+    const question = blankQuestion(input_type)
+    setQuestions((current) => [...current, question])
+    setExpandedKey(question.key)
+    setTypeOpen(false)
+    setTab('perguntas')
+    revealQuestion(question.key)
+  }
+
+  function toggleAllowed(id: number) {
+    setAllowedIds((current) => {
+      const next = current.includes(id) ? current.filter((item) => item !== id) : [...current, id]
+      if (next.length && sectorId && !next.includes(Number(sectorId))) setSectorId('')
+      return next
+    })
+  }
+
+  const defaultSectors = allowedIds.length ? sectors.filter((sector) => allowedIds.includes(sector.id)) : sectors
+  const allowedSummary = allowedIds.length
+    ? sectors
+        .filter((sector) => allowedIds.includes(sector.id))
+        .map((sector) => upper(sector.name))
+        .join(' · ')
+    : 'Todos os setores'
+
+  const idSummary = useMemo(
+    () => identificationPreview({ identification_fields: idFields } as FormModel),
+    [idFields],
+  )
+
+  function updateIdField(key: string, patch: Partial<IdentificationFieldDef>) {
+    setIdFields((current) =>
+      current.map((field) => {
+        if (field.key !== key) return field
+        const next = { ...field, ...patch }
+        if (patch.maps_to === 'sector' || patch.options_source === 'sectors') {
+          next.input_type = 'select'
+          next.options_source = 'sectors'
+        }
+        if (patch.input_type && patch.input_type !== 'select' && next.options_source !== 'sectors') {
+          next.options_source = null
+          next.options = []
+        }
+        if (patch.input_type === 'select' && next.options_source !== 'sectors') {
+          next.options_source = 'static'
+          if (!next.options?.length) next.options = [{ value: '1', label: 'Opção 1' }]
+        }
+        return next
+      }),
+    )
+  }
+
+  function rulesPayload(): FormVisibilityRule[] {
+    return rules.map((rule) => {
+      const usePattern = Boolean(rule.pattern?.trim())
+      return {
+        name: rule.name.trim() || (rule.effect === 'show_only' ? 'Mostrar perguntas no setor' : 'Esconder perguntas no setor'),
+        match_type: usePattern ? 'sector_pattern' : 'sector_in',
+        match_value: usePattern ? { pattern: rule.pattern!.trim() } : { sector_ids: rule.sectorIds },
+        effect: rule.effect,
+        active: true,
+        question_ids: rule.questionIds,
+      }
+    })
+  }
+
+  function payload(includeQuestions: boolean) {
+    return {
+      name: name.trim(),
+      sector_id: sectorId ? Number(sectorId) : null,
+      sector_ids: allowedIds,
+      active,
+      identification_fields: idFields
+        .filter((field) => field.label.trim())
+        .map((field, index) => ({
+          key: field.key,
+          label: field.label.trim(),
+          input_type: field.input_type,
+          required: field.required,
+          position: index,
+          col_size: field.col_size ?? 'col-md-4',
+          placeholder: field.placeholder ?? null,
+          icon: field.icon ?? null,
+          options_source: field.maps_to === 'sector' ? 'sectors' : field.input_type === 'select' ? field.options_source || 'static' : null,
+          option_ids: field.option_ids ?? [],
+          options:
+            field.input_type === 'select' && field.options_source !== 'sectors'
+              ? (field.options ?? []).filter((option) => String(option.value).trim() && String(option.label).trim())
+              : [],
+          maps_to: field.maps_to ?? null,
+        })),
+      ...(includeQuestions
+        ? {
+            questions: withNotesLast(questions).map((question) => ({
+              ...(question.id ? { id: question.id } : {}),
+              text: question.text.trim(),
+              group_name: question.group_name?.trim() || null,
+              group_name_slim: question.group_name_slim?.trim() || null,
+              input_type: question.input_type,
+              required: question.required,
+              active: question.active !== false,
+              ...(choiceType(question.input_type)
+                ? { options: question.options.map((option) => option.trim()).filter(Boolean).map((label) => ({ label })) }
+                : {}),
+            })),
+          }
+        : {}),
+      ...(editing ? { visibility_rules: rulesPayload() } : {}),
+    }
+  }
+
+  function validate(): string | null {
+    if (!name.trim()) {
+      setTab('modelo')
+      return 'Informe o nome do formulário.'
+    }
+    if (questions.length === 0) {
+      setTab('perguntas')
+      return 'Inclua ao menos uma pergunta.'
+    }
+    if (!questions.some((question) => question.active !== false)) {
+      setTab('perguntas')
+      return 'Mantenha ao menos uma pergunta ativa.'
+    }
+    for (const [index, question] of questions.entries()) {
+      if (question.active === false) continue
+      if (!question.text.trim()) {
+        setTab('perguntas')
+        setExpandedKey(question.key)
+        revealQuestion(question.key)
+        return `Informe o texto da pergunta ${index + 1}.`
+      }
+      if (choiceType(question.input_type) && question.options.map((option) => option.trim()).filter(Boolean).length === 0) {
+        setTab('perguntas')
+        setExpandedKey(question.key)
+        revealQuestion(question.key)
+        return `A pergunta ${index + 1} precisa de ao menos uma opção.`
+      }
+    }
+    if (editing) {
+      for (const [index, rule] of rules.entries()) {
+        if (!rule.pattern?.trim() && rule.sectorIds.length === 0) {
+          setTab('regras')
+          setExpandedRuleKey(rule.key)
+          return `A regra ${index + 1} precisa de ao menos um setor.`
+        }
+        if (rule.questionIds.length === 0) {
+          setTab('regras')
+          setExpandedRuleKey(rule.key)
+          return `A regra ${index + 1} precisa de ao menos uma pergunta.`
+        }
+      }
+    }
+    return null
+  }
+
+  async function save() {
+    const invalid = validate()
+    if (invalid) {
+      setNotice('')
+      setError(invalid)
+      return
+    }
+    setPending(true)
+    setError('')
+    setNotice('')
+    const path = editing ? `/api/v1/formularios/forms/${formId}` : '/api/v1/formularios/forms'
+    const method = editing ? 'PUT' : 'POST'
+    try {
+      const saved = await readData<FormModel>(path, { method, body: JSON.stringify(payload(true)) })
+      rememberFormDetail(saved)
+      invalidateCatalog()
+      if (!editing) navigation.replace('FormEditor', { id: saved.id })
+      else {
+        const loaded = questionList(saved, { includeInactive: true })
+        setQuestions(
+          loaded.map((question) => ({
+            key: keyOf(),
+            id: question.id,
+            text: question.text,
+            group_name: question.group_name ?? null,
+            group_name_slim: question.group_name_slim ?? null,
+            input_type: question.input_type,
+            required: question.required,
+            active: question.active !== false,
+            options: question.options?.length ? question.options.map((option) => option.label) : [''],
+          })),
+        )
+        setRules(rulesFromForm(saved.visibility_rules))
+        setNotice('Formulário atualizado.')
+      }
+    } catch (caught) {
+      setError(errorText(caught))
+    } finally {
+      setPending(false)
+    }
+  }
+
+  const showList = !loading && tab === 'perguntas'
+  const count = questions.length
+  const activeCount = questions.filter((question) => question.active !== false).length
+  const alerts = (
+    <>
+      {error ? <AlertBox tone="error" message={error} /> : null}
+      {notice ? <AlertBox tone="ok" message={notice} /> : null}
+    </>
+  )
+
+  const questionType = useCallback((item: DraftQuestion) => (item.key === expandedKey ? 'open' : 'closed'), [expandedKey])
+
+  const renderQuestion = useCallback<ListRenderItem<DraftQuestion>>(
+    ({ item, index }) => {
+      const previous = index > 0 ? questions[index - 1].group_name : null
+      return (
+        <QuestionRow
+          activeCount={activeCount}
+          count={count}
+          index={index}
+          open={item.key === expandedKey}
+          question={item}
+          showGroup={Boolean(item.group_name?.trim()) && item.group_name !== previous}
+          onMove={moveQuestion}
+          onSetActive={setQuestionActive}
+          onToggle={toggleQuestion}
+          onUpdate={update}
+        />
+      )
+    },
+    [activeCount, count, expandedKey, moveQuestion, questions, setQuestionActive, toggleQuestion, update],
+  )
+
+  return (
+    <View style={layout.page}>
+      <TopBar title={editing ? 'Editar formulário' : 'Novo formulário'} onBack={() => navigation.goBack()} />
+
+      <View style={styles.tabsWrap}>
+        <SlidingSegment
+          compact
+          options={TAB_OPTIONS}
+          value={tab}
+          onChange={setTab}
+          render={(option, on) => (
+            <Text style={[styles.tabText, on && styles.tabTextOn]}>
+              {TAB_LABEL[option]}
+              {option === 'perguntas' ? ` · ${activeCount}` : ''}
+              {option === 'regras' && editing ? ` · ${rules.length}` : ''}
+            </Text>
+          )}
+        />
+      </View>
+
+      {showList ? (
+        <View style={styles.listWrap}>
+          <FlashList
+            ref={list}
+            contentContainerStyle={styles.listContent}
+            data={questions}
+            drawDistance={600}
+            extraData={expandedKey}
+            getItemType={questionType}
+            keyExtractor={questionKey}
+            keyboardShouldPersistTaps="handled"
+            renderItem={renderQuestion}
+            showsVerticalScrollIndicator={false}
+            ListHeaderComponent={
+              <View style={styles.listHead}>
+                {alerts}
+                <View style={styles.listMeta}>
+                  <Text style={styles.listTitle}>
+                    {activeCount} ativa{activeCount === 1 ? '' : 's'}
+                    {count > activeCount ? ` · ${count - activeCount} desativada${count - activeCount === 1 ? '' : 's'}` : ''}
+                  </Text>
+                  <Text style={styles.listHint}>Toque para editar. Desativar esconde na avaliação sem apagar o histórico.</Text>
+                </View>
+              </View>
+            }
+            ListFooterComponent={
+              <PressableScale style={styles.addQuestion} onPress={() => setTypeOpen(true)}>
+                <Plus color={colors.navy} size={18} strokeWidth={2.5} />
+                <Text style={styles.addQuestionText}>Adicionar pergunta</Text>
+              </PressableScale>
+            }
+          />
+        </View>
+      ) : (
+      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+        {alerts}
+
+        {loading ? (
+          <View style={styles.skeletonBlock}>
+            <Skeleton height={18} width={140} />
+            <Skeleton height={52} radius={16} style={styles.gap} />
+            <Skeleton height={52} radius={16} style={styles.gap} />
+            <Skeleton height={120} radius={16} style={styles.gap} />
+          </View>
+        ) : null}
+
+        {!loading && tab === 'modelo' ? (
+          <FadeIn style={styles.stack}>
+            <View style={styles.block}>
+              <Text style={styles.blockTitle}>Dados do modelo</Text>
+              <Field icon={Type} label="Nome" maxLength={255} placeholder="Ex: Checklist de admissão" value={name} variant="fill" onChangeText={setName} />
+              <Choice
+                icon={Building2}
+                label="Setor de referência"
+                value={sectorId}
+                variant="fill"
+                onChange={setSectorId}
+                options={[{ value: '', label: 'SEM SETOR' }, ...defaultSectors.map((sector) => ({ value: String(sector.id), label: upper(sector.name) }))]}
+              />
+              <ToggleRow hint="Disponível para novas avaliações" label="Ativo" value={active} onChange={setActive} />
+            </View>
+
+            <View style={styles.block}>
+              <Text style={styles.blockTitle}>Identificação na avaliação</Text>
+              <Text style={styles.blockHint}>Campos dinâmicos por formulário. Agora: {idSummary}.</Text>
+              {idFields.map((field, index) => (
+                <View key={field.key} style={[styles.idFieldCard, index > 0 && styles.modeRowGap]}>
+                  <View style={styles.idFieldHead}>
+                    <Text style={styles.modeLabel}>Campo {index + 1}</Text>
+                    <PressableScale
+                      accessibilityLabel="Remover campo"
+                      hitSlop={8}
+                      onPress={() => setIdFields((current) => current.filter((item) => item.key !== field.key))}
+                    >
+                      <Trash2 color={colors.danger} size={16} strokeWidth={2.2} />
+                    </PressableScale>
+                  </View>
+                  <Field
+                    label="Rótulo"
+                    placeholder="Ex: Leito"
+                    value={field.label}
+                    variant="fill"
+                    onChangeText={(label) => updateIdField(field.key, { label })}
+                  />
+                  <Choice
+                    label="Tipo"
+                    value={field.input_type}
+                    variant="fill"
+                    onChange={(value) => updateIdField(field.key, { input_type: value as IdentificationInputType })}
+                    options={IDENTIFICATION_INPUT_TYPES.map((type) => ({ value: type.value, label: type.label }))}
+                  />
+                  <Choice
+                    label="Espelhar em"
+                    value={field.maps_to ?? ''}
+                    variant="fill"
+                    onChange={(value) =>
+                      updateIdField(field.key, {
+                        maps_to: (value || null) as IdentificationFieldDef['maps_to'],
+                        options_source: value === 'sector' ? 'sectors' : field.options_source,
+                      })
+                    }
+                    options={MAPS_OPTIONS}
+                  />
+                  <ToggleRow hint="Exigir preenchimento para salvar" label="Obrigatório" value={field.required} onChange={(required) => updateIdField(field.key, { required })} />
+                  {field.input_type === 'select' && field.options_source !== 'sectors' && field.maps_to !== 'sector' ? (
+                    <Field
+                      label="Opções (uma por linha: valor|rótulo)"
+                      multiline
+                      placeholder={'1|Manhã\n2|Tarde'}
+                      value={(field.options ?? []).map((option) => `${option.value}|${option.label}`).join('\n')}
+                      variant="fill"
+                      onChangeText={(text) =>
+                        updateIdField(field.key, {
+                          options: text
+                            .split('\n')
+                            .map((line) => line.trim())
+                            .filter(Boolean)
+                            .map((line) => {
+                              const [value, ...rest] = line.split('|')
+                              const label = rest.join('|').trim() || value.trim()
+                              return { value: value.trim(), label }
+                            }),
+                          options_source: 'static',
+                        })
+                      }
+                    />
+                  ) : null}
+                </View>
+              ))}
+              <PressableScale
+                scaleTo={0.98}
+                style={styles.addIdField}
+                onPress={() => setIdFields((current) => [...current, blankIdentificationField()])}
+              >
+                <Plus color={colors.navy} size={16} strokeWidth={2.4} />
+                <Text style={styles.addIdFieldText}>Adicionar campo</Text>
+              </PressableScale>
+              {idFields.some((field) => field.maps_to === 'sector' || field.options_source === 'sectors') ? (
+                <PressableScale scaleTo={0.985} style={styles.allowed} onPress={() => setSectorsOpen(true)}>
+                  <Building2 color={colors.navy} size={16} strokeWidth={2} />
+                  <View style={styles.allowedCopy}>
+                    <Text style={styles.allowedLabel}>Setores na avaliação</Text>
+                    <Text numberOfLines={2} style={styles.allowedValue}>
+                      {allowedSummary}
+                    </Text>
+                  </View>
+                  {allowedIds.length ? <Text style={styles.allowedCount}>{allowedIds.length}</Text> : null}
+                  <ChevronRight color={colors.faint} size={16} strokeWidth={2} />
+                </PressableScale>
+              ) : null}
+            </View>
+
+            <PressableScale style={styles.jump} onPress={() => setTab('perguntas')}>
+              <Text style={styles.jumpText}>Ir para perguntas</Text>
+              <ChevronRight color={colors.navy} size={16} strokeWidth={2.4} />
+            </PressableScale>
+          </FadeIn>
+        ) : null}
+
+        {!loading && tab === 'regras' ? (
+          <FadeIn style={styles.stack}>
+            {!editing ? (
+              <View style={styles.block}>
+                <Text style={styles.blockTitle}>Regras por setor</Text>
+                <Text style={styles.blockHint}>Salve o formulário primeiro para definir quando cada pergunta aparece.</Text>
+              </View>
+            ) : (
+              <>
+                <View style={styles.block}>
+                  <Text style={styles.blockTitle}>Quando → Então</Text>
+                  <Text style={styles.blockHint}>
+                    Ex.: no Centro Cirúrgico, esconder perguntas de enfermaria — ou mostrar só as que importam.
+                  </Text>
+                </View>
+                {rules.map((rule, index) => (
+                  <RuleCard
+                    key={rule.key}
+                    index={index}
+                    open={expandedRuleKey === rule.key}
+                    questions={questions}
+                    rule={rule}
+                    sectors={sectors}
+                    onRemove={() => {
+                      setRules((current) => current.filter((item) => item.key !== rule.key))
+                      setExpandedRuleKey(null)
+                    }}
+                    onToggle={() => setExpandedRuleKey((current) => (current === rule.key ? null : rule.key))}
+                    onUpdate={(patch) => setRules((current) => current.map((item) => (item.key === rule.key ? { ...item, ...patch } : item)))}
+                  />
+                ))}
+                <PressableScale
+                  scaleTo={0.98}
+                  style={styles.addQuestion}
+                  onPress={() => {
+                    const next = blankRule()
+                    setRules((current) => [...current, next])
+                    setExpandedRuleKey(next.key)
+                  }}
+                >
+                  <Plus color={colors.navy} size={18} strokeWidth={2.5} />
+                  <Text style={styles.addQuestionText}>Adicionar regra</Text>
+                </PressableScale>
+              </>
+            )}
+          </FadeIn>
+        ) : null}
+
+      </ScrollView>
+      )}
+
+      <FooterBar>
+        <PrimaryButton
+          disabled={pending || loading}
+          icon={Save}
+          loading={pending}
+          size="lg"
+          title={pending ? 'Salvando…' : 'Salvar formulário'}
+          tone="solid"
+          onPress={() => void save()}
+        />
+      </FooterBar>
+
+      <SectorAvailabilitySheet
+        allowedIds={allowedIds}
+        open={sectorsOpen}
+        sectors={sectors}
+        onClear={() => setAllowedIds([])}
+        onClose={() => setSectorsOpen(false)}
+        onToggle={toggleAllowed}
+      />
+
+      <Sheet open={typeOpen} title="Tipo da pergunta" onClose={() => setTypeOpen(false)}>
+        <Text style={styles.sheetHint}>Escolha o tipo. Você edita o texto e as opções em seguida.</Text>
+        {INPUT_TYPES.map((type) => (
+          <PressableScale key={type.value} style={styles.typePick} onPress={() => addQuestion(type.value)}>
+            <View style={styles.typePickIcon}>
+              <Plus color={colors.navy} size={16} strokeWidth={2.4} />
+            </View>
+            <Text style={styles.typePickText}>{type.label}</Text>
+            <ChevronRight color={colors.faint} size={16} strokeWidth={2.2} />
+          </PressableScale>
+        ))}
+      </Sheet>
+    </View>
+  )
+}
+
+function RuleCard({
+  rule,
+  index,
+  open,
+  sectors,
+  questions,
+  onToggle,
+  onUpdate,
+  onRemove,
+}: {
+  rule: DraftRule
+  index: number
+  open: boolean
+  sectors: Sector[]
+  questions: DraftQuestion[]
+  onToggle: () => void
+  onUpdate: (patch: Partial<DraftRule>) => void
+  onRemove: () => void
+}) {
+  const [sectorsOpen, setSectorsOpen] = useState(false)
+  const [questionsOpen, setQuestionsOpen] = useState(false)
+  const savedQuestions = useMemo(
+    () => questions.filter((question) => typeof question.id === 'number' && question.active !== false) as (DraftQuestion & { id: number })[],
+    [questions],
+  )
+  const sectorNames = useMemo(
+    () => sectors.filter((sector) => rule.sectorIds.includes(sector.id)).map((sector) => upper(sector.name)),
+    [sectors, rule.sectorIds],
+  )
+  const summary = rule.pattern?.trim()
+    ? `Centro Cirúrgico · ${rule.questionIds.length} pergunta${rule.questionIds.length === 1 ? '' : 's'}`
+    : `${sectorNames.length ? sectorNames.slice(0, 2).join(' · ') : 'Sem setor'}${sectorNames.length > 2 ? ` +${sectorNames.length - 2}` : ''} · ${rule.questionIds.length} pergunta${rule.questionIds.length === 1 ? '' : 's'}`
+
+  const toggleSector = useCallback(
+    (id: number) => {
+      onUpdate({
+        pattern: null,
+        sectorIds: rule.sectorIds.includes(id) ? rule.sectorIds.filter((item) => item !== id) : [...rule.sectorIds, id],
+      })
+    },
+    [onUpdate, rule.sectorIds],
+  )
+
+  const toggleQuestion = useCallback(
+    (id: number) => {
+      onUpdate({
+        questionIds: rule.questionIds.includes(id) ? rule.questionIds.filter((item) => item !== id) : [...rule.questionIds, id],
+      })
+    },
+    [onUpdate, rule.questionIds],
+  )
+
+  const toggleQuestionGroup = useCallback(
+    (ids: number[], select: boolean) => {
+      if (select) {
+        onUpdate({ questionIds: [...new Set([...rule.questionIds, ...ids])] })
+        return
+      }
+      const drop = new Set(ids)
+      onUpdate({ questionIds: rule.questionIds.filter((id) => !drop.has(id)) })
+    },
+    [onUpdate, rule.questionIds],
+  )
+
+  return (
+    <View style={styles.block}>
+      <Pressable accessibilityRole="button" style={styles.ruleHead} onPress={onToggle}>
+        <View style={styles.ruleHeadCopy}>
+          <Text style={styles.modeLabel}>
+            Regra {index + 1} · {rule.effect === 'show_only' ? 'Mostrar só' : 'Esconder'}
+          </Text>
+          <Text numberOfLines={2} style={styles.ruleSummary}>
+            {rule.name.trim() || summary}
+          </Text>
+          {rule.name.trim() ? (
+            <Text numberOfLines={1} style={styles.blockHint}>
+              {summary}
+            </Text>
+          ) : null}
+        </View>
+        {open ? <ChevronUp color={colors.faint} size={18} strokeWidth={2.2} /> : <ChevronDown color={colors.faint} size={18} strokeWidth={2.2} />}
+      </Pressable>
+
+      {open ? (
+        <View style={styles.ruleBody}>
+          <Field
+            label="Nome"
+            placeholder="Ex: Centro Cirúrgico"
+            value={rule.name}
+            variant="fill"
+            onChangeText={(name) => onUpdate({ name })}
+          />
+          <Choice
+            label="Efeito"
+            value={rule.effect}
+            variant="fill"
+            onChange={(value) => onUpdate({ effect: value as VisibilityEffect })}
+            options={EFFECT_OPTIONS}
+          />
+          <View style={styles.ruleSection}>
+            <Text style={styles.modeLabel}>Quando o setor for</Text>
+            {rule.pattern?.trim() ? (
+              <Text style={styles.blockHint}>Qualquer setor com “Centro Cirúrgico” no nome.</Text>
+            ) : (
+              <PressableScale scaleTo={0.985} style={styles.allowed} onPress={() => setSectorsOpen(true)}>
+                <Building2 color={colors.navy} size={16} strokeWidth={2} />
+                <View style={styles.allowedCopy}>
+                  <Text style={styles.allowedLabel}>Setores da regra</Text>
+                  <Text numberOfLines={2} style={styles.allowedValue}>
+                    {sectorNames.length ? sectorNames.join(' · ') : 'Toque para escolher'}
+                  </Text>
+                </View>
+                {rule.sectorIds.length ? <Text style={styles.allowedCount}>{rule.sectorIds.length}</Text> : null}
+                <ChevronRight color={colors.faint} size={16} strokeWidth={2} />
+              </PressableScale>
+            )}
+          </View>
+          <View style={styles.ruleSection}>
+            <Text style={styles.modeLabel}>{rule.effect === 'show_only' ? 'Perguntas que ficam' : 'Perguntas que somem'}</Text>
+            {savedQuestions.length === 0 ? (
+              <Text style={styles.blockHint}>As perguntas precisam estar salvas para entrar na regra.</Text>
+            ) : (
+              <PressableScale scaleTo={0.985} style={styles.allowed} onPress={() => setQuestionsOpen(true)}>
+                <ListTodo color={colors.navy} size={16} strokeWidth={2} />
+                <View style={styles.allowedCopy}>
+                  <Text style={styles.allowedLabel}>Perguntas da regra</Text>
+                  <Text numberOfLines={2} style={styles.allowedValue}>
+                    {rule.questionIds.length
+                      ? `${rule.questionIds.length} selecionada${rule.questionIds.length === 1 ? '' : 's'}`
+                      : 'Toque para escolher'}
+                  </Text>
+                </View>
+                {rule.questionIds.length ? <Text style={styles.allowedCount}>{rule.questionIds.length}</Text> : null}
+                <ChevronRight color={colors.faint} size={16} strokeWidth={2} />
+              </PressableScale>
+            )}
+          </View>
+          <PressableScale style={styles.ruleRemove} onPress={onRemove}>
+            <Trash2 color={colors.danger} size={16} strokeWidth={2.2} />
+            <Text style={styles.ruleRemoveText}>Remover regra</Text>
+          </PressableScale>
+        </View>
+      ) : null}
+
+      <SectorAvailabilitySheet
+        allowedIds={rule.sectorIds}
+        open={sectorsOpen}
+        sectors={sectors}
+        title="Setores da regra"
+        hint="A regra vale quando a avaliação estiver em um destes setores."
+        clearLabel="Nenhum setor"
+        doneLabel={(count) => (count ? `Usar ${count} setor${count === 1 ? '' : 'es'}` : 'Fechar')}
+        onClear={() => onUpdate({ pattern: null, sectorIds: [] })}
+        onClose={() => setSectorsOpen(false)}
+        onToggle={toggleSector}
+      />
+
+      <RuleQuestionSheet
+        open={questionsOpen}
+        questions={savedQuestions}
+        selectedIds={rule.questionIds}
+        onClose={() => setQuestionsOpen(false)}
+        onToggle={toggleQuestion}
+        onToggleGroup={toggleQuestionGroup}
+      />
+    </View>
+  )
+}
+
+type RuleQuestionListRow =
+  | { type: 'header'; key: string; title: string; ids: number[] }
+  | { type: 'question'; key: string; id: number; text: string }
+
+const RuleQuestionRow = memo(function RuleQuestionRow({
+  id,
+  text,
+  selected,
+  onToggle,
+}: {
+  id: number
+  text: string
+  selected: boolean
+  onToggle: (id: number) => void
+}) {
+  return (
+    <Pressable
+      accessibilityRole="checkbox"
+      accessibilityState={{ checked: selected }}
+      style={({ pressed }) => [styles.sectorRow, pressed && styles.sectorRowPressed]}
+      onPress={() => onToggle(id)}
+    >
+      <View style={[styles.checkBox, selected && styles.checkBoxOn]}>{selected ? <Check color={colors.white} size={12} strokeWidth={3} /> : null}</View>
+      <Text style={[styles.sectorName, selected && styles.sectorNameOn]}>{text}</Text>
+    </Pressable>
+  )
+})
+
+const RuleGroupHeader = memo(function RuleGroupHeader({
+  title,
+  ids,
+  selectedCount,
+  onToggleGroup,
+}: {
+  title: string
+  ids: number[]
+  selectedCount: number
+  onToggleGroup: (ids: number[], select: boolean) => void
+}) {
+  const allOn = selectedCount === ids.length && ids.length > 0
+  return (
+    <Pressable
+      accessibilityRole="checkbox"
+      accessibilityState={{ checked: allOn }}
+      style={({ pressed }) => [styles.ruleGroupHeader, pressed && styles.sectorRowPressed]}
+      onPress={() => onToggleGroup(ids, !allOn)}
+    >
+      <View style={[styles.checkBox, allOn && styles.checkBoxOn]}>{allOn ? <Check color={colors.white} size={12} strokeWidth={3} /> : null}</View>
+      <View style={styles.ruleQuestionCopy}>
+        <Text style={styles.ruleGroupTitle}>{title}</Text>
+        <Text style={styles.ruleGroupMeta}>
+          {selectedCount}/{ids.length} · toque para {allOn ? 'limpar' : 'marcar'} o grupo
+        </Text>
+      </View>
+    </Pressable>
+  )
+})
+
+function RuleQuestionSheet({
+  open,
+  questions,
+  selectedIds,
+  onClose,
+  onToggle,
+  onToggleGroup,
+}: {
+  open: boolean
+  questions: (DraftQuestion & { id: number })[]
+  selectedIds: number[]
+  onClose: () => void
+  onToggle: (id: number) => void
+  onToggleGroup: (ids: number[], select: boolean) => void
+}) {
+  const [query, setQuery] = useState('')
+  useEffect(() => {
+    if (!open) setQuery('')
+  }, [open])
+  const selected = useMemo(() => new Set(selectedIds), [selectedIds])
+  const rows = useMemo(() => {
+    const term = query.trim().toLocaleLowerCase('pt-BR')
+    const filtered = term
+      ? questions.filter((question) => {
+          const hay = `${question.group_name ?? ''} ${question.text}`.toLocaleLowerCase('pt-BR')
+          return hay.includes(term)
+        })
+      : questions
+
+    const groups = new Map<string, { title: string; items: (DraftQuestion & { id: number })[] }>()
+    for (const question of filtered) {
+      const title = groupLabelOf(question) || 'Geral'
+      const key = title.toLocaleLowerCase('pt-BR')
+      const bucket = groups.get(key) ?? { title, items: [] }
+      bucket.items.push(question)
+      groups.set(key, bucket)
+    }
+
+    // Meta 1→2→… (natural); outros grupos depois. Ignora position legado fora de ordem.
+    const ordered = [...groups.entries()].sort((a, b) => compareGroupLabels(a[1].title, b[1].title))
+
+    const list: RuleQuestionListRow[] = []
+    for (const [key, group] of ordered) {
+      list.push({
+        type: 'header',
+        key: `h-${key}`,
+        title: group.title,
+        ids: group.items.map((item) => item.id),
+      })
+      for (const question of group.items) {
+        list.push({ type: 'question', key: `q-${question.id}`, id: question.id, text: question.text })
+      }
+    }
+    return list
+  }, [query, questions])
+
+  return (
+    <Sheet open={open} scroll={false} title="Perguntas da regra" onClose={onClose}>
+      <Text style={styles.sheetHint}>Separadas por grupo. Toque no grupo para marcar todas.</Text>
+      <View style={styles.sheetSearch}>
+        <Field icon={Search} placeholder="Buscar pergunta ou grupo" value={query} variant="fill" onChangeText={setQuery} />
+      </View>
+      <FlatList
+        style={styles.sectorList}
+        data={rows}
+        extraData={selected}
+        initialNumToRender={16}
+        keyboardShouldPersistTaps="handled"
+        keyExtractor={(item) => item.key}
+        maxToRenderPerBatch={12}
+        removeClippedSubviews
+        windowSize={7}
+        ListEmptyComponent={<Text style={styles.sheetEmpty}>Nenhuma pergunta encontrada.</Text>}
+        renderItem={({ item }) =>
+          item.type === 'header' ? (
+            <RuleGroupHeader
+              ids={item.ids}
+              selectedCount={item.ids.reduce((count, id) => count + (selected.has(id) ? 1 : 0), 0)}
+              title={item.title}
+              onToggleGroup={onToggleGroup}
+            />
+          ) : (
+            <RuleQuestionRow id={item.id} selected={selected.has(item.id)} text={item.text} onToggle={onToggle} />
+          )
+        }
+      />
+      <PrimaryButton
+        style={styles.sheetDone}
+        title={selectedIds.length ? `${selectedIds.length} selecionada${selectedIds.length === 1 ? '' : 's'}` : 'Fechar'}
+        onPress={onClose}
+      />
+    </Sheet>
+  )
+}
+
+
+function SectorAvailabilitySheet({
+  open,
+  sectors,
+  allowedIds,
+  onClose,
+  onToggle,
+  onClear,
+  title = 'Setores disponíveis',
+  hint = 'Na avaliação, o campo Setor mostra só os marcados. Nenhum marcado libera todos.',
+  clearLabel = 'Todos os setores',
+  doneLabel,
+}: {
+  open: boolean
+  sectors: Sector[]
+  allowedIds: number[]
+  onClose: () => void
+  onToggle: (id: number) => void
+  onClear: () => void
+  title?: string
+  hint?: string
+  clearLabel?: string
+  doneLabel?: (count: number) => string
+}) {
+  const [query, setQuery] = useState('')
+  useEffect(() => {
+    if (!open) setQuery('')
+  }, [open])
+  const matches = useMemo(() => {
+    const term = query.trim().toLocaleLowerCase('pt-BR')
+    if (!term) return sectors
+    return sectors.filter((sector) => sector.name.toLocaleLowerCase('pt-BR').includes(term))
+  }, [query, sectors])
+  const selected = useMemo(() => new Set(allowedIds), [allowedIds])
+  const done = doneLabel?.(allowedIds.length) ?? (allowedIds.length ? `Usar ${allowedIds.length} setor${allowedIds.length === 1 ? '' : 'es'}` : 'Liberar todos')
+  return (
+    <Sheet open={open} scroll={false} title={title} onClose={onClose}>
+      <Text style={styles.sheetHint}>{hint}</Text>
+      <View style={styles.sheetSearch}>
+        <Field icon={Search} placeholder="Buscar setor" value={query} variant="fill" onChangeText={setQuery} />
+      </View>
+      <Pressable style={({ pressed }) => [styles.sectorRow, pressed && styles.sectorRowPressed]} onPress={onClear}>
+        <View style={[styles.checkBox, allowedIds.length === 0 && styles.checkBoxOn]}>
+          {allowedIds.length === 0 ? <Check color={colors.white} size={12} strokeWidth={3} /> : null}
+        </View>
+        <Text style={[styles.sectorName, allowedIds.length === 0 && styles.sectorNameOn]}>{clearLabel}</Text>
+      </Pressable>
+      <FlatList
+        style={styles.sectorList}
+        data={matches}
+        extraData={selected}
+        keyboardShouldPersistTaps="handled"
+        keyExtractor={(sector) => String(sector.id)}
+        initialNumToRender={16}
+        windowSize={7}
+        ListEmptyComponent={<Text style={styles.sheetEmpty}>Nenhum setor encontrado.</Text>}
+        renderItem={({ item }) => {
+          const on = selected.has(item.id)
+          return (
+            <Pressable
+              accessibilityRole="checkbox"
+              accessibilityState={{ checked: on }}
+              style={({ pressed }) => [styles.sectorRow, pressed && styles.sectorRowPressed]}
+              onPress={() => onToggle(item.id)}
+            >
+              <View style={[styles.checkBox, on && styles.checkBoxOn]}>{on ? <Check color={colors.white} size={12} strokeWidth={3} /> : null}</View>
+              <Text style={[styles.sectorName, on && styles.sectorNameOn]}>{upper(item.name)}</Text>
+            </Pressable>
+          )
+        }}
+      />
+      <PrimaryButton style={styles.sheetDone} title={done} onPress={onClose} />
+    </Sheet>
+  )
+}
+
+function questionKey(question: DraftQuestion): string {
+  return question.key
+}
+
+const QuestionRow = memo(function QuestionRow({
+  question,
+  index,
+  count,
+  activeCount,
+  open,
+  showGroup,
+  onToggle,
+  onUpdate,
+  onMove,
+  onSetActive,
+}: {
+  question: DraftQuestion
+  index: number
+  count: number
+  activeCount: number
+  open: boolean
+  showGroup: boolean
+  onToggle: (key: string) => void
+  onUpdate: (key: string, patch: Partial<DraftQuestion>) => void
+  onMove: (key: string, direction: -1 | 1) => void
+  onSetActive: (key: string, active: boolean) => void
+}) {
+  const key = question.key
+  const inactive = question.active === false
+  return (
+    <View style={styles.row}>
+      {showGroup ? (
+        <View style={styles.groupBand}>
+          <FolderOpen color={colors.muted} size={13} strokeWidth={2.2} />
+          <Text style={styles.groupBandText}>{niceName(question.group_name)}</Text>
+        </View>
+      ) : null}
+      <View style={[styles.question, open && styles.questionOpen, inactive && styles.questionInactive]}>
+        <PressableScale
+          accessibilityRole="button"
+          accessibilityState={{ expanded: open }}
+          scaleTo={0.99}
+          style={styles.questionSummary}
+          onPress={() => onToggle(key)}
+        >
+          <View style={[styles.number, inactive && styles.numberInactive]}>
+            <Text style={[styles.numberText, inactive && styles.numberTextInactive]}>{index + 1}</Text>
+          </View>
+          <View style={styles.summaryCopy}>
+            <Text numberOfLines={open ? 3 : 2} style={[styles.summaryTitle, inactive && styles.summaryTitleInactive]}>
+              {question.text.trim() || 'Pergunta sem texto'}
+            </Text>
+            <Text numberOfLines={1} style={styles.summaryMeta}>
+              {[
+                inactive ? 'Desativada' : null,
+                typeLabel(question.input_type),
+                question.required ? 'Obrigatória' : 'Opcional',
+                question.group_name?.trim() ? niceName(question.group_name) : null,
+              ]
+                .filter(Boolean)
+                .join(' · ')}
+            </Text>
+          </View>
+          <View style={[styles.chevron, open && styles.chevronOpen]} />
+        </PressableScale>
+
+        {open ? (
+          <View style={styles.questionBody}>
+            <Field
+              maxLength={1000}
+              multiline
+              placeholder="Escreva a pergunta"
+              value={question.text}
+              variant="fill"
+              onChangeText={(text) => onUpdate(key, { text })}
+            />
+
+            <Field
+              icon={FolderOpen}
+              label="Grupo"
+              maxLength={120}
+              placeholder="Opcional — ex: Meta 1"
+              value={question.group_name ?? ''}
+              variant="fill"
+              onChangeText={(text) => onUpdate(key, { group_name: text.trim() ? text : null })}
+            />
+
+            <Text style={styles.fieldLabel}>Tipo de resposta</Text>
+            <View style={styles.typeTrack}>
+              {INPUT_TYPES.map((type) => {
+                const on = question.input_type === type.value
+                return (
+                  <PressableScale
+                    key={type.value}
+                    style={[styles.typeChip, on && styles.typeChipOn]}
+                    onPress={() => onUpdate(key, { input_type: type.value })}
+                  >
+                    <Text style={[styles.typeChipText, on && styles.typeChipTextOn]}>{type.label}</Text>
+                  </PressableScale>
+                )
+              })}
+            </View>
+
+            {choiceType(question.input_type) ? (
+              <View style={styles.options}>
+                <View style={styles.optionsHead}>
+                  <Text style={styles.optionsTitle}>Opções de resposta</Text>
+                  <View style={styles.optionsMeta}>
+                    <Text style={styles.optionsMetaText}>{question.options.length}</Text>
+                  </View>
+                </View>
+                {question.options.map((option, optionIndex) => {
+                  const tone = optionTone(option)
+                  const well = OPTION_WELL[tone]
+                  return (
+                    <View key={`${key}-${optionIndex}`} style={styles.optionRow}>
+                      <View style={[styles.optionWell, { backgroundColor: well.bg }]}>
+                        <Text style={[styles.optionWellText, { color: well.ink }]}>{optionIndex + 1}</Text>
+                      </View>
+                      <View style={styles.optionField}>
+                        <Field
+                          maxLength={255}
+                          placeholder={optionIndex === 0 ? 'Ex.: Conforme' : optionIndex === 1 ? 'Ex.: Não conforme' : `Opção ${optionIndex + 1}`}
+                          value={option}
+                          variant="plain"
+                          onChangeText={(text) => {
+                            const options = [...question.options]
+                            options[optionIndex] = text
+                            onUpdate(key, { options })
+                          }}
+                        />
+                      </View>
+                      <Pressable
+                        accessibilityLabel="Remover opção"
+                        disabled={question.options.length === 1}
+                        hitSlop={8}
+                        style={[styles.optionRemove, question.options.length === 1 && styles.disabled]}
+                        onPress={() => onUpdate(key, { options: question.options.filter((_, item) => item !== optionIndex) })}
+                      >
+                        <X color={colors.muted} size={16} strokeWidth={2} />
+                      </Pressable>
+                    </View>
+                  )
+                })}
+                <PressableScale style={styles.addOption} onPress={() => onUpdate(key, { options: [...question.options, ''] })}>
+                  <Plus color={colors.navy} size={16} strokeWidth={2.4} />
+                  <Text style={styles.addOptionText}>Adicionar opção</Text>
+                </PressableScale>
+              </View>
+            ) : null}
+
+            <ToggleRow label="Obrigatória" value={question.required} onChange={(required) => onUpdate(key, { required })} />
+
+            <View style={styles.questionActions}>
+              <PressableScale
+                accessibilityLabel="Mover para cima"
+                disabled={index === 0}
+                style={[styles.actionBtn, index === 0 && styles.disabled]}
+                onPress={() => onMove(key, -1)}
+              >
+                <ChevronUp color={colors.navy} size={16} strokeWidth={2.4} />
+              </PressableScale>
+              <PressableScale
+                accessibilityLabel="Mover para baixo"
+                disabled={index === count - 1}
+                style={[styles.actionBtn, index === count - 1 && styles.disabled]}
+                onPress={() => onMove(key, 1)}
+              >
+                <ChevronDown color={colors.navy} size={16} strokeWidth={2.4} />
+              </PressableScale>
+              <View style={styles.actionSpacer} />
+              {inactive ? (
+                <PressableScale accessibilityLabel="Reativar pergunta" style={styles.reactivate} onPress={() => onSetActive(key, true)}>
+                  <RefreshCw color={colors.navy} size={16} strokeWidth={2.2} />
+                  <Text style={styles.reactivateText}>Reativar</Text>
+                </PressableScale>
+              ) : (
+                <PressableScale
+                  accessibilityLabel="Desativar pergunta"
+                  disabled={activeCount <= 1}
+                  style={[styles.trash, activeCount <= 1 && styles.disabled]}
+                  onPress={() => onSetActive(key, false)}
+                >
+                  <Trash2 color={colors.danger} size={16} strokeWidth={2} />
+                  <Text style={styles.trashText}>Desativar</Text>
+                </PressableScale>
+              )}
+            </View>
+          </View>
+        ) : null}
+      </View>
+    </View>
+  )
+})
+
+function ToggleRow({ label, hint, value, onChange }: { label: string; hint?: string; value: boolean; onChange: (value: boolean) => void }) {
+  return (
+    <View style={styles.toggle}>
+      <View style={styles.toggleCopy}>
+        <Text style={styles.toggleLabel}>{label}</Text>
+        {hint ? <Text style={styles.toggleHint}>{hint}</Text> : null}
+      </View>
+      <Toggle label={label} value={value} onChange={onChange} />
+    </View>
+  )
+}
+
+const styles = StyleSheet.create({
+  tabsWrap: {
+    width: '100%',
+    maxWidth: 720,
+    alignSelf: 'center',
+    paddingHorizontal: 20,
+    paddingTop: 8,
+    paddingBottom: 4,
+  },
+  tabText: { color: colors.muted, fontFamily: font.semibold, fontSize: 13 },
+  tabTextOn: { color: colors.navy, fontFamily: font.bold },
+  content: { width: '100%', maxWidth: 720, alignSelf: 'center', paddingHorizontal: 20, paddingTop: 12, paddingBottom: 28 },
+  stack: { gap: 14 },
+  listWrap: { flex: 1, width: '100%', maxWidth: 720, alignSelf: 'center' },
+  listContent: { paddingHorizontal: 20, paddingTop: 12, paddingBottom: 28 },
+  listHead: { gap: 14, marginBottom: 14 },
+  row: { paddingBottom: 14 },
+  chevron: {
+    width: 8,
+    height: 8,
+    marginTop: -3,
+    marginHorizontal: 5,
+    borderRightWidth: 2,
+    borderBottomWidth: 2,
+    borderColor: colors.muted,
+    transform: [{ rotate: '45deg' }],
+  },
+  chevronOpen: { marginTop: 3, transform: [{ rotate: '-135deg' }] },
+  skeletonBlock: { marginTop: 8 },
+  gap: { marginTop: 12 },
+  block: {
+    backgroundColor: colors.white,
+    borderRadius: radius.lg,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.line,
+    padding: 16,
+    gap: 4,
+    ...shadowSoft,
+  },
+  blockTitle: { color: colors.ink, fontFamily: font.bold, fontSize: 16, letterSpacing: -0.2, marginBottom: 10 },
+  blockHint: { color: colors.muted, fontFamily: font.medium, fontSize: 13, lineHeight: 18, marginBottom: 14 },
+  ruleHead: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  ruleHeadCopy: { flex: 1, gap: 2 },
+  ruleSummary: { color: colors.ink, fontFamily: font.semibold, fontSize: 14, lineHeight: 20 },
+  ruleBody: { marginTop: 14, gap: 12 },
+  ruleSection: { gap: 8 },
+  chipWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  ruleChip: {
+    borderRadius: radius.pill,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.line,
+    backgroundColor: colors.fill,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+  },
+  ruleChipOn: { backgroundColor: colors.navy, borderColor: colors.navy },
+  ruleChipText: { color: colors.body, fontFamily: font.semibold, fontSize: 12 },
+  ruleChipTextOn: { color: colors.white },
+  ruleQuestion: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 10,
+    paddingVertical: 10,
+    paddingHorizontal: 10,
+    borderRadius: radius.md,
+    backgroundColor: colors.fill,
+  },
+  ruleQuestionOn: { backgroundColor: colors.navySoft },
+  ruleQuestionCopy: { flex: 1, gap: 2 },
+  ruleGroup: { color: colors.muted, fontFamily: font.semibold, fontSize: 11 },
+  ruleQuestionText: { color: colors.body, fontFamily: font.medium, fontSize: 13, lineHeight: 18 },
+  ruleRemove: { flexDirection: 'row', alignItems: 'center', gap: 8, alignSelf: 'flex-start', paddingVertical: 6 },
+  ruleRemoveText: { color: colors.danger, fontFamily: font.bold, fontSize: 13 },
+  ruleGroupHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingVertical: 12,
+    paddingHorizontal: 4,
+    marginTop: 6,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.lineSoft,
+  },
+  ruleGroupTitle: { color: colors.ink, fontFamily: font.bold, fontSize: 13 },
+  ruleGroupMeta: { color: colors.muted, fontFamily: font.medium, fontSize: 11, marginTop: 2 },
+  modeRow: { gap: 8 },
+  modeRowGap: { marginTop: 14 },
+  modeLabel: { color: colors.ink, fontFamily: font.semibold, fontSize: 13 },
+  modeText: { color: colors.muted, fontFamily: font.semibold, fontSize: 12 },
+  modeTextOn: { color: colors.navy, fontFamily: font.bold },
+  idFieldCard: {
+    gap: 8,
+    padding: 12,
+    borderRadius: radius.md,
+    backgroundColor: colors.fill,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.lineSoft,
+  },
+  idFieldHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 2 },
+  addIdField: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    minHeight: 44,
+    marginTop: 12,
+    borderRadius: radius.md,
+    borderWidth: 1.5,
+    borderStyle: 'dashed',
+    borderColor: colors.line,
+    backgroundColor: colors.white,
+  },
+  addIdFieldText: { color: colors.navy, fontFamily: font.bold, fontSize: 13 },
+  jump: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
+    minHeight: 44,
+  },
+  jumpText: { color: colors.navy, fontFamily: font.bold, fontSize: 14 },
+  listMeta: { marginBottom: 2 },
+  listTitle: { color: colors.ink, fontFamily: font.bold, fontSize: 16, letterSpacing: -0.2 },
+  listHint: { color: colors.muted, fontFamily: font.medium, fontSize: 13, marginTop: 4 },
+  groupBand: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: 4,
+    marginBottom: 8,
+    marginLeft: 2,
+  },
+  groupBandText: { color: colors.muted, fontFamily: font.bold, fontSize: 12 },
+  question: {
+    backgroundColor: colors.white,
+    borderRadius: radius.lg,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.line,
+    marginBottom: 10,
+    overflow: 'hidden',
+    ...shadowSoft,
+  },
+  questionOpen: { borderColor: colors.navySoft },
+  questionInactive: { opacity: 0.62, backgroundColor: colors.fill },
+  numberInactive: { backgroundColor: colors.lineSoft },
+  numberTextInactive: { color: colors.muted },
+  summaryTitleInactive: { color: colors.muted },
+  reactivate: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 10, paddingVertical: 8 },
+  reactivateText: { color: colors.navy, fontFamily: font.bold, fontSize: 13 },
+  questionSummary: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 14,
+  },
+  number: {
+    width: 28,
+    height: 28,
+    borderRadius: 10,
+    backgroundColor: colors.navySoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  numberText: { color: colors.navy, fontFamily: font.bold, fontSize: 12 },
+  summaryCopy: { flex: 1, minWidth: 0 },
+  summaryTitle: { color: colors.ink, fontFamily: font.semibold, fontSize: 14, letterSpacing: -0.1 },
+  summaryMeta: { color: colors.muted, fontFamily: font.medium, fontSize: 12, marginTop: 3 },
+  questionBody: {
+    paddingHorizontal: 14,
+    paddingBottom: 14,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.line,
+    gap: 4,
+  },
+  fieldLabel: { color: colors.muted, fontFamily: font.semibold, fontSize: 12, marginTop: 8, marginBottom: 8 },
+  typeTrack: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+    marginBottom: 8,
+    padding: 4,
+    borderRadius: radius.lg,
+    backgroundColor: colors.fill,
+  },
+  typeChip: {
+    borderRadius: radius.md,
+    backgroundColor: 'transparent',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'transparent',
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  },
+  typeChipOn: { backgroundColor: colors.white, borderColor: colors.line, ...shadowSoft },
+  typeChipText: { color: colors.body, fontFamily: font.semibold, fontSize: 12 },
+  typeChipTextOn: { color: colors.navy, fontFamily: font.bold },
+  options: { backgroundColor: colors.navyMist, borderRadius: radius.lg, padding: 12, marginTop: 4, marginBottom: 8, gap: 8 },
+  optionsHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 2 },
+  optionsTitle: { color: colors.ink, fontFamily: font.bold, fontSize: 13 },
+  optionsMeta: {
+    minWidth: 22,
+    height: 22,
+    borderRadius: 11,
+    paddingHorizontal: 6,
+    backgroundColor: colors.white,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  optionsMetaText: { color: colors.navy, fontFamily: font.bold, fontSize: 12 },
+  optionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: colors.white,
+    borderRadius: radius.md,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.line,
+    paddingLeft: 8,
+    paddingRight: 4,
+    paddingVertical: 2,
+  },
+  optionWell: {
+    width: 28,
+    height: 28,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+  },
+  optionWellText: { fontFamily: font.bold, fontSize: 12 },
+  optionField: { flex: 1 },
+  optionRemove: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center' },
+  addOption: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    minHeight: 40,
+    borderRadius: radius.md,
+    borderWidth: 1.5,
+    borderStyle: 'dashed',
+    borderColor: colors.line,
+    backgroundColor: colors.white,
+    marginTop: 2,
+  },
+  addOptionText: { color: colors.navy, fontFamily: font.bold, fontSize: 13 },
+  questionActions: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 10 },
+  actionBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    backgroundColor: colors.fill,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  actionSpacer: { flex: 1 },
+  trash: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    minHeight: 40,
+    borderRadius: 12,
+    backgroundColor: colors.dangerSoft,
+    paddingHorizontal: 12,
+  },
+  trashText: { color: colors.danger, fontFamily: font.bold, fontSize: 13 },
+  disabled: { opacity: 0.35 },
+  toggle: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingTop: 8, paddingBottom: 2 },
+  toggleCopy: { flex: 1 },
+  toggleLabel: { color: colors.ink, fontFamily: font.semibold, fontSize: 14 },
+  toggleHint: { color: colors.muted, fontFamily: font.medium, fontSize: 12, marginTop: 2 },
+  addQuestion: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    minHeight: 52,
+    borderRadius: radius.lg,
+    borderWidth: 1.5,
+    borderStyle: 'dashed',
+    borderColor: colors.line,
+    backgroundColor: colors.white,
+    marginTop: 4,
+  },
+  addQuestionText: { color: colors.navy, fontFamily: font.bold, fontSize: 14 },
+  allowed: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: colors.navyMist,
+    borderRadius: radius.lg,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    marginTop: 4,
+  },
+  allowedCopy: { flex: 1 },
+  allowedLabel: { color: colors.muted, fontFamily: font.semibold, fontSize: 11 },
+  allowedValue: { color: colors.navy, fontFamily: font.bold, fontSize: 13, marginTop: 2 },
+  allowedCount: {
+    color: colors.white,
+    backgroundColor: colors.navy,
+    fontFamily: font.bold,
+    fontSize: 11,
+    minWidth: 22,
+    textAlign: 'center',
+    paddingHorizontal: 6,
+    paddingVertical: 3,
+    borderRadius: 999,
+    overflow: 'hidden',
+  },
+  sheetHint: { color: colors.muted, fontFamily: font.medium, fontSize: 13, lineHeight: 19, paddingHorizontal: 12, marginBottom: 12 },
+  sheetSearch: { paddingHorizontal: 4 },
+  sectorList: { flex: 1 },
+  sectorRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 13, paddingHorizontal: 12, borderRadius: radius.md },
+  sectorRowPressed: { backgroundColor: colors.fill },
+  checkBox: {
+    width: 22,
+    height: 22,
+    borderRadius: 7,
+    borderWidth: 1.5,
+    borderColor: colors.faint,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.white,
+  },
+  checkBoxOn: { backgroundColor: colors.navy, borderColor: colors.navy },
+  sectorName: { flex: 1, color: colors.body, fontFamily: font.medium, fontSize: 14 },
+  sectorNameOn: { color: colors.navy, fontFamily: font.bold },
+  sheetEmpty: { color: colors.muted, fontFamily: font.medium, fontSize: 13, textAlign: 'center', paddingVertical: 16 },
+  sheetDone: { marginTop: 12, marginHorizontal: 4 },
+  typePick: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingVertical: 12,
+    paddingHorizontal: 12,
+    borderRadius: radius.md,
+  },
+  typePickIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: 12,
+    backgroundColor: colors.navySoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  typePickText: { flex: 1, color: colors.ink, fontFamily: font.semibold, fontSize: 15 },
+})

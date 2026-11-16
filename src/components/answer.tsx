@@ -1,0 +1,616 @@
+import { memo, useEffect, useRef, type ReactNode } from 'react'
+import { Platform, Pressable, ScrollView, StyleSheet, Text, View, type ScrollViewInstance } from 'react-native'
+import * as Haptics from 'expo-haptics'
+import { AlertCircle, Check, ChevronDown, ChevronRight, CircleCheck, Minus, X } from 'lucide-react-native'
+import { niceName, optionTone, type OptionTone } from '../api/types'
+import { PressableScale } from './motion'
+import { Sheet } from './ui'
+import { colors, font, radius, shadowSoft } from '../theme'
+
+export type AnswerTone = OptionTone
+
+const toneCache = new Map<string, AnswerTone>()
+const labelCache = new Map<string, string>()
+
+export function answerTone(label: string): AnswerTone {
+  let tone = toneCache.get(label)
+  if (tone === undefined) {
+    tone = optionTone(label)
+    toneCache.set(label, tone)
+  }
+  return tone
+}
+
+export function answerLabel(label: string): string {
+  let shown = labelCache.get(label)
+  if (shown === undefined) {
+    shown = niceName(label)
+    labelCache.set(label, shown)
+  }
+  return shown
+}
+
+export function tap(strong = false) {
+  if (Platform.OS === 'web') return
+  void Haptics.impactAsync(strong ? Haptics.ImpactFeedbackStyle.Medium : Haptics.ImpactFeedbackStyle.Light).catch(() => undefined)
+}
+
+const TONE: Record<AnswerTone, { fill: string; ink: string; text: string }> = {
+  yes: { fill: colors.ok, ink: colors.ok, text: colors.white },
+  no: { fill: colors.danger, ink: colors.danger, text: colors.white },
+  na: { fill: colors.muted, ink: colors.muted, text: colors.white },
+  neutral: { fill: colors.navy, ink: colors.navy, text: colors.white },
+}
+
+const SOFT: Record<AnswerTone, { bg: string; ink: string }> = {
+  yes: { bg: colors.okSoft, ink: colors.ok },
+  no: { bg: colors.dangerSoft, ink: colors.danger },
+  na: { bg: colors.fill, ink: colors.muted },
+  neutral: { bg: colors.fill, ink: colors.navy },
+}
+
+function ToneIcon({ tone, color, size = 16 }: { tone: AnswerTone; color: string; size?: number }) {
+  if (tone === 'yes') return <Check color={color} size={size} strokeWidth={2.75} />
+  if (tone === 'no') return <X color={color} size={size} strokeWidth={2.75} />
+  if (tone === 'na') return <Minus color={color} size={size} strokeWidth={2.75} />
+  return null
+}
+
+/** Marca de Sim/Não/N/A feita com views: nas listas longas custa bem menos que um ícone SVG. */
+function Glyph({ tone, color }: { tone: AnswerTone; color: string }) {
+  if (tone === 'yes') return <View style={[styles.glyphCheck, { borderColor: color }]} />
+  if (tone === 'no') {
+    return (
+      <View style={styles.glyphBox}>
+        <View style={[styles.glyphBar, styles.glyphTilt, { backgroundColor: color }]} />
+        <View style={[styles.glyphBar, styles.glyphTiltBack, { backgroundColor: color }]} />
+      </View>
+    )
+  }
+  if (tone === 'na') return <View style={[styles.glyphBar, { backgroundColor: color }]} />
+  return <View style={[styles.neutralDot, { backgroundColor: color }]} />
+}
+
+export function ToneChip({ label }: { label: string }) {
+  const tone = answerTone(label)
+  const palette = SOFT[tone]
+  return (
+    <View style={[styles.chip, { backgroundColor: palette.bg }]}>
+      <ToneIcon color={palette.ink} size={13} tone={tone} />
+      <Text style={[styles.chipText, { color: palette.ink }]}>{answerLabel(label)}</Text>
+    </View>
+  )
+}
+
+export type Tally = { yes: number; no: number; na: number; other: number }
+
+export function tallyOf(values: string[]): Tally {
+  const tally: Tally = { yes: 0, no: 0, na: 0, other: 0 }
+  for (const value of values) {
+    const tone = answerTone(value)
+    if (tone === 'neutral') tally.other += 1
+    else tally[tone] += 1
+  }
+  return tally
+}
+
+function Ring({ value, on, complete }: { value: number; on: boolean; complete: boolean }) {
+  const track = on ? 'rgba(255,255,255,0.28)' : colors.line
+  const tint = complete ? (on ? colors.white : colors.ok) : on ? colors.white : colors.navy
+  const fill = Math.min(Math.max(value, 0), 1)
+  return (
+    <View style={[styles.ring, { borderColor: track }]}>
+      {complete ? (
+        <View style={[styles.ringDot, { backgroundColor: tint }]} />
+      ) : (
+        <View style={[styles.ringTrack, { backgroundColor: track }]}>
+          <View style={[styles.ringFill, { flex: Math.max(fill, 0.0001), backgroundColor: tint }]} />
+          {fill < 1 ? <View style={{ flex: Math.max(1 - fill, 0.0001) }} /> : null}
+        </View>
+      )}
+    </View>
+  )
+}
+
+function fitsInRow(labels: string[]): boolean {
+  // Só lado a lado quando o texto cabe (ex.: Sim / Não / N/A).
+  if (labels.length !== 2 && labels.length !== 3) return false
+  const shown = labels.map((label) => answerLabel(label))
+  const longest = Math.max(...shown.map((label) => label.length))
+  return labels.length === 3 ? longest <= 4 : longest <= 8
+}
+
+/** Card de opção (Conforme / Não conforme / N/A e listas curtas). */
+function ChoiceCard({
+  label,
+  active,
+  disabled,
+  onPress,
+}: {
+  label: string
+  active: boolean
+  disabled?: boolean
+  onPress: () => void
+}) {
+  const tone = answerTone(label)
+  const soft = SOFT[tone]
+  const solid = TONE[tone]
+  return (
+    <PressableScale
+      accessibilityLabel={answerLabel(label)}
+      accessibilityRole="radio"
+      accessibilityState={{ checked: active, disabled }}
+      disabled={disabled}
+      scaleTo={0.985}
+      style={[
+        styles.choiceCard,
+        active && { backgroundColor: soft.bg, borderColor: soft.ink },
+        active && styles.choiceCardOn,
+        disabled && styles.choiceDisabled,
+      ]}
+      onPress={onPress}
+    >
+      <View style={[styles.choiceWell, { backgroundColor: active ? solid.fill : soft.bg }]}>
+        <Glyph color={active ? colors.white : soft.ink} tone={tone} />
+      </View>
+      <Text style={[styles.choiceCardText, active && { color: soft.ink, fontFamily: font.bold }]} numberOfLines={2}>
+        {answerLabel(label)}
+      </Text>
+      <View style={[styles.choiceRadio, active && { borderColor: soft.ink, backgroundColor: soft.ink }]}>
+        {active ? <Check color={colors.white} size={12} strokeWidth={3} /> : null}
+      </View>
+    </PressableScale>
+  )
+}
+
+function SegmentedAnswer({
+  label,
+  active,
+  disabled,
+  onPress,
+}: {
+  label: string
+  active: boolean
+  disabled?: boolean
+  onPress: () => void
+}) {
+  const tone = answerTone(label)
+  const soft = SOFT[tone]
+  const solid = TONE[tone]
+  return (
+    <PressableScale
+      accessibilityLabel={answerLabel(label)}
+      accessibilityRole="radio"
+      accessibilityState={{ checked: active, disabled }}
+      disabled={disabled}
+      scaleTo={0.97}
+      style={[
+        styles.segment,
+        active && { backgroundColor: colors.white, borderColor: soft.ink },
+        active && styles.segmentOn,
+        disabled && styles.choiceDisabled,
+      ]}
+      onPress={onPress}
+    >
+      <View style={[styles.segmentGlyph, active ? { backgroundColor: solid.fill } : styles.segmentGlyphIdle]}>
+        <Glyph color={active ? colors.white : soft.ink} tone={tone} />
+      </View>
+      <Text style={[styles.segmentText, active && { color: soft.ink, fontFamily: font.bold }]} numberOfLines={1}>
+        {answerLabel(label)}
+      </Text>
+    </PressableScale>
+  )
+}
+
+/** As opções de conformidade usam o texto cadastrado, não atalhos Sim/Não/N/A. */
+export function isIconChoice(_labels: string[]): boolean {
+  return false
+}
+
+export function AnswerIcons({ labels, value, disabled, onChange }: { labels: string[]; value: string; disabled?: boolean; onChange: (value: string) => void }) {
+  return (
+    <View accessibilityRole="radiogroup" style={styles.iconAnswers}>
+      {labels.map((label, index) => {
+        const active = value === label
+        const tone = answerTone(label)
+        const soft = SOFT[tone]
+        const solid = TONE[tone]
+        return (
+          <View key={index} style={styles.iconChoice}>
+            <Pressable
+              accessibilityLabel={answerLabel(label)}
+              accessibilityRole="radio"
+              accessibilityState={{ checked: active, disabled }}
+              disabled={disabled}
+              hitSlop={4}
+              style={({ pressed }) => [
+                styles.iconAnswer,
+                active ? { backgroundColor: solid.fill, borderColor: solid.fill } : styles.iconAnswerIdle,
+                pressed && styles.answerPressed,
+              ]}
+              onPress={() => {
+                tap(tone === 'no')
+                onChange(active ? '' : label)
+              }}
+            >
+              <Glyph color={active ? colors.white : soft.ink} tone={tone} />
+            </Pressable>
+            <Text style={[styles.iconCaption, active && { color: soft.ink }]}>{answerLabel(label)}</Text>
+          </View>
+        )
+      })}
+    </View>
+  )
+}
+
+type ChoiceProps = { labels: string[]; value: string; disabled?: boolean; resetKey?: string | number; onChange: (value: string) => void }
+
+function pick(label: string, value: string, onChange: (value: string) => void) {
+  tap(answerTone(label) === 'no')
+  onChange(value === label ? '' : label)
+}
+
+/** 2–3 opções curtas: trilho segmentado. Senão: cards empilhados. */
+export function AnswerButtons({ labels, value, disabled, onChange }: ChoiceProps) {
+  const row = fitsInRow(labels)
+  if (row) {
+    return (
+      <View accessibilityRole="radiogroup" style={styles.segmentTrack}>
+        {labels.map((label, index) => (
+          <SegmentedAnswer
+            key={index}
+            active={value === label}
+            disabled={disabled}
+            label={label}
+            onPress={() => pick(label, value, onChange)}
+          />
+        ))}
+      </View>
+    )
+  }
+  return (
+    <View accessibilityRole="radiogroup" style={styles.options}>
+      {labels.map((label, index) => (
+        <ChoiceCard
+          key={index}
+          active={value === label}
+          disabled={disabled}
+          label={label}
+          onPress={() => pick(label, value, onChange)}
+        />
+      ))}
+    </View>
+  )
+}
+
+export function OptionList({ labels, value, disabled, onChange }: ChoiceProps) {
+  return (
+    <View accessibilityRole="radiogroup" style={styles.options}>
+      {labels.map((label, index) => (
+        <ChoiceCard
+          key={index}
+          active={value === label}
+          disabled={disabled}
+          label={label}
+          onPress={() => pick(label, value, onChange)}
+        />
+      ))}
+    </View>
+  )
+}
+
+export function QuestionBadge({ index, answered, missing }: { index: number; answered: boolean; missing: boolean }) {
+  return (
+    <View style={[styles.badge, missing && styles.badgeMissing]}>
+      <Text style={[styles.badgeText, missing && styles.badgeTextMissing]}>{index}</Text>
+      {answered ? (
+        <View pointerEvents="none" style={styles.badgeDone}>
+          <Check color={colors.white} size={13} strokeWidth={3} />
+        </View>
+      ) : null}
+    </View>
+  )
+}
+
+export type SectionSummary = { key: string; name: string; done: number; total: number }
+
+export const SectionTabs = memo(function SectionTabs({
+  sections,
+  active,
+  onSelect,
+}: {
+  sections: SectionSummary[]
+  active: number
+  onSelect: (index: number) => void
+}) {
+  const scroller = useRef<ScrollViewInstance>(null)
+  const offsets = useRef<number[]>([])
+  useEffect(() => {
+    const x = offsets.current[active]
+    if (typeof x === 'number') scroller.current?.scrollTo({ x: Math.max(x - 24, 0), animated: true })
+  }, [active])
+  return (
+    <ScrollView ref={scroller} horizontal contentContainerStyle={styles.tabs} showsHorizontalScrollIndicator={false}>
+      {sections.map((section, index) => {
+        const on = index === active
+        const complete = section.total > 0 && section.done === section.total
+        return (
+          <Pressable
+            key={section.key}
+            accessibilityLabel={`${section.name}, ${section.done} de ${section.total}`}
+            accessibilityRole="tab"
+            accessibilityState={{ selected: on }}
+            onLayout={(event) => {
+              offsets.current[index] = event.nativeEvent.layout.x
+            }}
+            style={({ pressed }) => [styles.tab, on && styles.tabOn, pressed && styles.tabPressed]}
+            onPress={() => {
+              tap()
+              onSelect(index)
+            }}
+          >
+            <Ring complete={complete} on={on} value={section.total ? section.done / section.total : 0} />
+            <Text numberOfLines={1} style={[styles.tabText, on && styles.tabTextOn]}>
+              {section.name}
+            </Text>
+            <Text style={[styles.tabCount, on && styles.tabCountOn]}>
+              {section.done}/{section.total}
+            </Text>
+          </Pressable>
+        )
+      })}
+    </ScrollView>
+  )
+})
+
+export const SectionHeader = memo(function SectionHeader({
+  groupKey,
+  index,
+  name,
+  done,
+  total,
+  collapsed,
+  onToggle,
+}: {
+  groupKey: string
+  index: number
+  name: string
+  done: number
+  total: number
+  collapsed: boolean
+  onToggle: (key: string) => void
+}) {
+  const complete = total > 0 && done === total
+  const progress = total > 0 ? done / total : 0
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityState={{ expanded: !collapsed }}
+      style={styles.sectionHead}
+      onPress={() => onToggle(groupKey)}
+    >
+      <View style={styles.sectionRow}>
+        <View style={[styles.sectionIndex, complete && styles.sectionIndexDone]}>
+          {complete ? <Check color={colors.white} size={14} strokeWidth={3} /> : <Text style={styles.sectionIndexText}>{index}</Text>}
+        </View>
+        <View style={styles.sectionCopy}>
+          <Text style={styles.sectionName}>{name}</Text>
+          <Text style={[styles.sectionMeta, complete && styles.sectionMetaDone]}>
+            {complete ? 'Concluída' : `${done} de ${total}`}
+          </Text>
+        </View>
+        <View style={[styles.sectionChevron, collapsed && styles.sectionChevronClosed]}>
+          <ChevronDown color={colors.navy} size={16} strokeWidth={2.25} />
+        </View>
+      </View>
+      {total > 0 ? (
+        <View style={styles.sectionProgress}>
+          <View style={styles.sectionTrack}>
+            <View style={[styles.sectionFill, { flex: Math.max(progress, 0.0001) }, complete && styles.sectionFillDone]} />
+            {progress < 1 ? <View style={{ flex: Math.max(1 - progress, 0.0001) }} /> : null}
+          </View>
+        </View>
+      ) : null}
+    </Pressable>
+  )
+})
+
+export type PendingItem = { id: number; index: number; text: string; section: string | null; required: boolean }
+
+export function PendingSheet({
+  open,
+  items,
+  requiredOnly,
+  onClose,
+  onJump,
+  footer,
+}: {
+  open: boolean
+  items: PendingItem[]
+  requiredOnly: boolean
+  onClose: () => void
+  onJump: (id: number) => void
+  footer?: ReactNode
+}) {
+  const required = items.filter((item) => item.required).length
+  return (
+    <Sheet open={open} title={items.length ? 'Pendências' : 'Tudo respondido'} onClose={onClose}>
+      {items.length ? (
+        <View style={[styles.pendingIntro, requiredOnly && styles.pendingIntroAlert]}>
+          <AlertCircle color={requiredOnly ? colors.danger : colors.navy} size={16} strokeWidth={2} />
+          <Text style={[styles.pendingIntroText, requiredOnly && styles.pendingIntroTextAlert]}>
+            {requiredOnly
+              ? `Responda ${required === 1 ? 'a pergunta obrigatória' : `as ${required} perguntas obrigatórias`} para salvar.`
+              : `${items.length} ${items.length === 1 ? 'pergunta sem resposta' : 'perguntas sem resposta'}${required ? ` · ${required} obrigatória${required === 1 ? '' : 's'}` : ''}.`}
+          </Text>
+        </View>
+      ) : (
+        <View style={styles.pendingDone}>
+          <CircleCheck color={colors.navy} size={28} strokeWidth={2} />
+          <Text style={styles.pendingDoneText}>Todas as perguntas foram respondidas.</Text>
+        </View>
+      )}
+      {items.map((item) => (
+        <Pressable key={item.id} style={styles.pendingRow} onPress={() => onJump(item.id)}>
+          <View style={[styles.pendingIndex, item.required && styles.pendingIndexRequired]}>
+            <Text style={[styles.pendingIndexText, item.required && styles.pendingIndexTextRequired]}>{item.index}</Text>
+          </View>
+          <View style={styles.pendingCopy}>
+            {item.section ? <Text numberOfLines={1} style={styles.pendingSection}>{item.section}</Text> : null}
+            <Text numberOfLines={2} style={styles.pendingText}>
+              {item.text}
+              {item.required ? <Text style={styles.star}> *</Text> : null}
+            </Text>
+          </View>
+          <ChevronRight color={colors.faint} size={16} strokeWidth={2} />
+        </Pressable>
+      ))}
+      {footer}
+    </Sheet>
+  )
+}
+
+const styles = StyleSheet.create({
+  iconAnswers: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'flex-end', gap: 8, flexShrink: 0 },
+  iconChoice: { width: 48, alignItems: 'center', gap: 4 },
+  iconAnswer: {
+    width: 40,
+    height: 40,
+    borderRadius: 14,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  iconAnswerIdle: { backgroundColor: colors.fill, borderColor: colors.line },
+  iconCaption: { color: colors.muted, fontFamily: font.semibold, fontSize: 11, letterSpacing: 0.1, textAlign: 'center', lineHeight: 14 },
+  answerPressed: { opacity: 0.88, transform: [{ scale: 0.98 }] },
+  segmentTrack: {
+    flexDirection: 'row',
+    gap: 6,
+    marginTop: 12,
+    padding: 4,
+    borderRadius: radius.lg,
+    backgroundColor: colors.fill,
+  },
+  segment: {
+    flex: 1,
+    minWidth: 0,
+    minHeight: 52,
+    borderRadius: radius.md,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'transparent',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingHorizontal: 6,
+    paddingVertical: 8,
+  },
+  segmentOn: { ...shadowSoft },
+  segmentGlyph: {
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  segmentGlyphIdle: { backgroundColor: colors.white },
+  segmentText: { color: colors.body, fontFamily: font.semibold, fontSize: 13, letterSpacing: -0.2, textAlign: 'center' },
+  options: { gap: 10, marginTop: 12 },
+  choiceCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    minHeight: 56,
+    borderRadius: radius.lg,
+    borderWidth: 1.5,
+    borderColor: colors.line,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    width: '100%',
+    backgroundColor: colors.white,
+  },
+  choiceCardOn: { ...shadowSoft },
+  choiceDisabled: { opacity: 0.45 },
+  choiceWell: {
+    width: 36,
+    height: 36,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+  },
+  choiceCardText: {
+    flex: 1,
+    flexShrink: 1,
+    color: colors.ink,
+    fontFamily: font.semibold,
+    fontSize: 15,
+    lineHeight: 21,
+  },
+  choiceRadio: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    borderWidth: 1.5,
+    borderColor: colors.line,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+    backgroundColor: colors.white,
+  },
+  neutralDot: { width: 6, height: 6, borderRadius: 3 },
+  glyphCheck: { width: 6, height: 11, borderRightWidth: 2.5, borderBottomWidth: 2.5, marginTop: -3, transform: [{ rotate: '45deg' }] },
+  glyphBox: { width: 12, height: 12, alignItems: 'center', justifyContent: 'center' },
+  glyphBar: { width: 12, height: 2.5, borderRadius: 1.25 },
+  glyphTilt: { position: 'absolute', transform: [{ rotate: '45deg' }] },
+  glyphTiltBack: { position: 'absolute', transform: [{ rotate: '-45deg' }] },
+  badge: { width: 26, height: 26, borderRadius: 13, borderWidth: 1.5, borderColor: colors.line, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.white },
+  badgeMissing: { borderColor: colors.danger, backgroundColor: colors.dangerSoft },
+  badgeText: { color: colors.muted, fontFamily: font.bold, fontSize: 11 },
+  badgeTextMissing: { color: colors.danger },
+  badgeDone: { position: 'absolute', top: -1.5, right: -1.5, bottom: -1.5, left: -1.5, borderRadius: 13, backgroundColor: colors.navy, alignItems: 'center', justifyContent: 'center' },
+  tabs: { gap: 8, paddingHorizontal: 16, paddingBottom: 2 },
+  tab: { flexDirection: 'row', alignItems: 'center', gap: 6, height: 34, maxWidth: 220, paddingHorizontal: 12, borderRadius: radius.pill, backgroundColor: colors.fill },
+  tabPressed: { opacity: 0.72 },
+  tabOn: { backgroundColor: colors.navy },
+  tabText: { color: colors.body, fontFamily: font.semibold, fontSize: 12, flexShrink: 1 },
+  tabTextOn: { color: colors.white },
+  tabCount: { color: colors.muted, fontFamily: font.bold, fontSize: 11 },
+  tabCountOn: { color: 'rgba(255,255,255,0.75)' },
+  sectionHead: { paddingHorizontal: 14, paddingVertical: 14 },
+  sectionRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  sectionIndex: { width: 32, height: 32, borderRadius: 11, backgroundColor: colors.fill, alignItems: 'center', justifyContent: 'center' },
+  sectionIndexDone: { backgroundColor: colors.ok },
+  sectionIndexText: { color: colors.navy, fontFamily: font.extrabold, fontSize: 13 },
+  sectionCopy: { flex: 1 },
+  sectionName: { color: colors.ink, fontFamily: font.bold, fontSize: 17, lineHeight: 23, letterSpacing: -0.2 },
+  sectionMeta: { color: colors.muted, fontFamily: font.medium, fontSize: 13, marginTop: 2, lineHeight: 18 },
+  sectionMetaDone: { color: colors.ok },
+  sectionChevron: { width: 30, height: 30, borderRadius: 10, backgroundColor: colors.fill, alignItems: 'center', justifyContent: 'center' },
+  sectionChevronClosed: { transform: [{ rotate: '-90deg' }] },
+  sectionProgress: { marginTop: 12 },
+  sectionTrack: { flexDirection: 'row', height: 4, borderRadius: 2, overflow: 'hidden', backgroundColor: colors.lineSoft },
+  sectionFill: { backgroundColor: colors.navy, borderRadius: 2 },
+  sectionFillDone: { backgroundColor: colors.ok },
+  chip: { flexDirection: 'row', alignItems: 'center', gap: 4, maxWidth: '48%', paddingHorizontal: 10, paddingVertical: 6, borderRadius: radius.pill },
+  chipText: { fontFamily: font.semibold, fontSize: 13, flexShrink: 1, lineHeight: 17 },
+  ring: { width: 18, height: 18, borderRadius: 9, borderWidth: 1.5, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
+  ringDot: { width: 8, height: 8, borderRadius: 4 },
+  ringTrack: { width: 10, height: 3, borderRadius: 1.5, flexDirection: 'row', overflow: 'hidden' },
+  ringFill: { height: '100%', borderRadius: 1.5 },
+  pendingIntro: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: colors.fill, borderRadius: radius.md, padding: 12, marginBottom: 8 },
+  pendingIntroAlert: { backgroundColor: colors.dangerSoft },
+  pendingIntroText: { flex: 1, color: colors.navy, fontFamily: font.semibold, fontSize: 13, lineHeight: 18 },
+  pendingIntroTextAlert: { color: colors.danger },
+  pendingDone: { alignItems: 'center', gap: 10, paddingVertical: 20 },
+  pendingDoneText: { color: colors.body, fontFamily: font.semibold, fontSize: 14 },
+  pendingRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: colors.lineSoft },
+  pendingIndex: { width: 26, height: 26, borderRadius: 13, backgroundColor: colors.fill, alignItems: 'center', justifyContent: 'center' },
+  pendingIndexRequired: { backgroundColor: colors.dangerSoft },
+  pendingIndexText: { color: colors.muted, fontFamily: font.bold, fontSize: 11 },
+  pendingIndexTextRequired: { color: colors.danger },
+  pendingCopy: { flex: 1 },
+  pendingSection: { color: colors.faint, fontFamily: font.bold, fontSize: 10, letterSpacing: 0.6, textTransform: 'uppercase', marginBottom: 2 },
+  pendingText: { color: colors.ink, fontFamily: font.semibold, fontSize: 13, lineHeight: 18 },
+  star: { color: colors.danger },
+})

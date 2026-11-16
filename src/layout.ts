@@ -1,0 +1,95 @@
+import { createContext, createElement, useContext, useMemo, type ReactNode } from 'react'
+import { useWindowDimensions, type ViewStyle } from 'react-native'
+
+/** Largura mínima considerada tablet (iPad portrait / Android tablet). */
+export const BREAKPOINT_TABLET = 768
+/** Largura útil a partir da qual o Histórico vira lista + detalhe. */
+export const BREAKPOINT_SPLIT = 900
+
+export const GUTTER_PHONE = 20
+export const GUTTER_TABLET = 28
+
+export const CONTENT_MAX_PHONE = 720
+export const CONTENT_MAX_TABLET = 980
+
+export const LIST_GAP = 12
+export const TAB_BAR_MAX_PHONE = 520
+export const SPLIT_LIST_WIDTH = 400
+
+export type LayoutMetrics = {
+  /** Largura disponível para o conteúdo (janela menos barra lateral / painéis). */
+  width: number
+  height: number
+  /** Decidido pela janela inteira, não pela área disponível. */
+  isTablet: boolean
+  gutter: number
+  contentMax: number
+  /** Largura útil do conteúdo (já limitada pelo max). */
+  contentWidth: number
+  /** Largura interna após gutters. */
+  innerWidth: number
+  listColumns: 1 | 2
+  listGap: number
+  moduleColumns: 2 | 3 | 4
+  modulePerPage: number
+  tabBarMax: number
+}
+
+const AvailableWidth = createContext<number | null>(null)
+
+/** Restringe a largura que `useLayout` enxerga para os filhos (barra lateral, painel de lista). */
+export function LayoutWidth({ width, children }: { width: number; children: ReactNode }) {
+  return createElement(AvailableWidth.Provider, { value: width }, children)
+}
+
+export function isTabletWindow(width: number, height: number): boolean {
+  return Math.min(width, height) >= 600 && width >= BREAKPOINT_TABLET
+}
+
+export function useLayout(): LayoutMetrics {
+  const window = useWindowDimensions()
+  const available = useContext(AvailableWidth)
+
+  return useMemo(() => {
+    const width = available ?? window.width
+    const isTablet = isTabletWindow(window.width, window.height)
+    const gutter = isTablet ? GUTTER_TABLET : GUTTER_PHONE
+    const contentMax = isTablet ? CONTENT_MAX_TABLET : CONTENT_MAX_PHONE
+    const contentWidth = Math.min(width, contentMax)
+    const innerWidth = Math.max(0, contentWidth - gutter * 2)
+    const listColumns: 1 | 2 = width >= 600 ? 2 : 1
+    const moduleColumns: 2 | 3 | 4 = width >= 1100 ? 4 : width >= BREAKPOINT_TABLET ? 3 : 2
+    const modulePerPage = moduleColumns * 2
+
+    return {
+      width,
+      height: window.height,
+      isTablet,
+      gutter,
+      contentMax,
+      contentWidth,
+      innerWidth,
+      listColumns,
+      listGap: LIST_GAP,
+      moduleColumns,
+      modulePerPage,
+      tabBarMax: TAB_BAR_MAX_PHONE,
+    }
+  }, [available, window.width, window.height])
+}
+
+/** Container centrado com gutters — headers, listas, sheets. */
+export function contentFrame(layout: Pick<LayoutMetrics, 'gutter' | 'contentMax'>): ViewStyle {
+  return {
+    width: '100%',
+    maxWidth: layout.contentMax,
+    alignSelf: 'center',
+    paddingHorizontal: layout.gutter,
+  }
+}
+
+/** Largura de cada célula em grade de N colunas. */
+export function cellWidth(innerWidth: number, columns: number, gap = LIST_GAP): number {
+  if (columns <= 1) return innerWidth
+  return (innerWidth - gap * (columns - 1)) / columns
+}

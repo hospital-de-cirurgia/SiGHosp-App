@@ -1,0 +1,168 @@
+import { useEffect, useMemo, useState } from 'react'
+import { Pressable, StyleSheet, Text, View } from 'react-native'
+import { ChevronLeft, ChevronRight } from 'lucide-react-native'
+import { PrimaryButton, Sheet } from './ui'
+import { colors, font } from '../theme'
+
+export type Range = { from: Date; to: Date }
+
+const WEEKDAYS = ['D', 'S', 'T', 'Q', 'Q', 'S', 'S']
+
+export function startOfDay(date: Date): Date {
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate())
+}
+
+export function endOfDay(date: Date): Date {
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate(), 23, 59, 59, 999)
+}
+
+export function sameDay(a: Date, b: Date): boolean {
+  return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate()
+}
+
+export function formatDay(date: Date): string {
+  const month = date.toLocaleDateString('pt-BR', { month: 'short' }).replace('.', '')
+  return `${String(date.getDate()).padStart(2, '0')} ${month}`
+}
+
+function monthLabel(date: Date): string {
+  const name = date.toLocaleDateString('pt-BR', { month: 'long' })
+  return `${name.charAt(0).toLocaleUpperCase('pt-BR')}${name.slice(1)} ${date.getFullYear()}`
+}
+
+export function formatRange(range: Range): string {
+  if (sameDay(range.from, range.to)) return formatDay(range.from)
+  return `${formatDay(range.from)} – ${formatDay(range.to)}`
+}
+
+export function DateRangeSheet({ open, value, onClose, onApply }: { open: boolean; value: Range | null; onClose: () => void; onApply: (range: Range) => void }) {
+  const today = startOfDay(new Date())
+  const [month, setMonth] = useState(() => new Date(today.getFullYear(), today.getMonth(), 1))
+  const [from, setFrom] = useState<Date | null>(value?.from ?? null)
+  const [to, setTo] = useState<Date | null>(value?.to ?? null)
+
+  useEffect(() => {
+    if (!open) return
+    const base = value?.from ?? today
+    setMonth(new Date(base.getFullYear(), base.getMonth(), 1))
+    setFrom(value ? startOfDay(value.from) : null)
+    setTo(value ? startOfDay(value.to) : null)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open])
+
+  const days = useMemo(() => {
+    const first = month.getDay()
+    const total = new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate()
+    const cells: (Date | null)[] = Array.from({ length: first }, () => null)
+    for (let day = 1; day <= total; day += 1) cells.push(new Date(month.getFullYear(), month.getMonth(), day))
+    while (cells.length % 7) cells.push(null)
+    return cells
+  }, [month])
+
+  function pick(day: Date) {
+    if (day > today) return
+    if (!from || (from && to)) {
+      setFrom(day)
+      setTo(null)
+      return
+    }
+    if (day < from) {
+      setTo(from)
+      setFrom(day)
+      return
+    }
+    setTo(day)
+  }
+
+  const label = from ? (to ? formatRange({ from, to }) : `${formatDay(from)} – selecione o fim`) : 'Toque no dia inicial'
+  const nextDisabled = month.getFullYear() === today.getFullYear() && month.getMonth() === today.getMonth()
+
+  return (
+    <Sheet open={open} title="Período personalizado" onClose={onClose}>
+      <View style={styles.wrap}>
+        <Text style={styles.summary}>{label}</Text>
+        <View style={styles.monthRow}>
+          <Pressable accessibilityLabel="Mês anterior" hitSlop={8} style={styles.nav} onPress={() => setMonth(new Date(month.getFullYear(), month.getMonth() - 1, 1))}>
+            <ChevronLeft color={colors.navy} size={18} strokeWidth={2.25} />
+          </Pressable>
+          <Text style={styles.month}>{monthLabel(month)}</Text>
+          <Pressable
+            accessibilityLabel="Próximo mês"
+            disabled={nextDisabled}
+            hitSlop={8}
+            style={[styles.nav, nextDisabled && styles.off]}
+            onPress={() => setMonth(new Date(month.getFullYear(), month.getMonth() + 1, 1))}
+          >
+            <ChevronRight color={colors.navy} size={18} strokeWidth={2.25} />
+          </Pressable>
+        </View>
+        <View style={styles.grid}>
+          {WEEKDAYS.map((day, index) => (
+            <Text key={`${day}-${index}`} style={styles.weekday}>
+              {day}
+            </Text>
+          ))}
+          {days.map((day, index) => {
+            if (!day) return <View key={`empty-${index}`} style={styles.cell} />
+            const end = to ?? from
+            const isStart = from ? sameDay(day, from) : false
+            const isEnd = end ? sameDay(day, end) : false
+            const inside = from && end ? day > from && day < end : false
+            const future = day > today
+            const isToday = sameDay(day, today)
+            return (
+              <View key={day.toISOString()} style={styles.cell}>
+                {inside || (isStart && to && !isEnd) || (isEnd && from && !isStart) ? (
+                  <View style={[styles.band, isStart && styles.bandStart, isEnd && styles.bandEnd]} />
+                ) : null}
+                <Pressable
+                  disabled={future}
+                  style={[styles.day, isToday && !isStart && !isEnd && styles.dayToday, (isStart || isEnd) && styles.dayOn]}
+                  onPress={() => pick(day)}
+                >
+                  <Text style={[styles.dayText, isToday && styles.today, inside && styles.dayInside, (isStart || isEnd) && styles.dayTextOn, future && styles.future]}>
+                    {day.getDate()}
+                  </Text>
+                </Pressable>
+              </View>
+            )
+          })}
+        </View>
+        <PrimaryButton
+          disabled={!from}
+          size="lg"
+          style={styles.apply}
+          title="Aplicar período"
+          onPress={() => {
+            if (!from) return
+            onApply({ from: startOfDay(from), to: endOfDay(to ?? from) })
+          }}
+        />
+      </View>
+    </Sheet>
+  )
+}
+
+const styles = StyleSheet.create({
+  wrap: { paddingHorizontal: 8, paddingBottom: 4 },
+  summary: { color: colors.navy, fontFamily: font.bold, fontSize: 14, backgroundColor: colors.navySoft, alignSelf: 'flex-start', paddingHorizontal: 12, paddingVertical: 6, borderRadius: 999, overflow: 'hidden', marginBottom: 14, marginLeft: 4 },
+  monthRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 },
+  nav: { width: 36, height: 36, borderRadius: 12, backgroundColor: colors.fill, alignItems: 'center', justifyContent: 'center' },
+  off: { opacity: 0.3 },
+  month: { color: colors.ink, fontFamily: font.display, fontSize: 17 },
+  grid: { flexDirection: 'row', flexWrap: 'wrap' },
+  weekday: { width: `${100 / 7}%`, textAlign: 'center', color: colors.faint, fontFamily: font.bold, fontSize: 11, paddingVertical: 8 },
+  cell: { width: `${100 / 7}%`, height: 44, alignItems: 'center', justifyContent: 'center' },
+  band: { position: 'absolute', left: 0, right: 0, top: 5, bottom: 5, backgroundColor: colors.navySoft },
+  bandStart: { left: '50%' },
+  bandEnd: { right: '50%' },
+  day: { width: 38, height: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center' },
+  dayToday: { borderWidth: 1.5, borderColor: colors.navy },
+  dayOn: { backgroundColor: colors.navy },
+  dayText: { color: colors.ink, fontFamily: font.semibold, fontSize: 14 },
+  dayInside: { color: colors.navy, fontFamily: font.bold },
+  dayTextOn: { color: colors.white, fontFamily: font.bold },
+  today: { color: colors.navy, fontFamily: font.extrabold },
+  future: { color: colors.line },
+  apply: { marginTop: 16 },
+})

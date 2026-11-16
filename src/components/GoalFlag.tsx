@@ -1,0 +1,35 @@
+import { StyleSheet, Text, View } from 'react-native'
+import { goalFlagLabel, goalStanding, goalStandingLabel, goalTarget, type GoalRef } from '../api/dashboards'
+import { colors, font, radius } from '../theme'
+
+type Props = {
+  rate: number | null
+  goal: Pick<GoalRef, 'short' | 'name'>
+  align?: 'end' | 'center'
+  /** Inclui o limite na flag (ex. "Na meta · ≥ 95%") — padrão do card de gráfico. */
+  withTarget?: boolean
+}
+
+/** Selo da meta: na meta, abaixo, mínima ou excelência. */
+export function GoalFlag({ rate, goal, align = 'end', withTarget = false }: Props) {
+  const target = goalTarget(goal)
+  const standing = goalStanding(rate, target)
+  if (!standing || !target) return null
+  const label = withTarget ? goalFlagLabel(standing, target) : goalStandingLabel(standing)
+  const tone = standing === 'below' ? danger : standing === 'minimum' ? warn : ok
+  return (
+    <View accessibilityLabel={label} style={[styles.flag, align === 'center' && styles.center, tone.flag]}>
+      <Text style={[styles.text, tone.text]}>{label}</Text>
+    </View>
+  )
+}
+
+const ok = { flag: { backgroundColor: colors.okSoft }, text: { color: colors.ok } }
+const warn = { flag: { backgroundColor: colors.warnSoft }, text: { color: colors.warn } }
+const danger = { flag: { backgroundColor: colors.dangerSoft }, text: { color: colors.danger } }
+
+const styles = StyleSheet.create({
+  flag: { alignSelf: 'flex-end', borderRadius: radius.pill, paddingHorizontal: 8, paddingVertical: 2, maxWidth: 168 },
+  center: { alignSelf: 'center' },
+  text: { fontFamily: font.bold, fontSize: 11, lineHeight: 14 },
+})
