@@ -161,7 +161,7 @@ function rulesFromForm(rules: FormVisibilityRule[] | undefined): DraftRule[] {
     name: rule.name,
     effect: rule.effect,
     sectorIds: rule.match_type === 'sector_in' ? [...(rule.match_value.sector_ids ?? [])] : [],
-    questionIds: [...(rule.question_ids ?? [])],
+    questionIds: [...new Set((rule.question_ids ?? []).map((id) => Number(id)).filter((id) => id > 0))],
     pattern: rule.match_type === 'sector_pattern' ? rule.match_value.pattern ?? null : null,
   }))
 }
@@ -469,7 +469,7 @@ export function FormEditorScreen({ route, navigation }: Props) {
         match_value: usePattern ? { pattern: rule.pattern!.trim() } : { sector_ids: rule.sectorIds },
         effect: rule.effect,
         active: true,
-        question_ids: rule.questionIds,
+        question_ids: [...new Set(rule.questionIds.map((id) => Number(id)).filter((id) => id > 0))],
       }
     })
   }
@@ -1284,7 +1284,7 @@ function RuleQuestionSheet({
         type: 'header',
         key: `h-${key}`,
         title,
-        ids: group.items.map((item) => item.id),
+        ids: [...new Set(group.items.map((item) => item.id))],
         gate: Boolean(gate),
       })
       for (const question of children) {
