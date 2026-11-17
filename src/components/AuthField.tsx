@@ -1,10 +1,13 @@
 import { useState, type ReactNode, type Ref } from 'react'
 import { Platform, StyleSheet, Text, TextInput, View, type TextInputInstance, type TextInputProps } from 'react-native'
+import type { LucideIcon } from 'lucide-react-native'
 import { colors, font, radius, shadowSoft } from '../theme'
 
 export function AuthField({
   label,
+  labelAction,
   error,
+  icon: Glyph,
   trailing,
   value,
   ref,
@@ -14,17 +17,25 @@ export function AuthField({
   ...props
 }: TextInputProps & {
   label: string
+  /** Ação à direita do rótulo (ex.: Esqueceu a senha?). */
+  labelAction?: ReactNode
   error?: string
+  icon?: LucideIcon
   trailing?: ReactNode
   ref?: Ref<TextInputInstance>
 }) {
   const [focused, setFocused] = useState(false)
   const invalid = Boolean(error)
+  const iconColor = invalid ? colors.danger : focused ? colors.navy : colors.muted
 
   return (
     <View style={styles.field}>
-      <Text style={[styles.label, focused && styles.labelOn, invalid && styles.labelError]}>{label}</Text>
+      <View style={styles.labelRow}>
+        <Text style={[styles.label, focused && styles.labelOn, invalid && styles.labelError]}>{label}</Text>
+        {labelAction}
+      </View>
       <View style={[styles.shell, focused && styles.shellOn, invalid && styles.shellError]}>
+        {Glyph ? <Glyph color={iconColor} size={18} strokeWidth={2.15} /> : null}
         <TextInput
           ref={ref}
           accessibilityHint={error}
@@ -35,6 +46,7 @@ export function AuthField({
           selectionColor={colors.navy}
           style={styles.input}
           value={value}
+          {...props}
           onBlur={(event) => {
             setFocused(false)
             onBlur?.(event)
@@ -43,7 +55,6 @@ export function AuthField({
             setFocused(true)
             onFocus?.(event)
           }}
-          {...props}
         />
         {trailing}
       </View>
@@ -60,11 +71,19 @@ export function AuthField({
 
 const styles = StyleSheet.create({
   field: { minHeight: 92 },
-  label: {
-    color: colors.muted,
-    fontFamily: font.medium,
-    fontSize: 13,
+  labelRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
     marginBottom: 8,
+    minHeight: 20,
+  },
+  label: {
+    flexShrink: 1,
+    color: colors.muted,
+    fontFamily: font.semibold,
+    fontSize: 13,
     marginLeft: 2,
   },
   labelOn: { color: colors.navy },
@@ -72,6 +91,7 @@ const styles = StyleSheet.create({
   shell: {
     flexDirection: 'row',
     alignItems: 'center',
+    gap: 12,
     minHeight: 56,
     borderRadius: radius.lg,
     paddingLeft: 16,

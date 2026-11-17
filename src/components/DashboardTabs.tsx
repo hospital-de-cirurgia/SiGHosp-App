@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState, type ComponentRef } from 'react'
-import { AccessibilityInfo, Animated, Easing, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import * as Haptics from 'expo-haptics'
 import { Activity, BarChart3, Building2, ClipboardCheck, FileText, Hospital, LayoutDashboard, type LucideIcon } from 'lucide-react-native'
 import type { DashboardTabRef } from '../api/dashboards'
-import { colors, font, motion } from '../theme'
+import { colors, font } from '../theme'
 
 const TAB_ICONS: Record<string, LucideIcon> = {
   goals_by_sector: BarChart3,
@@ -29,7 +29,7 @@ export function DashboardTabs({ tabs, value, onChange }: Props) {
 
 function select(tab: DashboardTabRef, value: string, onChange: (key: string) => void) {
   if (tab.key === value) return
-  void Haptics.selectionAsync()
+  void Haptics.selectionAsync().catch(() => undefined)
   onChange(tab.key)
 }
 
@@ -39,32 +39,11 @@ function SegmentTabs({ tabs, value, onChange }: Props) {
     tabs.findIndex((tab) => tab.key === value),
     0,
   )
-  const position = useRef(new Animated.Value(index)).current
-  const reduceMotion = useRef(false)
-
-  useEffect(() => {
-    void AccessibilityInfo.isReduceMotionEnabled().then((reduce) => {
-      reduceMotion.current = reduce
-    })
-  }, [])
-
-  useEffect(() => {
-    if (reduceMotion.current) {
-      position.setValue(index)
-      return
-    }
-    Animated.timing(position, { toValue: index, duration: motion.base, easing: Easing.out(Easing.cubic), useNativeDriver: motion.native }).start()
-  }, [index, position])
-
   const slot = width > 0 ? (width - PAD * 2) / tabs.length : 0
-  const translateX = position.interpolate({
-    inputRange: [0, Math.max(tabs.length - 1, 1)],
-    outputRange: [0, slot * Math.max(tabs.length - 1, 1)],
-  })
 
   return (
     <View accessibilityRole="tablist" style={styles.track} onLayout={(event) => setWidth(event.nativeEvent.layout.width)}>
-      {slot ? <Animated.View pointerEvents="none" style={[styles.thumb, { width: slot, transform: [{ translateX }] }]} /> : null}
+      {slot ? <View pointerEvents="none" style={[styles.thumb, { width: slot, left: PAD + slot * index }]} /> : null}
       {tabs.map((tab) => (
         <TabButton key={tab.key} active={tab.key === value} grow tab={tab} onPress={() => select(tab, value, onChange)} />
       ))}
@@ -75,52 +54,34 @@ function SegmentTabs({ tabs, value, onChange }: Props) {
 function ScrollTabs({ tabs, value, onChange }: Props) {
   const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null)
   const frames = useRef<Record<string, { x: number; width: number }>>({})
-  const thumbX = useRef(new Animated.Value(0)).current
-  const thumbW = useRef(new Animated.Value(0)).current
-  const seen = useRef(false)
-  const reduceMotion = useRef(false)
 
   useEffect(() => {
-    void AccessibilityInfo.isReduceMotionEnabled().then((reduce) => {
-      reduceMotion.current = reduce
-    })
-  }, [])
-
-  function place(key: string, animate: boolean) {
-    const frame = frames.current[key]
+    const frame = frames.current[value]
     if (!frame) return
-    const glide = animate && seen.current && !reduceMotion.current
-    seen.current = true
-    if (glide) {
-      Animated.parallel([
-        Animated.timing(thumbX, { toValue: frame.x, duration: motion.base, easing: Easing.out(Easing.cubic), useNativeDriver: false }),
-        Animated.timing(thumbW, { toValue: frame.width, duration: motion.base, easing: Easing.out(Easing.cubic), useNativeDriver: false }),
-      ]).start()
-    } else {
-      thumbX.setValue(frame.x)
-      thumbW.setValue(frame.width)
+    const node = scrollRef.current as unknown as { scrollTo?: (opts: { x: number; animated: boolean }) => void } | null
+    if (typeof node?.scrollTo === 'function') {
+      node.scrollTo({ x: Math.max(0, frame.x - 24), animated: true })
     }
-    scrollRef.current?.scrollTo({ x: Math.max(0, frame.x - 24), animated: glide })
-  }
-
-  useEffect(() => {
-    place(value, true)
   }, [value])
 
   return (
-    <ScrollView ref={scrollRef} horizontal accessibilityRole="tablist" contentContainerStyle={styles.scrollContent} showsHorizontalScrollIndicator={false} style={styles.scroll}>
-      <Animated.View pointerEvents="none" style={[styles.thumb, styles.scrollThumb, { width: thumbW, transform: [{ translateX: thumbX }] }]} />
+    <ScrollView
+      ref={scrollRef}
+      horizontal
+      accessibilityRole="tablist"
+      contentContainerStyle={styles.scrollContent}
+      showsHorizontalScrollIndicator={false}
+      style={styles.scroll}
+    >
       {tabs.map((tab) => (
         <View
           key={tab.key}
           onLayout={(event) => {
             const { x, width } = event.nativeEvent.layout
-            const prev = frames.current[tab.key]
             frames.current[tab.key] = { x, width }
-            if (tab.key === value && (!prev || prev.x !== x || prev.width !== width)) place(value, Boolean(prev))
           }}
         >
-          <TabButton active={tab.key === value} tab={tab} onPress={() => select(tab, value, onChange)} />
+          <TabButton active={tab.key === value} filled tab={tab} onPress={() => select(tab, value, onChange)} />
         </View>
       ))}
     </ScrollView>
@@ -158,7 +119,6 @@ const styles = StyleSheet.create({
     position: 'absolute',
     top: PAD,
     bottom: PAD,
-    left: PAD,
     borderRadius: 12,
     backgroundColor: colors.white,
     shadowColor: colors.navyDeep,
@@ -169,7 +129,6 @@ const styles = StyleSheet.create({
   },
   scroll: { flexGrow: 0, marginTop: 16 },
   scrollContent: { gap: 8, position: 'relative' },
-  scrollThumb: { top: 0, bottom: 0, left: 0 },
   tab: {
     flexDirection: 'row',
     alignItems: 'center',

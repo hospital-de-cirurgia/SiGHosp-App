@@ -38,7 +38,8 @@ function chunkModules(items: AppModule[], size: number): AppModule[][] {
 }
 
 export function ModulesScreen() {
-  const { user, modules, selectModule } = useAuth()
+  const { user, modules: modulesRaw, selectModule } = useAuth()
+  const modules = Array.isArray(modulesRaw) ? modulesRaw : []
   const navigation = useNavigation<NativeStackNavigationProp<ModulesStack>>()
   const insets = useSafeAreaInsets()
   const layout = useLayout()
@@ -50,6 +51,7 @@ export function ModulesScreen() {
 
   useFocusEffect(
     useCallback(() => {
+      opening.current = false
       let active = true
       void loadPulses(modules.map((module) => module.id)).then((next) => {
         if (active) setPulses(next)
@@ -80,8 +82,9 @@ export function ModulesScreen() {
     try {
       await selectModule(module.id)
     } catch (caught) {
-      opening.current = false
       setError(errorText(caught))
+    } finally {
+      opening.current = false
     }
   }
 

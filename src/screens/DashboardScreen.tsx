@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native'
-import { FlashList } from '@shopify/flash-list'
+import { FlatList, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native'
 import type { NativeStackScreenProps } from '@react-navigation/native-stack'
 import { BarChart3, CalendarDays } from 'lucide-react-native'
 import { exportAlaPdf, isGoalsBySector, isIndicatorAnalysis, isQuestionsAudit, isSectorHistory, type DashboardSummary, type TabData } from '../api/dashboards'
@@ -115,13 +114,16 @@ export function DashboardScreen({ navigation, route }: Props) {
     void loadDashboard()
   }, [loadDashboard])
 
-  const ensureTab = useCallback((key: string, query: string) => {
+  const ensureTab = useCallback((key: string, query: string, fresh = false) => {
     const cacheKey = `${key}?${query}`
-    const hit = cache.current.get(cacheKey)
-    if (hit) return Promise.resolve(hit)
-    const pending = inflight.current.get(cacheKey)
-    if (pending) return pending
-    const job = readData<TabData>(`/api/v1/dashboards/${id}/tabs/${key}?${query}`)
+    if (!fresh) {
+      const hit = cache.current.get(cacheKey)
+      if (hit) return Promise.resolve(hit)
+      const pending = inflight.current.get(cacheKey)
+      if (pending) return pending
+    }
+    const path = `/api/v1/dashboards/${id}/tabs/${key}?${query}${fresh ? '&fresh=1' : ''}`
+    const job = readData<TabData>(path)
       .then((data) => {
         cache.current.set(cacheKey, data)
         return data
@@ -146,18 +148,26 @@ export function DashboardScreen({ navigation, route }: Props) {
       const qs = query.toString()
       const cacheKey = `${tabKey}?${qs}`
       const seq = ++requestSeq.current
+
+      // Abertura / troca de aba: só memória. Rede só na 1ª vez ou no refresh manual.
+      if (mode === 'auto' && cache.current.has(cacheKey)) {
+        setData(cache.current.get(cacheKey) as TabData)
+        setLoading(false)
+        setSwitching(false)
+        setRefreshing(false)
+        return
+      }
+
       if (mode === 'refresh') {
         cache.current.delete(cacheKey)
         inflight.current.delete(cacheKey)
         setRefreshing(true)
-      } else if (cache.current.has(cacheKey)) {
-        setData(cache.current.get(cacheKey) as TabData)
       } else {
         setSwitching(true)
       }
 
       try {
-        const next = await ensureTab(tabKey, qs)
+        const next = await ensureTab(tabKey, qs, mode === 'refresh')
         if (seq !== requestSeq.current) return
         setData(next)
         setUpdatedAt(new Date())
@@ -172,35 +182,12 @@ export function DashboardScreen({ navigation, route }: Props) {
         }
       }
     },
-    [analysisFilter.sector, analysisTab, auditSector, auditTab, ensureTab, historyFilter.sector, id, monthly, range, tabKey],
+    [analysisFilter.sector, analysisTab, auditSector, auditTab, ensureTab, historyFilter.sector, monthly, range, tabKey],
   )
 
   useEffect(() => {
     void loadTab()
   }, [loadTab])
-
-  useEffect(() => {
-    if (!dashboard || loading) return
-    let stop = false
-    const pending = dashboard.tabs.filter((item) => item.key !== tabKey)
-    const qs = new URLSearchParams({
-      from: range.from.toISOString(),
-      to: range.to.toISOString(),
-    }).toString()
-    ;(async () => {
-      for (const item of pending) {
-        if (stop) return
-        try {
-          await ensureTab(item.key, qs)
-        } catch {
-          // A troca mostra o erro se essa aba for aberta.
-        }
-      }
-    })()
-    return () => {
-      stop = true
-    }
-  }, [dashboard, ensureTab, loading, range, tabKey])
 
   const refresh = useCallback(() => {
     cache.current.clear()
@@ -245,11 +232,14 @@ export function DashboardScreen({ navigation, route }: Props) {
     if (next?.type === 'questions_audit' && auditSector) query.set('sector_id', auditSector)
     if (next?.type === 'indicator_analysis' && analysisFilter.sector) query.set('sector_id', analysisFilter.sector)
     const cached = cache.current.get(`${key}?${query.toString()}`)
+    setTabKey(key)
     if (cached) {
+      // Aba já vista: pinta do cache na hora, sem esqueleto (DESIGN §6 / registro).
       setData(cached)
       setSwitching(false)
+      return
     }
-    setTabKey(key)
+    setSwitching(true)
   }, [analysisFilter.sector, auditSector, custom, dashboard, period, range])
 
   const current = data && data.tab.key === tabKey ? data : null
@@ -300,7 +290,7 @@ export function DashboardScreen({ navigation, route }: Props) {
           {audit ? (
             <QuestionsAuditView busy={switching} data={audit} refreshing={refreshing} sector={auditSector} onRefresh={refresh} onSector={setAuditSector} />
           ) : geral && !switching ? (
-            <FlashList
+            <FlatList
               contentContainerStyle={styles.scroll}
               data={showGoals ? goals : []}
               ItemSeparatorComponent={GoalSeparator}

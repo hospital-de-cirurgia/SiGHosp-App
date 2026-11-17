@@ -1,8 +1,8 @@
 import { memo, useRef, type ReactNode } from 'react'
-import { Pressable, StyleSheet, Text, View } from 'react-native'
+import { StyleSheet, Text, View } from 'react-native'
 import { Building2, ChevronRight, ClipboardCheck, FileText, ListChecks, type LucideIcon } from 'lucide-react-native'
 import { plural, upper, type FormModel, type IdentificationField } from '../api/types'
-import { FadeIn, Skeleton } from './motion'
+import { FadeIn, PressableScale, Skeleton } from './motion'
 import { colors, font, radius, shadowSoft } from '../theme'
 
 type FormCardProps = { item: FormModel; delay?: number; enter?: boolean; onPress: () => void }
@@ -41,6 +41,7 @@ export const FormCard = memo(function FormCard({ item, delay = 0, enter = true, 
     asks(item, 'attendance') ? 'Atendimento' : null,
   ].filter(Boolean)
   const when = updatedLabel(item.updated_at)
+  const foot = [identity.length ? identity.join(' · ') : null, when].filter(Boolean).join('  ·  ')
   const a11yLabel = [
     title,
     item.active ? 'Ativo' : 'Inativo',
@@ -56,23 +57,30 @@ export const FormCard = memo(function FormCard({ item, delay = 0, enter = true, 
 
   return (
     <Wrap delay={delay}>
-      <Pressable
+      <PressableScale
         accessibilityHint="Abre o formulário"
         accessibilityLabel={a11yLabel}
         accessibilityRole="button"
-        style={({ pressed }) => [styles.card, pressed && styles.cardPressed]}
+        scaleTo={0.985}
+        style={styles.card}
         onPress={() => onPressRef.current()}
       >
         <View style={styles.head}>
-          <View style={[styles.well, !item.active && styles.wellOff]}>
-            <FileText color={item.active ? colors.navy : colors.muted} size={18} strokeWidth={2.15} />
+          <View style={[styles.wellRing, !item.active && styles.wellRingOff]}>
+            <View style={[styles.well, !item.active && styles.wellOff]}>
+              <FileText color={item.active ? colors.navy : colors.muted} size={18} strokeWidth={2.15} />
+            </View>
           </View>
           <View style={styles.copy}>
             <View style={styles.titleRow}>
               <Text numberOfLines={2} style={[styles.title, !item.active && styles.titleOff]}>
                 {title}
               </Text>
-              {item.active ? null : <Text style={styles.offMark}>Inativo</Text>}
+              {item.active ? null : (
+                <View style={styles.offPill}>
+                  <Text style={styles.offPillText}>Inativo</Text>
+                </View>
+              )}
             </View>
             <Text numberOfLines={1} style={styles.sector}>
               {sector}
@@ -87,12 +95,14 @@ export const FormCard = memo(function FormCard({ item, delay = 0, enter = true, 
           {sectors ? <Stat icon={Building2} value={sectors} label={sectors === 1 ? 'setor' : 'setores'} /> : null}
         </View>
 
-        {identity.length || when ? (
-          <Text numberOfLines={1} style={styles.foot}>
-            {[identity.length ? identity.join(' · ') : null, when].filter(Boolean).join('  ·  ')}
-          </Text>
+        {foot ? (
+          <View style={styles.footRow}>
+            <Text numberOfLines={1} style={styles.foot}>
+              {foot}
+            </Text>
+          </View>
         ) : null}
-      </Pressable>
+      </PressableScale>
     </Wrap>
   )
 }, sameForm)
@@ -100,8 +110,12 @@ export const FormCard = memo(function FormCard({ item, delay = 0, enter = true, 
 function Stat({ icon: Icon, value, label }: { icon: LucideIcon; value: number; label: string }) {
   return (
     <View style={styles.stat}>
-      <Icon color={colors.navy} size={14} strokeWidth={2.15} />
-      <Text style={styles.statValue}>{value.toLocaleString('pt-BR')}</Text>
+      <View style={styles.statTop}>
+        <View style={styles.statIcon}>
+          <Icon color={colors.navy} size={12} strokeWidth={2.2} />
+        </View>
+        <Text style={styles.statValue}>{value.toLocaleString('pt-BR')}</Text>
+      </View>
       <Text numberOfLines={1} style={styles.statLabel}>
         {label}
       </Text>
@@ -113,18 +127,22 @@ export function FormCardSkeleton() {
   return (
     <View style={styles.card}>
       <View style={styles.head}>
-        <Skeleton height={40} radius={12} width={40} />
+        <View style={styles.wellRing}>
+          <Skeleton height={40} radius={12} width={40} />
+        </View>
         <View style={styles.copy}>
-          <Skeleton height={14} width="78%" />
+          <Skeleton height={15} width="78%" />
           <Skeleton height={11} style={styles.skeletonGap} width="42%" />
         </View>
       </View>
       <View style={styles.stats}>
-        <Skeleton height={52} radius={12} style={styles.statGrow} />
-        <Skeleton height={52} radius={12} style={styles.statGrow} />
-        <Skeleton height={52} radius={12} style={styles.statGrow} />
+        <Skeleton height={56} radius={12} style={styles.statGrow} />
+        <Skeleton height={56} radius={12} style={styles.statGrow} />
+        <Skeleton height={56} radius={12} style={styles.statGrow} />
       </View>
-      <Skeleton height={11} width="55%" />
+      <View style={styles.footRow}>
+        <Skeleton height={11} width="55%" />
+      </View>
     </View>
   )
 }
@@ -143,8 +161,17 @@ const styles = StyleSheet.create({
     gap: 12,
     ...shadowSoft,
   },
-  cardPressed: { opacity: 0.92 },
   head: { flexDirection: 'row', alignItems: 'flex-start', gap: 12 },
+  wellRing: {
+    width: 44,
+    height: 44,
+    borderRadius: 14,
+    padding: 2,
+    backgroundColor: colors.navyMist,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  wellRingOff: { backgroundColor: colors.fill },
   well: {
     width: 40,
     height: 40,
@@ -153,26 +180,60 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  wellOff: { backgroundColor: colors.fill },
-  copy: { flex: 1, minWidth: 0, gap: 3 },
+  wellOff: { backgroundColor: colors.white },
+  copy: { flex: 1, minWidth: 0, gap: 4 },
   titleRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
-  title: { flexShrink: 1, color: colors.ink, fontFamily: font.bold, fontSize: 15, lineHeight: 20 },
+  title: {
+    flexShrink: 1,
+    color: colors.ink,
+    fontFamily: font.bold,
+    fontSize: 15,
+    lineHeight: 20,
+    letterSpacing: -0.3,
+  },
   titleOff: { color: colors.body },
-  offMark: { color: colors.muted, fontFamily: font.semibold, fontSize: 11, lineHeight: 20 },
+  offPill: {
+    marginTop: 1,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: radius.pill,
+    backgroundColor: colors.fill,
+  },
+  offPillText: { color: colors.muted, fontFamily: font.semibold, fontSize: 10, lineHeight: 12 },
   sector: { color: colors.muted, fontFamily: font.medium, fontSize: 12, lineHeight: 16 },
   stats: { flexDirection: 'row', gap: 8 },
   stat: {
     flex: 1,
     minWidth: 0,
-    backgroundColor: colors.fill,
+    backgroundColor: colors.navyMist,
     borderRadius: 12,
-    paddingVertical: 8,
-    paddingHorizontal: 8,
-    gap: 2,
+    paddingVertical: 10,
+    paddingHorizontal: 10,
+    gap: 6,
   },
-  statValue: { color: colors.ink, fontFamily: font.bold, fontSize: 15, lineHeight: 18 },
+  statTop: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  statIcon: {
+    width: 22,
+    height: 22,
+    borderRadius: 8,
+    backgroundColor: colors.white,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  statValue: {
+    color: colors.ink,
+    fontFamily: font.extrabold,
+    fontSize: 16,
+    lineHeight: 20,
+    fontVariant: ['tabular-nums'],
+  },
   statLabel: { color: colors.muted, fontFamily: font.medium, fontSize: 11, lineHeight: 14 },
-  foot: { color: colors.muted, fontFamily: font.medium, fontSize: 12, lineHeight: 16 },
+  footRow: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.lineSoft,
+    paddingTop: 10,
+  },
+  foot: { color: colors.muted, fontFamily: font.medium, fontSize: 11, lineHeight: 15 },
   skeletonGap: { marginTop: 6 },
   statGrow: { flex: 1 },
 })

@@ -3,7 +3,7 @@ import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-nati
 import { Building2, Download, Flag } from 'lucide-react-native'
 import { formatRate, goalColor, numericMonth, shortMonth, type GoalRef, type SectorHistoryData, type Tally } from '../api/dashboards'
 import { goalIcon } from '../goalIcon'
-import { HistoryBodySkeleton, Reveal } from './DashboardLoading'
+import { HistoryBodySkeleton } from './DashboardLoading'
 import { DashedLine } from './DashedLine'
 import { GoalFlag } from './GoalFlag'
 import { PressableScale } from './motion'
@@ -59,10 +59,10 @@ export function SectorHistoryView({
   onFilter,
   onExport,
 }: Props) {
-  const sectors = data.sectors ?? []
-  const goalList = data.goals ?? []
-  const byGoal = data.by_goal ?? []
-  const series = data.history ?? []
+  const sectors = Array.isArray(data.sectors) ? data.sectors : []
+  const goalList = Array.isArray(data.goals) ? data.goals : []
+  const byGoal = Array.isArray(data.by_goal) ? data.by_goal : []
+  const series = Array.isArray(data.history) ? data.history : []
   const sectorOptions = useMemo(
     () => [
       { value: '', label: copy.allSectors },
@@ -132,7 +132,7 @@ export function SectorHistoryView({
       {busy ? (
         <HistoryBodySkeleton wide={wide} />
       ) : (
-        <Reveal>
+        <View>
           <View style={[styles.top, wide && styles.topWide]}>
             <View style={[styles.card, wide && styles.historyWide]}>
               <View style={styles.historyHead}>
@@ -144,21 +144,21 @@ export function SectorHistoryView({
                 </View>
                 {goal ? <GoalFlag goal={goal} rate={current?.rate ?? null} withTarget /> : null}
               </View>
-              <HistoryChart color={barColor} history={history} />
+              <HistoryChart color={barColor} history={Array.isArray(history) ? history : []} />
             </View>
 
             <View style={[styles.hero, wide && styles.heroWide]}>
               <View style={styles.heroGlow} />
               <Text style={styles.heroKicker}>PERCENTUAL DE CONFORMIDADE ALCANÇADA</Text>
-              <Text style={styles.heroMonth}>{numericMonth(data.month)}</Text>
+              <Text style={styles.heroMonth}>{numericMonth(String(data.month ?? ''))}</Text>
               <Text adjustsFontSizeToFit minimumFontScale={0.6} numberOfLines={1} style={styles.heroValue}>
                 {formatRate(current?.rate ?? null)}
               </Text>
               <Text numberOfLines={1} style={styles.heroScope}>
-                {(sector?.name ?? copy.allSectors).toLocaleUpperCase('pt-BR')}
+                {(sector?.name ?? copy.allSectors).toUpperCase()}
               </Text>
               <Text numberOfLines={1} style={styles.heroMeta}>
-                {goal ? goal.short : 'Todas as metas'} · {evaluations.toLocaleString('pt-BR')} {evaluations === 1 ? 'avaliação' : 'avaliações'}
+                {goal ? goal.short : 'Todas as metas'} · {Number(evaluations || 0).toLocaleString('pt-BR')} {evaluations === 1 ? 'avaliação' : 'avaliações'}
               </Text>
               {goal ? (
                 <View style={styles.heroFlag}>
@@ -188,7 +188,7 @@ export function SectorHistoryView({
               ))
             )}
           </View>
-        </Reveal>
+        </View>
       )}
     </View>
   )
@@ -213,7 +213,7 @@ const GoalBadge = memo(function GoalBadge({ goal, selected, onPress }: { goal: G
         {formatRate(goal.rate)}
       </Text>
       <Text numberOfLines={1} style={[styles.badgeLabel, { color: color.ink }]}>
-        {String(goal.short ?? '').toLocaleUpperCase('pt-BR')}
+        {String(goal.short ?? '').toUpperCase()}
       </Text>
       <View style={styles.badgeFlag}>
         <GoalFlag align="center" goal={goal} rate={goal.rate} withTarget />

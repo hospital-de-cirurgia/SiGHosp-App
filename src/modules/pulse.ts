@@ -6,9 +6,9 @@ export type ModulePulse = { count: number; label: string }
 /** O que cada módulo tem esperando pelo usuário. Módulo sem entrada não mostra pulso. */
 const PULSES: Record<string, () => Promise<ModulePulse | null>> = {
   formularios: async () => {
-    const body = await api<{ data: { drafts: number } }>('/api/v1/formularios/evaluations/summary')
-    const count = body.data.drafts
-    return count ? { count, label: plural(count, 'rascunho pendente', 'rascunhos pendentes') } : null
+    const body = await api<{ data?: { drafts?: number } }>('/api/v1/formularios/evaluations/summary', { softAuth: true })
+    const count = Number(body?.data?.drafts ?? 0)
+    return count > 0 ? { count, label: plural(count, 'rascunho pendente', 'rascunhos pendentes') } : null
   },
 }
 

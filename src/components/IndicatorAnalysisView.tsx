@@ -28,27 +28,32 @@ type Props = {
 }
 
 export function IndicatorAnalysisView({ data, busy, filter, onFilter }: Props) {
+  const sectors = Array.isArray(data.sectors) ? data.sectors : []
+  const goals = Array.isArray(data.goals) ? data.goals : []
+  const goalOpts = Array.isArray(data.goal_options) ? data.goal_options : []
+  const bySector = Array.isArray(data.by_sector) ? data.by_sector : []
+  const history = Array.isArray(data.history) ? data.history : []
   const sectorOptions = useMemo(
-    () => [{ value: '', label: 'Todos os setores' }, ...data.sectors.map((sector) => ({ value: String(sector.id), label: sector.name }))],
-    [data.sectors],
+    () => [{ value: '', label: 'Todos os setores' }, ...sectors.map((sector) => ({ value: String(sector.id), label: sector.name }))],
+    [sectors],
   )
   const goalOptions = useMemo(
-    () => [{ value: '', label: 'Todas as metas' }, ...data.goal_options.map((goal) => ({ value: goal.key, label: goal.short }))],
-    [data.goal_options],
+    () => [{ value: '', label: 'Todas as metas' }, ...goalOpts.map((goal) => ({ value: goal.key, label: goal.short }))],
+    [goalOpts],
   )
   const scopedGoals = useMemo(
-    () => (filter.goal ? data.goals.filter((goal) => goal.key === filter.goal) : data.goals),
-    [data.goals, filter.goal],
+    () => (filter.goal ? goals.filter((goal) => goal.key === filter.goal) : goals),
+    [goals, filter.goal],
   )
-  const focusedGoal = filter.goal ? (scopedGoals[0] ?? null) : data.goals.length === 1 ? data.goals[0] : null
+  const focusedGoal = filter.goal ? (scopedGoals[0] ?? null) : goals.length === 1 ? goals[0] : null
   const heroSummary =
     filter.goal && focusedGoal
       ? { yes: focusedGoal.yes, no: focusedGoal.no, na: focusedGoal.na, rate: focusedGoal.rate }
       : data.summary
-  const sectorSource = filter.goal && focusedGoal ? focusedGoal.sectors : data.by_sector
+  const sectorSource = filter.goal && focusedGoal ? (Array.isArray(focusedGoal.sectors) ? focusedGoal.sectors : []) : bySector
   const trend = useMemo(
-    () => (filter.goal ? buildTrend(scopedGoals) : overallTrend(data.history)),
-    [data.history, filter.goal, scopedGoals],
+    () => (filter.goal ? buildTrend(scopedGoals) : overallTrend(history)),
+    [history, filter.goal, scopedGoals],
   )
   const sectorRows = sectorSource
     .filter((sector) => sector.yes + sector.no > 0 && sector.rate != null)

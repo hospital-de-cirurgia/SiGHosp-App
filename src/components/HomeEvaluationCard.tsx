@@ -173,7 +173,7 @@ export const HomeEvaluationCard = memo(function HomeEvaluationCard({
   const setArmed = useRef((next: boolean) => {
     if (armedRef.current === next) return
     armedRef.current = next
-    if (next) void Haptics.selectionAsync()
+    if (next) void Haptics.selectionAsync().catch(() => undefined)
     Animated.timing(armed, {
       toValue: next ? 1 : 0,
       duration: 140,
@@ -202,7 +202,7 @@ export const HomeEvaluationCard = memo(function HomeEvaluationCard({
     if (locked.current) return
     locked.current = true
     const edge = kind === 'star' ? widthRef.current : -widthRef.current
-    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium)
+    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => undefined)
     Animated.timing(x, {
       toValue: edge,
       duration: 170,

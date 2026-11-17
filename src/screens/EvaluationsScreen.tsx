@@ -401,16 +401,20 @@ function EvaluationsList({
     }
   }
 
+  // FlatList + numColumns>1 com data=[] derruba a aba no Android/tablet.
+  const grid = !loading && rows.length > 0 && multiCol
+  const columns = grid ? layout.listColumns : 1
+
   return (
     <View style={styles.page}>
       <FlatList
-        key={`evaluations-${layout.listColumns}`}
+        key={`evaluations-${columns}`}
         style={styles.list}
         contentContainerStyle={styles.content}
-        data={loading ? [] : rows}
+        data={loading || switching ? [] : rows}
         keyExtractor={(item) => String(item.id)}
-        numColumns={layout.listColumns}
-        columnWrapperStyle={multiCol ? [styles.columnRow, contentFrame(layout)] : undefined}
+        numColumns={columns}
+        columnWrapperStyle={grid ? [styles.columnRow, contentFrame(layout)] : undefined}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
         initialNumToRender={8}
@@ -481,13 +485,13 @@ function EvaluationsList({
               </View>
 
               {error ? <AlertBox tone="error" message={error} /> : null}
-              {loading ? <SkeletonList count={5} avatar={false} /> : null}
+              {loading || switching ? <SkeletonList count={5} avatar={false} /> : null}
             </ModuleSheet>
           </View>
         }
         ItemSeparatorComponent={multiCol ? undefined : ListGap}
         renderItem={({ item }) => (
-          <View style={[multiCol ? styles.listCell : contentFrame(layout), multiCol && styles.listCellGap, switching && styles.listCellStale]}>
+          <View style={[grid ? styles.listCell : contentFrame(layout), grid && styles.listCellGap]}>
             <HomeEvaluationCard
               enter={false}
               item={item}
@@ -643,7 +647,6 @@ const styles = StyleSheet.create({
   lensLabel: { color: colors.muted, fontFamily: font.semibold, fontSize: 11, lineHeight: 14 },
   list: { flex: 1 },
   content: { paddingBottom: 140 + FAB_CLEARANCE },
-  listCellStale: { opacity: 0.45 },
   filtersBlock: {
     backgroundColor: colors.white,
     borderRadius: 16,

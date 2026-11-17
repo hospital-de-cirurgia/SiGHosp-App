@@ -89,11 +89,14 @@ export function FormPicker({ open, forms, value, loading = false, recentIds = []
 
   if (!open) return null
 
+  // Altura fixa + flex: sem isso o FlatList fica com altura 0 no Android (lista “quebrada”).
+  const sheetHeight = Math.round(height * 0.88)
+
   return (
     <Modal transparent animationType="fade" visible onRequestClose={onClose}>
       <View style={styles.root}>
         <Pressable accessibilityLabel="Fechar" style={styles.backdrop} onPress={onClose} />
-        <View style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, 16), maxHeight: height * 0.88 }]}>
+        <View style={[styles.sheet, { height: sheetHeight, paddingBottom: Math.max(insets.bottom, 16) }]}>
           <View style={styles.grabber} />
           <View style={styles.head}>
             <Text style={styles.title}>Tipo de formulário</Text>
@@ -221,7 +224,7 @@ const styles = StyleSheet.create({
   searchInput: { flex: 1, color: colors.ink, fontFamily: font.medium, fontSize: 15, paddingVertical: 10 },
   searchSkeleton: { flex: 1 },
   searchDisabled: { opacity: 0.85 },
-  list: { paddingHorizontal: 4 },
+  list: { flex: 1, minHeight: 0, paddingHorizontal: 4 },
   loadingBox: { paddingHorizontal: 8, paddingTop: 6, paddingBottom: 24 },
   groupSkeleton: { marginHorizontal: 12, marginTop: 10, marginBottom: 10 },
   loadingRow: {

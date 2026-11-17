@@ -17,7 +17,7 @@ import {
 } from 'react-native'
 import { FlashList, useRecyclingState, type FlashListRef, type ViewToken } from '@shopify/flash-list'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { ArrowRight, BadgeCheck, Building2, Check, CheckCircle2, ChevronDown, ChevronRight, ChevronUp, FilePenLine, FileText, Hash, Info, ListTodo, Plus, RefreshCw, Save, Trash2, User } from 'lucide-react-native'
+import { ArrowRight, BadgeCheck, Building2, Check, CheckCircle2, ChevronDown, ChevronRight, ChevronUp, FilePenLine, FileText, Hash, Info, ListTodo, Plus, RefreshCw, Save, ShieldAlert, Trash2, User } from 'lucide-react-native'
 import { cachedCatalog, loadCatalog } from '../api/catalog'
 import { api, errorText, readData } from '../api/client'
 import { cachedEvaluation, loadEvaluation, rememberEvaluation } from '../api/evaluationCache'
@@ -88,7 +88,7 @@ type Group = { key: string; name: string | null; slim: string | null; items: Que
 
 /** Cada linha da lista é um pedaço do cartão da seção: o cabeçalho ou uma pergunta. */
 type Row =
-  | { type: 'head'; key: string; group: Group; section: number; first: boolean; closed: boolean }
+  | { type: 'head'; key: string; group: Group; section: number; first: boolean; closed: boolean; riskLead: boolean }
   | { type: 'question'; key: string; group: Group; question: Question; itemIndex: number; top: boolean; bottom: boolean; first: boolean }
 
 type RowLayout = { rows: Row[]; byQuestion: Map<number, number>; byGroup: Map<string, number> }
@@ -314,15 +314,10 @@ export function EvaluationScreen({ route, navigation }: Props) {
 
   function openResponder() {
     if (advanced || advancing) return
-    setAdvancing(true)
     clearStepAdvance()
-    stepAdvanceTask.current = setTimeout(() => {
-      setAdvanced(true)
-      stepAdvanceTask.current = setTimeout(() => {
-        stepAdvanceTask.current = null
-        setAdvancing(false)
-      }, 180)
-    }, 360)
+    // Sem atraso artificial: perguntas já estão no store; ir direto à etapa 2.
+    setAdvancing(false)
+    setAdvanced(true)
   }
 
   function goToStep(step: 1 | 2) {
@@ -402,15 +397,16 @@ export function EvaluationScreen({ route, navigation }: Props) {
   const groups = useMemo(() => groupQuestions(questions), [questions])
   const answerTick = useSyncExternalStore(store.subscribeSummary, store.summary)
   const openKey = useMemo(() => visibilityKey(groups, store), [groups, answerTick, store])
-  const counted = useMemo(
-    () =>
-      questions.filter((question) => {
-        if (isNote(question) && !question.required) return false
-        const mates = questions.filter((item) => item.group_name === question.group_name)
-        return riskItemsOpen(mates, question.group_name, store).some((item) => item.id === question.id)
-      }),
-    [questions, openKey, store],
-  )
+  const counted = useMemo(() => {
+    const next: Question[] = []
+    for (const group of groups) {
+      for (const question of riskItemsOpen(group.items, group.name, store)) {
+        if (isNote(question) && !question.required) continue
+        next.push(question)
+      }
+    }
+    return next
+  }, [groups, openKey, store])
   const layout = useMemo(() => rowsOf(groups, collapsed, store), [groups, collapsed, openKey, store])
   const layoutRef = useRef(layout)
   layoutRef.current = layout
@@ -749,7 +745,19 @@ export function EvaluationScreen({ route, navigation }: Props) {
   const renderRow = useCallback(
     ({ item }: { item: Row }) => {
       if (item.type === 'head') {
-        return <GroupHead closed={item.closed} first={item.first} group={item.group} section={item.section} store={store} onToggle={toggleGroup} />
+        return (
+          <GroupHead
+            closed={item.closed}
+            first={item.first}
+            group={item.group}
+            riskLead={item.riskLead}
+            section={item.section}
+            showErrors={view.showErrors}
+            store={store}
+            onGateToggle={answerQuestion}
+            onToggle={toggleGroup}
+          />
+        )
       }
       const id = item.question.id
       return (
@@ -1467,6 +1475,66 @@ function riskItemsOpen(items: Question[], name: string | null | undefined, store
   return items.filter((item) => isRiskGate(item) || item.input_type === 'text' || item.input_type === 'textarea')
 }
 
+/** Portão de risco: um toque revela as perguntas do bloco (switch animado, sem Toggle aninhado). */
+function RiskGateSwitch({
+  title,
+  required,
+  on,
+  disabled,
+  missing,
+  onToggle,
+}: {
+  title: string
+  required: boolean
+  on: boolean
+  disabled?: boolean
+  missing?: boolean
+  onToggle: () => void
+}) {
+  const progress = useRef(new Animated.Value(on ? 1 : 0)).current
+  useEffect(() => {
+    Animated.spring(progress, { toValue: on ? 1 : 0, speed: 26, bounciness: 5, useNativeDriver: motion.native }).start()
+  }, [on, progress])
+  const thumbX = progress.interpolate({ inputRange: [0, 1], outputRange: [0, 22] })
+
+  return (
+    <PressableScale
+      accessibilityHint={on ? 'Desative para ocultar as perguntas deste risco' : 'Ative para mostrar as perguntas deste risco'}
+      accessibilityLabel={title}
+      accessibilityRole="switch"
+      accessibilityState={{ checked: on, disabled: Boolean(disabled) }}
+      disabled={disabled}
+      scaleTo={0.985}
+      style={[styles.riskGate, on && styles.riskGateOn, missing && styles.riskGateMissing]}
+      onPress={onToggle}
+    >
+      <View style={[styles.riskGateWell, on && styles.riskGateWellOn]}>
+        {on ? (
+          <Check color={colors.white} size={18} strokeWidth={2.75} />
+        ) : (
+          <ShieldAlert color={colors.navy} size={18} strokeWidth={2.2} />
+        )}
+      </View>
+      <View style={styles.riskGateCopy}>
+        <View style={[styles.riskBadge, on && styles.riskBadgeOn]}>
+          <Text style={[styles.riskBadgeText, on && styles.riskBadgeTextOn]}>{on ? 'Ativo' : 'Risco'}</Text>
+        </View>
+        <Text style={[styles.riskGateTitle, on && styles.riskGateTitleOn]}>
+          {title}
+          {required ? <Text style={styles.star}> *</Text> : null}
+        </Text>
+        <Text style={[styles.riskGateMeta, on && styles.riskGateMetaOn]}>
+          {on ? 'Perguntas liberadas — responda abaixo' : 'Toque para mostrar as perguntas'}
+        </Text>
+      </View>
+      <View pointerEvents="none" style={styles.riskSwitchTrack}>
+        <Animated.View style={[styles.riskSwitchFill, { opacity: progress }]} />
+        <Animated.View style={[styles.riskSwitchThumb, { transform: [{ translateX: thumbX }] }]} />
+      </View>
+    </PressableScale>
+  )
+}
+
 /** Só muda quando um portão de risco abre ou fecha itens. Cada resposta comum não reconstrói a lista. */
 function visibilityKey(groups: Group[], store: AnswerStore): string {
   let key = ''
@@ -1502,17 +1570,23 @@ function rowsOf(groups: Group[], collapsed: Record<string, boolean>, store: Answ
   const byQuestion = new Map<number, number>()
   const byGroup = new Map<string, number>()
   let section = 0
+  let riskLeadDone = false
   groups.forEach((group, groupIndex) => {
     const first = groupIndex === 0
     const closed = Boolean(group.name && collapsed[group.key])
     byGroup.set(group.key, rows.length)
     if (group.name) {
       section += 1
-      rows.push({ type: 'head', key: `h-${group.key}`, group, section, first, closed })
+      const riskLead = isRiskBlock(group.name) && !riskLeadDone
+      if (riskLead) riskLeadDone = true
+      rows.push({ type: 'head', key: `h-${group.key}`, group, section, first, closed, riskLead })
     }
     if (closed) return
     const visible = riskItemsOpen(group.items, group.name, store)
-    visible.forEach((question, itemIndex) => {
+    // Portão de risco vive no cabeçalho do grupo — não repete como pergunta.
+    const gate = riskGate(group.items, group.name)
+    const listed = gate ? visible.filter((question) => question.id !== gate.id) : visible
+    listed.forEach((question, itemIndex) => {
       byQuestion.set(question.id, rows.length)
       rows.push({
         type: 'question',
@@ -1521,7 +1595,7 @@ function rowsOf(groups: Group[], collapsed: Record<string, boolean>, store: Answ
         question,
         itemIndex,
         top: !group.name && itemIndex === 0,
-        bottom: itemIndex === visible.length - 1,
+        bottom: itemIndex === listed.length - 1,
         first,
       })
     })
@@ -1658,15 +1732,36 @@ const GroupHead = memo(function GroupHead({
   section,
   first,
   closed,
+  riskLead,
+  showErrors,
   onToggle,
+  onGateToggle,
 }: {
   store: AnswerStore
   group: Group
   section: number
   first: boolean
   closed: boolean
+  riskLead: boolean
+  showErrors: boolean
   onToggle: (key: string) => void
+  onGateToggle: (question: Question, value: string | string[]) => void
 }) {
+  const gate = riskGate(group.items, group.name)
+  if (gate) {
+    return (
+      <RiskGroupHead
+        first={first}
+        gate={gate}
+        group={group}
+        sectionLead={riskLead}
+        showErrors={showErrors}
+        store={store}
+        onGateToggle={onGateToggle}
+      />
+    )
+  }
+
   const visible = riskItemsOpen(group.scored, group.name, store)
   const done = useGroupDone(store, visible)
   const complete = visible.length > 0 && done === visible.length
@@ -1681,6 +1776,53 @@ const GroupHead = memo(function GroupHead({
         total={visible.length}
         onToggle={onToggle}
       />
+    </View>
+  )
+})
+
+/** Cabeçalho = portão: título curto do risco; seção-pai “Gerenciamento de Riscos” só no primeiro. */
+const RiskGroupHead = memo(function RiskGroupHead({
+  store,
+  group,
+  gate,
+  first,
+  sectionLead,
+  showErrors,
+  onGateToggle,
+}: {
+  store: AnswerStore
+  group: Group
+  gate: Question
+  first: boolean
+  sectionLead: boolean
+  showErrors: boolean
+  onGateToggle: (question: Question, value: string | string[]) => void
+}) {
+  const subscribe = useCallback((listener: () => void) => store.subscribeQuestion(gate.id, listener), [gate.id, store])
+  const read = useCallback(() => store.get(gate.id), [gate.id, store])
+  const value = useSyncExternalStore(subscribe, read)
+  const on = isAnswered(gate, value)
+  const missing = showErrors && Boolean(gate.required) && !on
+  const title = niceName(group.slim || group.name)
+
+  return (
+    <View style={[styles.card, styles.cardTop, !first && styles.cardGap, !on && styles.cardBottom]}>
+      {sectionLead ? (
+        <View style={styles.riskSectionLead}>
+          <ShieldAlert color={colors.navy} size={16} strokeWidth={2.2} />
+          <Text style={styles.riskSectionLeadText}>Gerenciamento de Riscos</Text>
+        </View>
+      ) : null}
+      <View style={styles.trailItem}>
+        <RiskGateSwitch
+          missing={missing}
+          on={on}
+          required={Boolean(gate.required)}
+          title={title}
+          onToggle={() => onGateToggle(gate, on ? [] : [CHECKBOX_ON])}
+        />
+        {missing ? <Text style={styles.missingText}>Resposta obrigatória</Text> : null}
+      </View>
     </View>
   )
 })
@@ -1932,40 +2074,17 @@ const QuestionField = memo(function QuestionField({
   if (riskGateField) {
     return (
       <View style={[styles.question, hideIndex && styles.questionInCard, showMissing && !hideIndex && styles.questionMissing]}>
-        <Text style={styles.riskGateHint}>Identificação do risco</Text>
-        <Pressable
-          accessibilityHint="Ao ativar, abre os itens vinculados a este risco"
-          accessibilityLabel={titleOf(question)}
-          accessibilityRole="switch"
-          accessibilityState={{ checked: gateOn, disabled }}
+        <RiskGateSwitch
           disabled={disabled}
-          style={({ pressed }) => [
-            styles.riskGate,
-            gateOn && styles.riskGateOn,
-            showMissing && styles.riskGateMissing,
-            pressed && !disabled && styles.riskGatePressed,
-          ]}
-          onPress={() => {
+          missing={showMissing}
+          on={gateOn}
+          required={Boolean(question.required)}
+          title={titleOf(question)}
+          onToggle={() => {
             tap()
             commit(gateOn ? [] : [CHECKBOX_ON])
           }}
-        >
-          <View style={[styles.riskGateWell, gateOn && styles.riskGateWellOn]}>
-            {gateOn ? <Check color={colors.white} size={16} strokeWidth={2.75} /> : <Check color={colors.muted} size={16} strokeWidth={2.25} />}
-          </View>
-          <View style={styles.riskGateCopy}>
-            <Text style={[styles.riskGateTitle, gateOn && styles.riskGateTitleOn]}>
-              {titleOf(question)}
-              {question.required ? <Text style={styles.star}> *</Text> : null}
-            </Text>
-            <Text style={[styles.riskGateMeta, gateOn && styles.riskGateMetaOn]}>
-              {gateOn ? 'Itens liberados — responda abaixo' : 'Ative para avaliar os itens deste risco'}
-            </Text>
-          </View>
-          <View pointerEvents="none" style={[styles.riskSwitch, gateOn && styles.riskSwitchOn]}>
-            <View style={[styles.riskSwitchThumb, gateOn && styles.riskSwitchThumbOn]} />
-          </View>
-        </Pressable>
+        />
         {showMissing ? <Text style={styles.missingText}>Resposta obrigatória</Text> : null}
       </View>
     )
@@ -2244,51 +2363,73 @@ const styles = StyleSheet.create({
   trailItemCurrent: { backgroundColor: colors.fill },
   trailItemMissing: { backgroundColor: colors.dangerSoft },
   trailItemNo: { backgroundColor: '#fdf6f5' },
-  riskGateHint: { color: colors.muted, fontFamily: font.semibold, fontSize: 11, lineHeight: 14, marginBottom: 8, letterSpacing: 0.2 },
+  riskSectionLead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 16,
+    paddingTop: 14,
+    paddingBottom: 4,
+  },
+  riskSectionLeadText: { color: colors.navy, fontFamily: font.bold, fontSize: 14, letterSpacing: -0.2 },
   riskGate: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
-    minHeight: 64,
+    gap: 14,
+    minHeight: 76,
     backgroundColor: colors.white,
     borderRadius: radius.lg,
     paddingHorizontal: 14,
-    paddingVertical: 12,
+    paddingVertical: 14,
     borderWidth: 1.5,
     borderColor: colors.line,
   },
   riskGateOn: { backgroundColor: colors.navySoft, borderColor: colors.navy, ...shadowSoft },
   riskGateMissing: { borderColor: colors.danger },
-  riskGatePressed: { opacity: 0.92, transform: [{ scale: 0.99 }] },
   riskGateWell: {
-    width: 36,
-    height: 36,
-    borderRadius: 12,
-    backgroundColor: colors.fill,
+    width: 44,
+    height: 44,
+    borderRadius: 14,
+    backgroundColor: colors.navySoft,
     alignItems: 'center',
     justifyContent: 'center',
     flexShrink: 0,
   },
   riskGateWellOn: { backgroundColor: colors.navy },
-  riskGateCopy: { flex: 1, minWidth: 0, gap: 2 },
-  riskGateTitle: { color: colors.ink, fontFamily: font.bold, fontSize: 15, lineHeight: 20 },
+  riskGateCopy: { flex: 1, minWidth: 0, gap: 4 },
+  riskBadge: {
+    alignSelf: 'flex-start',
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 999,
+    backgroundColor: colors.fill,
+  },
+  riskBadgeOn: { backgroundColor: colors.navy },
+  riskBadgeText: { color: colors.muted, fontFamily: font.bold, fontSize: 10, letterSpacing: 0.4, textTransform: 'uppercase' },
+  riskBadgeTextOn: { color: colors.white },
+  riskGateTitle: { color: colors.ink, fontFamily: font.bold, fontSize: 16, lineHeight: 21 },
   riskGateTitleOn: { color: colors.navy },
-  riskGateMeta: { color: colors.muted, fontFamily: font.medium, fontSize: 12, lineHeight: 16 },
+  riskGateMeta: { color: colors.muted, fontFamily: font.medium, fontSize: 13, lineHeight: 18 },
   riskGateMetaOn: { color: colors.navy },
-  riskSwitch: {
-    width: 48,
-    height: 28,
-    borderRadius: 14,
+  riskSwitchTrack: {
+    width: 52,
+    height: 32,
+    borderRadius: 16,
     backgroundColor: colors.line,
     padding: 3,
     justifyContent: 'center',
     flexShrink: 0,
+    overflow: 'hidden',
   },
-  riskSwitchOn: { backgroundColor: colors.navy },
+  riskSwitchFill: {
+    ...StyleSheet.absoluteFill,
+    backgroundColor: colors.navy,
+    borderRadius: 16,
+  },
   riskSwitchThumb: {
-    width: 22,
-    height: 22,
-    borderRadius: 11,
+    width: 26,
+    height: 26,
+    borderRadius: 13,
     backgroundColor: colors.white,
     shadowColor: '#000',
     shadowOpacity: 0.18,
@@ -2296,7 +2437,6 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 1 },
     elevation: 2,
   },
-  riskSwitchThumbOn: { alignSelf: 'flex-end' },
   trailDense: { gap: 8 },
   trailDensePressed: { opacity: 0.72 },
   trailDenseText: { color: colors.ink, fontFamily: font.semibold, fontSize: 14, lineHeight: 20, letterSpacing: 0.15 },
@@ -2384,7 +2524,7 @@ const styles = StyleSheet.create({
   footerActions: { gap: 10 },
   footerActionsRow: { flexDirection: 'row', alignItems: 'stretch', gap: 8 },
   footerSecondary: { flex: 1, minWidth: 0 },
-  footerPrimary: { flex: 1.4, minWidth: 0 },
+  footerPrimary: { flex: 1, minWidth: 0 },
   savedHintRow: { flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'center' },
   savedHintDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: colors.danger },
   savedHint: { color: colors.danger, fontFamily: font.semibold, fontSize: 12 },

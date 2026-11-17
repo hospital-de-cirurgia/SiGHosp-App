@@ -1,6 +1,7 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { FlatList, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
-import { FlashList, type FlashListRef, type ListRenderItem } from '@shopify/flash-list'
+import Animated, { runOnUI, scrollTo, useAnimatedRef } from 'react-native-reanimated'
+import Sortable from 'react-native-sortables'
 import type { NativeStackScreenProps } from '@react-navigation/native-stack'
 import {
   Building2,
@@ -9,11 +10,13 @@ import {
   ChevronRight,
   ChevronUp,
   FolderOpen,
+  GripVertical,
   ListTodo,
   Plus,
   RefreshCw,
   Save,
   Search,
+  ShieldAlert,
   Trash2,
   Type,
   X,
@@ -43,6 +46,8 @@ import {
   type Sector,
   type VisibilityEffect,
 } from '../api/types'
+import { useAuth } from '../auth/AuthProvider'
+import { can, PERMS } from '../auth/permissions'
 import { FadeIn, PressableScale, Skeleton, SlidingSegment, Toggle } from '../components/motion'
 import { AlertBox, Choice, Field, FooterBar, PrimaryButton, Sheet, TopBar, layout } from '../components/ui'
 import type { FormsStack } from '../navigation/types'
@@ -75,6 +80,48 @@ type DraftRule = {
 
 const TAB_OPTIONS: EditorTab[] = ['modelo', 'perguntas', 'regras']
 const TAB_LABEL: Record<EditorTab, string> = { modelo: 'Modelo', perguntas: 'Perguntas', regras: 'Regras' }
+const GROUP_NONE = ''
+const GROUP_NEW = '__new__'
+
+function uniqueGroupNames(questions: DraftQuestion[]): string[] {
+  const seen = new Set<string>()
+  const names: string[] = []
+  for (const question of questions) {
+    const name = question.group_name?.trim()
+    if (!name || seen.has(name)) continue
+    seen.add(name)
+    names.push(name)
+  }
+  return names.sort((a, b) => a.localeCompare(b, 'pt-BR'))
+}
+
+/** Rótulo curto do bloco de risco (slim ou sufixo após “Gerenciamento de Risco –”). */
+function riskShortLabel(groupName: string | null | undefined, slim?: string | null): string {
+  const fromSlim = slim?.trim()
+  if (fromSlim) return niceName(fromSlim)
+  const full = (groupName ?? '').trim()
+  if (!full) return ''
+  const stripped = full.replace(/^gerenciamento de riscos?\s*[–\-—:]\s*/i, '').trim()
+  return niceName(stripped || full)
+}
+
+function groupChoiceLabel(name: string): string {
+  if (isRiskBlock(name)) return riskShortLabel(name)
+  return niceName(name)
+}
+
+function groupChoiceOptions(names: string[], current?: string | null): { value: string; label: string }[] {
+  const seen = new Set(names)
+  const list = [...names]
+  const own = current?.trim()
+  if (own && !seen.has(own)) list.push(own)
+  list.sort(compareGroupLabels)
+  return [
+    { value: GROUP_NONE, label: 'Sem grupo' },
+    ...list.map((name) => ({ value: name, label: groupChoiceLabel(name) })),
+    { value: GROUP_NEW, label: 'Novo grupo…' },
+  ]
+}
 const EFFECT_OPTIONS: { value: VisibilityEffect; label: string }[] = [
   { value: 'hide', label: 'Esconder' },
   { value: 'show_only', label: 'Mostrar só' },
@@ -158,6 +205,22 @@ function compareGroupLabels(a: string, b: string): number {
   return left[1].localeCompare(right[1], 'pt-BR', { numeric: true, sensitivity: 'base' })
 }
 
+/** Blocos "Gerenciamento de Risco – …" (mesmo critério da avaliação). */
+function isRiskBlock(name: string | null | undefined): boolean {
+  return /^gerenciamento de riscos?\b/i.test((name ?? '').trim())
+}
+
+/** Primeira pergunta da seção de riscos (para o título-pai único). */
+function firstRiskQuestionKey(questions: DraftQuestion[]): string | null {
+  return questions.find((question) => isRiskBlock(question.group_name))?.key ?? null
+}
+
+function isRiskGate(question: Pick<DraftQuestion, 'group_name' | 'input_type' | 'options'>): boolean {
+  if (!isRiskBlock(question.group_name) || question.input_type !== 'checkbox') return false
+  // No editor, checkbox sem opções vira ['']; portão = sem rótulos reais.
+  return question.options.map((item) => item.trim()).filter(Boolean).length === 0
+}
+
 function typeLabel(value: InputType): string {
   return INPUT_TYPES.find((type) => type.value === value)?.label ?? value
 }
@@ -165,6 +228,12 @@ function typeLabel(value: InputType): string {
 export function FormEditorScreen({ route, navigation }: Props) {
   const formId = route.params.id
   const editing = typeof formId === 'number'
+  const { user } = useAuth()
+  const canManageForms = can(user, PERMS.formsManage)
+  const canViewForms = can(user, PERMS.formsView) || canManageForms
+  const [formReady, setFormReady] = useState(!editing)
+  // Manage edita qualquer; view + form carregado = vinculado (lista/API já filtram form_user).
+  const canEditForm = canManageForms || (editing && canViewForms && formReady)
   const [tab, setTab] = useState<EditorTab>(editing ? 'perguntas' : 'modelo')
   const [name, setName] = useState('')
   const [sectorId, setSectorId] = useState('')
@@ -186,7 +255,7 @@ export function FormEditorScreen({ route, navigation }: Props) {
   const [notice, setNotice] = useState('')
   const [pending, setPending] = useState(false)
   const [loading, setLoading] = useState(editing)
-  const list = useRef<FlashListRef<DraftQuestion>>(null)
+  const scrollableRef = useAnimatedRef<Animated.ScrollView>()
   const questionsRef = useRef(questions)
   questionsRef.current = questions
 
@@ -231,16 +300,26 @@ export function FormEditorScreen({ route, navigation }: Props) {
     const known = cachedForm(formId)
     if (known) {
       applyForm(known)
+      setFormReady(true)
       setLoading(false)
     }
     loadFormDetail(formId)
       .then((form) => {
-        if (!alive || form === known) return
+        if (!alive) return
+        if (form === known) {
+          setFormReady(true)
+          return
+        }
         applyForm(form)
+        setFormReady(true)
         if (known) setNotice('Este modelo mudou em outro aparelho. Carregamos a versão mais recente.')
       })
       .catch((caught) => {
-        if (alive && !known) setError(errorText(caught))
+        if (!alive) return
+        if (!known) {
+          setFormReady(false)
+          setError(errorText(caught))
+        }
       })
       .finally(() => {
         if (alive) setLoading(false)
@@ -263,6 +342,22 @@ export function FormEditorScreen({ route, navigation }: Props) {
           }
         }
         return next
+      }),
+    )
+  }, [])
+
+  const setQuestionGroup = useCallback((key: string, groupName: string | null) => {
+    const name = groupName?.trim() || null
+    setQuestions((current) =>
+      current.map((question) => {
+        if (question.key !== key) return question
+        if (!name) return { ...question, group_name: null, group_name_slim: null }
+        const mate = current.find((item) => item.key !== key && item.group_name?.trim() === name && item.group_name_slim?.trim())
+        return {
+          ...question,
+          group_name: name,
+          group_name_slim: mate?.group_name_slim?.trim() || null,
+        }
       }),
     )
   }, [])
@@ -304,9 +399,14 @@ export function FormEditorScreen({ route, navigation }: Props) {
   const revealQuestion = useCallback((key: string) => {
     setTimeout(() => {
       const index = questionsRef.current.findIndex((question) => question.key === key)
-      if (index >= 0) void list.current?.scrollToIndex({ index, animated: true, viewOffset: -8 })
+      if (index < 0) return
+      const y = Math.max(0, 120 + index * 96)
+      runOnUI((offset: number) => {
+        'worklet'
+        scrollTo(scrollableRef, 0, offset, true)
+      })(y)
     }, 240)
-  }, [])
+  }, [scrollableRef])
 
   function addQuestion(input_type: InputType) {
     const question = blankQuestion(input_type)
@@ -440,7 +540,11 @@ export function FormEditorScreen({ route, navigation }: Props) {
         revealQuestion(question.key)
         return `Informe o texto da pergunta ${index + 1}.`
       }
-      if (choiceType(question.input_type) && question.options.map((option) => option.trim()).filter(Boolean).length === 0) {
+      // Checkbox pode ser booleano (portão de risco) sem opções — igual à API (só radio/select exigem).
+      if (
+        (question.input_type === 'radio' || question.input_type === 'select') &&
+        question.options.map((option) => option.trim()).filter(Boolean).length === 0
+      ) {
         setTab('perguntas')
         setExpandedKey(question.key)
         revealQuestion(question.key)
@@ -465,6 +569,15 @@ export function FormEditorScreen({ route, navigation }: Props) {
   }
 
   async function save() {
+    if (!canEditForm) {
+      setNotice('')
+      setError(
+        editing
+          ? 'Você não tem este formulário vinculado. Peça o vínculo ou a permissão Gerenciar formulários.'
+          : 'Só quem gerencia formulários pode criar um modelo novo.',
+      )
+      return
+    }
     const invalid = validate()
     if (invalid) {
       setNotice('')
@@ -509,34 +622,69 @@ export function FormEditorScreen({ route, navigation }: Props) {
   const showList = !loading && tab === 'perguntas'
   const count = questions.length
   const activeCount = questions.filter((question) => question.active !== false).length
+  const groupNames = useMemo(() => uniqueGroupNames(questions), [questions])
+  const groupBandKeys = useMemo(() => {
+    const keys = new Set<string>()
+    let previous: string | null = null
+    for (const question of questions) {
+      const name = question.group_name?.trim() || null
+      if (name && name !== previous) keys.add(question.key)
+      previous = name
+    }
+    return keys
+  }, [questions])
+
+  const riskParentKey = useMemo(() => firstRiskQuestionKey(questions), [questions])
+
+  const handleDragStart = useCallback(() => {
+    setExpandedKey((current) => (current == null ? current : null))
+  }, [])
+
+  const handleDragEnd = useCallback(({ data }: { data: DraftQuestion[] }) => {
+    setQuestions(data)
+  }, [])
+
   const alerts = (
     <>
+      {!canEditForm ? (
+        <AlertBox
+          tone="error"
+          message={
+            editing
+              ? 'Este formulário não está vinculado à sua conta. Peça o vínculo ou a permissão Gerenciar formulários para salvar.'
+              : 'Criar formulário exige a permissão Gerenciar formulários.'
+          }
+        />
+      ) : null}
       {error ? <AlertBox tone="error" message={error} /> : null}
       {notice ? <AlertBox tone="ok" message={notice} /> : null}
     </>
   )
 
-  const questionType = useCallback((item: DraftQuestion) => (item.key === expandedKey ? 'open' : 'closed'), [expandedKey])
-
-  const renderQuestion = useCallback<ListRenderItem<DraftQuestion>>(
-    ({ item, index }) => {
-      const previous = index > 0 ? questions[index - 1].group_name : null
+  const renderSortableQuestion = useCallback(
+    ({ item, index }: { item: DraftQuestion; index: number }) => {
+      const risk = isRiskBlock(item.group_name)
       return (
         <QuestionRow
           activeCount={activeCount}
           count={count}
+          gate={isRiskGate(item)}
+          groupLabel={risk ? riskShortLabel(item.group_name, item.group_name_slim) : niceName(item.group_name)}
+          groupNames={groupNames}
           index={index}
           open={item.key === expandedKey}
           question={item}
-          showGroup={Boolean(item.group_name?.trim()) && item.group_name !== previous}
+          showGroup={groupBandKeys.has(item.key)}
+          showRiskParent={item.key === riskParentKey}
           onMove={moveQuestion}
           onSetActive={setQuestionActive}
+          onSetGroup={setQuestionGroup}
           onToggle={toggleQuestion}
           onUpdate={update}
         />
       )
     },
-    [activeCount, count, expandedKey, moveQuestion, questions, setQuestionActive, toggleQuestion, update],
+    [activeCount, count, expandedKey, groupBandKeys, groupNames, moveQuestion, riskParentKey, setQuestionActive, setQuestionGroup, toggleQuestion, update],
   )
 
   return (
@@ -559,38 +707,74 @@ export function FormEditorScreen({ route, navigation }: Props) {
         />
       </View>
 
-      {showList ? (
+      {loading && tab === 'perguntas' ? (
         <View style={styles.listWrap}>
-          <FlashList
-            ref={list}
-            contentContainerStyle={styles.listContent}
-            data={questions}
-            drawDistance={600}
-            extraData={expandedKey}
-            getItemType={questionType}
-            keyExtractor={questionKey}
-            keyboardShouldPersistTaps="handled"
-            renderItem={renderQuestion}
-            showsVerticalScrollIndicator={false}
-            ListHeaderComponent={
-              <View style={styles.listHead}>
-                {alerts}
-                <View style={styles.listMeta}>
-                  <Text style={styles.listTitle}>
-                    {activeCount} ativa{activeCount === 1 ? '' : 's'}
-                    {count > activeCount ? ` · ${count - activeCount} desativada${count - activeCount === 1 ? '' : 's'}` : ''}
-                  </Text>
-                  <Text style={styles.listHint}>Toque para editar. Desativar esconde na avaliação sem apagar o histórico.</Text>
-                </View>
+          <View style={[styles.listContent, styles.questionsSkeleton]}>
+            <Skeleton height={16} width={160} />
+            <Skeleton height={12} width="88%" style={styles.gap} />
+            {Array.from({ length: 5 }, (_, index) => (
+              <View key={index} style={styles.questionSkeletonRow}>
+                <Skeleton height={52} radius={16} width={44} />
+                <Skeleton height={52} radius={16} style={styles.questionSkeletonMain} />
               </View>
-            }
-            ListFooterComponent={
-              <PressableScale style={styles.addQuestion} onPress={() => setTypeOpen(true)}>
-                <Plus color={colors.navy} size={18} strokeWidth={2.5} />
-                <Text style={styles.addQuestionText}>Adicionar pergunta</Text>
-              </PressableScale>
-            }
-          />
+            ))}
+          </View>
+        </View>
+      ) : showList ? (
+        <View style={styles.listWrap}>
+          <Animated.ScrollView
+            ref={scrollableRef}
+            contentContainerStyle={styles.listContent}
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
+            style={styles.listFlex}
+          >
+            <View style={styles.listHead}>
+              {alerts}
+              <View style={styles.listMeta}>
+                <Text style={styles.listTitle}>
+                  {activeCount} ativa{activeCount === 1 ? '' : 's'}
+                  {count > activeCount ? ` · ${count - activeCount} desativada${count - activeCount === 1 ? '' : 's'}` : ''}
+                </Text>
+                <Text style={styles.listHint}>Arraste pelas barras para reordenar. Toque no texto para editar. Desativar esconde na avaliação sem apagar o histórico.</Text>
+              </View>
+            </View>
+
+            <Sortable.Grid
+              activationAnimationDuration={0}
+              activeItemOpacity={1}
+              activeItemScale={1}
+              activeItemShadowOpacity={0}
+              autoScrollActivationOffset={80}
+              columns={1}
+              customHandle
+              data={questions}
+              dragActivationDelay={0}
+              dragActivationFailOffset={10}
+              dropAnimationDuration={100}
+              enableActiveItemSnap={false}
+              inactiveItemOpacity={1}
+              inactiveItemScale={1}
+              itemEntering={null}
+              itemExiting={null}
+              itemsLayoutTransitionMode="reorder"
+              keyExtractor={questionKey}
+              overDrag="vertical"
+              overflow="visible"
+              renderItem={renderSortableQuestion}
+              rowGap={0}
+              scrollableRef={scrollableRef}
+              sortEnabled={canEditForm && !pending}
+              strategy="insert"
+              onDragEnd={handleDragEnd}
+              onDragStart={handleDragStart}
+            />
+
+            <PressableScale style={styles.addQuestion} onPress={() => setTypeOpen(true)}>
+              <Plus color={colors.navy} size={18} strokeWidth={2.5} />
+              <Text style={styles.addQuestionText}>Adicionar pergunta</Text>
+            </PressableScale>
+          </Animated.ScrollView>
         </View>
       ) : (
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
@@ -769,17 +953,19 @@ export function FormEditorScreen({ route, navigation }: Props) {
       </ScrollView>
       )}
 
-      <FooterBar>
-        <PrimaryButton
-          disabled={pending || loading}
-          icon={Save}
-          loading={pending}
-          size="lg"
-          title={pending ? 'Salvando…' : 'Salvar formulário'}
-          tone="solid"
-          onPress={() => void save()}
-        />
-      </FooterBar>
+      {canEditForm ? (
+        <FooterBar>
+          <PrimaryButton
+            disabled={pending || loading}
+            icon={Save}
+            loading={pending}
+            size="lg"
+            title={pending ? 'Salvando…' : 'Salvar formulário'}
+            tone="solid"
+            onPress={() => void save()}
+          />
+        </FooterBar>
+      ) : null}
 
       <SectorAvailabilitySheet
         allowedIds={allowedIds}
@@ -976,7 +1162,7 @@ function RuleCard({
 }
 
 type RuleQuestionListRow =
-  | { type: 'header'; key: string; title: string; ids: number[] }
+  | { type: 'header'; key: string; title: string; ids: number[]; gate?: boolean }
   | { type: 'question'; key: string; id: number; text: string }
 
 const RuleQuestionRow = memo(function RuleQuestionRow({
@@ -1007,14 +1193,17 @@ const RuleGroupHeader = memo(function RuleGroupHeader({
   title,
   ids,
   selectedCount,
+  gate,
   onToggleGroup,
 }: {
   title: string
   ids: number[]
   selectedCount: number
+  gate?: boolean
   onToggleGroup: (ids: number[], select: boolean) => void
 }) {
   const allOn = selectedCount === ids.length && ids.length > 0
+  const childCount = gate ? Math.max(0, ids.length - 1) : ids.length
   return (
     <Pressable
       accessibilityRole="checkbox"
@@ -1024,9 +1213,18 @@ const RuleGroupHeader = memo(function RuleGroupHeader({
     >
       <View style={[styles.checkBox, allOn && styles.checkBoxOn]}>{allOn ? <Check color={colors.white} size={12} strokeWidth={3} /> : null}</View>
       <View style={styles.ruleQuestionCopy}>
-        <Text style={styles.ruleGroupTitle}>{title}</Text>
+        <View style={styles.ruleGroupTitleRow}>
+          <Text style={styles.ruleGroupTitle}>{title}</Text>
+          {gate ? (
+            <View style={styles.ruleGateBadge}>
+              <Text style={styles.ruleGateBadgeText}>Check</Text>
+            </View>
+          ) : null}
+        </View>
         <Text style={styles.ruleGroupMeta}>
-          {selectedCount}/{ids.length} · toque para {allOn ? 'limpar' : 'marcar'} o grupo
+          {gate
+            ? `${selectedCount}/${ids.length} · portão + ${childCount} pergunta${childCount === 1 ? '' : 's'} · toque para ${allOn ? 'limpar' : 'marcar'}`
+            : `${selectedCount}/${ids.length} · toque para ${allOn ? 'limpar' : 'marcar'} o grupo`}
         </Text>
       </View>
     </Pressable>
@@ -1076,13 +1274,19 @@ function RuleQuestionSheet({
 
     const list: RuleQuestionListRow[] = []
     for (const [key, group] of ordered) {
+      const gate = group.items.find((item) => isRiskGate(item))
+      const children = gate ? group.items.filter((item) => item.id !== gate.id) : group.items
+      const title = gate
+        ? gate.text.trim() || groupLabelOf(gate) || group.title
+        : group.title
       list.push({
         type: 'header',
         key: `h-${key}`,
-        title: group.title,
+        title,
         ids: group.items.map((item) => item.id),
+        gate: Boolean(gate),
       })
-      for (const question of group.items) {
+      for (const question of children) {
         list.push({ type: 'question', key: `q-${question.id}`, id: question.id, text: question.text })
       }
     }
@@ -1091,7 +1295,7 @@ function RuleQuestionSheet({
 
   return (
     <Sheet open={open} scroll={false} title="Perguntas da regra" onClose={onClose}>
-      <Text style={styles.sheetHint}>Separadas por grupo. Toque no grupo para marcar todas.</Text>
+      <Text style={styles.sheetHint}>Separadas por grupo. Em riscos, o check fica no título e as perguntas embaixo.</Text>
       <View style={styles.sheetSearch}>
         <Field icon={Search} placeholder="Buscar pergunta ou grupo" value={query} variant="fill" onChangeText={setQuery} />
       </View>
@@ -1109,6 +1313,7 @@ function RuleQuestionSheet({
         renderItem={({ item }) =>
           item.type === 'header' ? (
             <RuleGroupHeader
+              gate={item.gate}
               ids={item.ids}
               selectedCount={item.ids.reduce((count, id) => count + (selected.has(id) ? 1 : 0), 0)}
               title={item.title}
@@ -1208,6 +1413,8 @@ function questionKey(question: DraftQuestion): string {
   return question.key
 }
 
+const EMPTY_GROUP_OPTIONS: { value: string; label: string }[] = []
+
 const QuestionRow = memo(function QuestionRow({
   question,
   index,
@@ -1215,10 +1422,15 @@ const QuestionRow = memo(function QuestionRow({
   activeCount,
   open,
   showGroup,
+  showRiskParent,
+  groupLabel,
+  gate,
+  groupNames,
   onToggle,
   onUpdate,
   onMove,
   onSetActive,
+  onSetGroup,
 }: {
   question: DraftQuestion
   index: number
@@ -1226,49 +1438,103 @@ const QuestionRow = memo(function QuestionRow({
   activeCount: number
   open: boolean
   showGroup: boolean
+  showRiskParent: boolean
+  groupLabel: string
+  gate: boolean
+  groupNames: string[]
   onToggle: (key: string) => void
   onUpdate: (key: string, patch: Partial<DraftQuestion>) => void
   onMove: (key: string, direction: -1 | 1) => void
   onSetActive: (key: string, active: boolean) => void
+  onSetGroup: (key: string, groupName: string | null) => void
 }) {
   const key = question.key
   const inactive = question.active === false
+  const risk = isRiskBlock(question.group_name)
+  const [creatingGroup, setCreatingGroup] = useState(false)
+  const [newGroupName, setNewGroupName] = useState('')
+  const groupOptions = useMemo(
+    () => (open ? groupChoiceOptions(groupNames, question.group_name) : EMPTY_GROUP_OPTIONS),
+    [groupNames, open, question.group_name],
+  )
+
+  useEffect(() => {
+    if (open) return
+    setCreatingGroup(false)
+    setNewGroupName('')
+  }, [open])
+
+  function applyNewGroup() {
+    const name = newGroupName.trim()
+    if (!name) {
+      setCreatingGroup(false)
+      setNewGroupName('')
+      return
+    }
+    onSetGroup(key, name)
+    setCreatingGroup(false)
+    setNewGroupName('')
+  }
+
   return (
     <View style={styles.row}>
-      {showGroup ? (
-        <View style={styles.groupBand}>
-          <FolderOpen color={colors.muted} size={13} strokeWidth={2.2} />
-          <Text style={styles.groupBandText}>{niceName(question.group_name)}</Text>
+      {showRiskParent ? (
+        <View style={styles.riskSection}>
+          <ShieldAlert color={colors.navy} size={15} strokeWidth={2.2} />
+          <View style={styles.riskSectionCopy}>
+            <Text style={styles.riskSectionTitle}>Gerenciamento de Riscos</Text>
+            <Text style={styles.riskSectionHint}>Cada risco tem um portão; as perguntas só entram na avaliação se o risco estiver marcado.</Text>
+          </View>
         </View>
       ) : null}
-      <View style={[styles.question, open && styles.questionOpen, inactive && styles.questionInactive]}>
-        <PressableScale
-          accessibilityRole="button"
-          accessibilityState={{ expanded: open }}
-          scaleTo={0.99}
-          style={styles.questionSummary}
-          onPress={() => onToggle(key)}
-        >
-          <View style={[styles.number, inactive && styles.numberInactive]}>
-            <Text style={[styles.numberText, inactive && styles.numberTextInactive]}>{index + 1}</Text>
-          </View>
-          <View style={styles.summaryCopy}>
-            <Text numberOfLines={open ? 3 : 2} style={[styles.summaryTitle, inactive && styles.summaryTitleInactive]}>
-              {question.text.trim() || 'Pergunta sem texto'}
-            </Text>
-            <Text numberOfLines={1} style={styles.summaryMeta}>
-              {[
-                inactive ? 'Desativada' : null,
-                typeLabel(question.input_type),
-                question.required ? 'Obrigatória' : 'Opcional',
-                question.group_name?.trim() ? niceName(question.group_name) : null,
-              ]
-                .filter(Boolean)
-                .join(' · ')}
-            </Text>
-          </View>
-          <View style={[styles.chevron, open && styles.chevronOpen]} />
-        </PressableScale>
+      {showGroup ? (
+        <View style={[styles.groupBand, risk && styles.riskGroupBand]}>
+          {risk ? <ShieldAlert color={colors.navy} size={13} strokeWidth={2.2} /> : <FolderOpen color={colors.muted} size={13} strokeWidth={2.2} />}
+          <Text style={[styles.groupBandText, risk && styles.riskGroupBandText]}>{groupLabel || 'Grupo'}</Text>
+        </View>
+      ) : null}
+      <View style={[styles.question, open && styles.questionOpen, inactive && styles.questionInactive, risk && !gate && styles.riskChildQuestion]}>
+        <View style={styles.questionSummary}>
+          <Sortable.Handle mode="draggable">
+            <View
+              accessibilityHint="Arraste para cima ou para baixo"
+              accessibilityLabel={`Arrastar pergunta ${index + 1}`}
+              accessibilityRole="button"
+              style={styles.dragHandle}
+            >
+              <GripVertical color={colors.muted} size={20} strokeWidth={2.2} />
+            </View>
+          </Sortable.Handle>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ expanded: open }}
+            style={({ pressed }) => [styles.questionSummaryMain, pressed && styles.questionSummaryPressed]}
+            onPress={() => onToggle(key)}
+          >
+            <View style={[styles.number, inactive && styles.numberInactive, gate && styles.numberGate]}>
+              {gate ? <ShieldAlert color={colors.navy} size={14} strokeWidth={2.2} /> : (
+                <Text style={[styles.numberText, inactive && styles.numberTextInactive]}>{index + 1}</Text>
+              )}
+            </View>
+            <View style={styles.summaryCopy}>
+              <Text numberOfLines={open ? 3 : 2} style={[styles.summaryTitle, inactive && styles.summaryTitleInactive]}>
+                {question.text.trim() || 'Pergunta sem texto'}
+              </Text>
+              <Text numberOfLines={1} style={styles.summaryMeta}>
+                {[
+                  gate ? 'Portão de risco' : null,
+                  inactive ? 'Desativada' : null,
+                  !gate ? typeLabel(question.input_type) : null,
+                  question.required ? 'Obrigatória' : 'Opcional',
+                  groupLabel || null,
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </Text>
+            </View>
+            <View style={[styles.chevron, open && styles.chevronOpen]} />
+          </Pressable>
+        </View>
 
         {open ? (
           <View style={styles.questionBody}>
@@ -1281,15 +1547,40 @@ const QuestionRow = memo(function QuestionRow({
               onChangeText={(text) => onUpdate(key, { text })}
             />
 
-            <Field
+            <Choice
+              hint="Trocar o grupo não move a pergunta na lista — use o arrastar depois."
               icon={FolderOpen}
               label="Grupo"
-              maxLength={120}
-              placeholder="Opcional — ex: Meta 1"
-              value={question.group_name ?? ''}
+              options={groupOptions}
+              placeholder="Sem grupo"
+              title="Grupo da pergunta"
+              value={creatingGroup ? GROUP_NEW : question.group_name ?? GROUP_NONE}
               variant="fill"
-              onChangeText={(text) => onUpdate(key, { group_name: text.trim() ? text : null })}
+              onChange={(value) => {
+                if (value === GROUP_NEW) {
+                  setCreatingGroup(true)
+                  setNewGroupName('')
+                  return
+                }
+                setCreatingGroup(false)
+                setNewGroupName('')
+                onSetGroup(key, value.trim() ? value : null)
+              }}
             />
+            {creatingGroup ? (
+              <Field
+                autoFocus
+                hint="Digite o nome e saia do campo para aplicar."
+                label="Nome do novo grupo"
+                maxLength={120}
+                placeholder="Ex.: Meta 1"
+                value={newGroupName}
+                variant="fill"
+                onBlur={applyNewGroup}
+                onChangeText={setNewGroupName}
+                onSubmitEditing={applyNewGroup}
+              />
+            ) : null}
 
             <Text style={styles.fieldLabel}>Tipo de resposta</Text>
             <View style={styles.typeTrack}>
@@ -1425,9 +1716,20 @@ const styles = StyleSheet.create({
   content: { width: '100%', maxWidth: 720, alignSelf: 'center', paddingHorizontal: 20, paddingTop: 12, paddingBottom: 28 },
   stack: { gap: 14 },
   listWrap: { flex: 1, width: '100%', maxWidth: 720, alignSelf: 'center' },
+  listFlex: { flex: 1 },
   listContent: { paddingHorizontal: 20, paddingTop: 12, paddingBottom: 28 },
+  questionsSkeleton: { gap: 10, paddingTop: 16 },
+  questionSkeletonRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 6 },
+  questionSkeletonMain: { flex: 1 },
   listHead: { gap: 14, marginBottom: 14 },
   row: { paddingBottom: 14 },
+  dragHandle: {
+    width: 44,
+    height: 52,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: radius.md,
+  },
   chevron: {
     width: 8,
     height: 8,
@@ -1494,7 +1796,15 @@ const styles = StyleSheet.create({
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: colors.lineSoft,
   },
-  ruleGroupTitle: { color: colors.ink, fontFamily: font.bold, fontSize: 13 },
+  ruleGroupTitleRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8 },
+  ruleGroupTitle: { flexShrink: 1, color: colors.ink, fontFamily: font.bold, fontSize: 13 },
+  ruleGateBadge: {
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 999,
+    backgroundColor: colors.navySoft,
+  },
+  ruleGateBadgeText: { color: colors.navy, fontFamily: font.bold, fontSize: 10, letterSpacing: 0.2 },
   ruleGroupMeta: { color: colors.muted, fontFamily: font.medium, fontSize: 11, marginTop: 2 },
   modeRow: { gap: 8 },
   modeRowGap: { marginTop: 14 },
@@ -1535,6 +1845,22 @@ const styles = StyleSheet.create({
   listMeta: { marginBottom: 2 },
   listTitle: { color: colors.ink, fontFamily: font.bold, fontSize: 16, letterSpacing: -0.2 },
   listHint: { color: colors.muted, fontFamily: font.medium, fontSize: 13, marginTop: 4 },
+  riskSection: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 10,
+    marginTop: 8,
+    marginBottom: 12,
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+    borderRadius: radius.lg,
+    backgroundColor: colors.navyMist,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.navySoft,
+  },
+  riskSectionCopy: { flex: 1, minWidth: 0, gap: 2 },
+  riskSectionTitle: { color: colors.navy, fontFamily: font.bold, fontSize: 14, letterSpacing: -0.2 },
+  riskSectionHint: { color: colors.muted, fontFamily: font.medium, fontSize: 12, lineHeight: 17 },
   groupBand: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1543,7 +1869,9 @@ const styles = StyleSheet.create({
     marginBottom: 8,
     marginLeft: 2,
   },
+  riskGroupBand: { marginLeft: 10 },
   groupBandText: { color: colors.muted, fontFamily: font.bold, fontSize: 12 },
+  riskGroupBandText: { color: colors.navy, fontFamily: font.bold, fontSize: 13 },
   question: {
     backgroundColor: colors.white,
     borderRadius: radius.lg,
@@ -1563,10 +1891,20 @@ const styles = StyleSheet.create({
   questionSummary: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
-    paddingHorizontal: 14,
-    paddingVertical: 14,
+    gap: 4,
+    paddingLeft: 6,
+    paddingRight: 14,
+    paddingVertical: 10,
   },
+  questionSummaryMain: {
+    flex: 1,
+    minWidth: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingVertical: 4,
+  },
+  questionSummaryPressed: { opacity: 0.72 },
   number: {
     width: 28,
     height: 28,
@@ -1575,7 +1913,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  numberGate: { backgroundColor: colors.navyMist },
   numberText: { color: colors.navy, fontFamily: font.bold, fontSize: 12 },
+  riskChildQuestion: { marginLeft: 10 },
   summaryCopy: { flex: 1, minWidth: 0 },
   summaryTitle: { color: colors.ink, fontFamily: font.semibold, fontSize: 14, letterSpacing: -0.1 },
   summaryMeta: { color: colors.muted, fontFamily: font.medium, fontSize: 12, marginTop: 3 },

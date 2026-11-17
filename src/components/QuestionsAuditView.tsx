@@ -1,6 +1,5 @@
 import { memo, useMemo } from 'react'
-import { RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native'
-import { FlashList } from '@shopify/flash-list'
+import { FlatList, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { Building2, ClipboardCheck } from 'lucide-react-native'
 import { type AuditQuestion, type QuestionsAuditData } from '../api/dashboards'
 import { formatRange } from './DateRange'
@@ -28,10 +27,11 @@ type Props = {
 export function QuestionsAuditView({ data, busy, sector, onSector, refreshing = false, onRefresh }: Props) {
   const layout = useLayout()
   const columns = layout.innerWidth >= 560 ? 2 : 1
-  const questions = data.questions.filter((item) => item.yes + item.no + item.na > 0)
+  const sectors = Array.isArray(data.sectors) ? data.sectors : []
+  const questions = (Array.isArray(data.questions) ? data.questions : []).filter((item) => item.yes + item.no + item.na > 0)
   const units = useMemo(
     () =>
-      data.sectors
+      sectors
         .filter((item) => item.yes + item.no > 0 && item.rate != null)
         .sort((a, b) => (b.rate ?? 0) - (a.rate ?? 0) || a.name.localeCompare(b.name, 'pt-BR'))
         .map((item) => ({
@@ -42,14 +42,14 @@ export function QuestionsAuditView({ data, busy, sector, onSector, refreshing = 
           base: item.yes + item.no,
           color: rateColor(item.rate),
         })),
-    [data.sectors],
+    [sectors],
   )
   const sectorOptions = useMemo(
     () => [
       { value: '', label: 'Todos os setores' },
-      ...data.sectors.filter((item) => item.id != null).map((item) => ({ value: String(item.id), label: item.name })),
+      ...sectors.filter((item) => item.id != null).map((item) => ({ value: String(item.id), label: item.name })),
     ],
-    [data.sectors],
+    [sectors],
   )
   const empty = data.evaluations === 0 && questions.length === 0
 
@@ -89,7 +89,7 @@ export function QuestionsAuditView({ data, busy, sector, onSector, refreshing = 
           <EmptyState icon={ClipboardCheck} message="Nenhuma avaliação no período" hint="Troque o período ou o setor, ou registre auditorias deste formulário." />
         </ScrollView>
       ) : (
-        <FlashList
+        <FlatList
           key={columns}
           contentContainerStyle={styles.list}
           data={questions}

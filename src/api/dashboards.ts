@@ -109,13 +109,17 @@ const MONTHS = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', '
 
 /** "2026-07" → "jul/26" */
 export function shortMonth(month: string): string {
-  const [year, value] = month.split('-')
+  const raw = String(month ?? '')
+  const [year, value] = raw.split('-')
+  if (!year || !value) return raw || '—'
   return `${MONTHS[Number(value) - 1] ?? value}/${year.slice(2)}`
 }
 
 /** "2026-07" → "07/2026" */
 export function numericMonth(month: string): string {
-  const [year, value] = month.split('-')
+  const raw = String(month ?? '')
+  const [year, value] = raw.split('-')
+  if (!year || !value) return raw || '—'
   return `${value}/${year}`
 }
 

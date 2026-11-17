@@ -117,29 +117,30 @@ function ColumnChart({ sectors, color, reduceMotion }: { sectors: GoalSector[]; 
 }
 
 function Column({ sector, color, width, delay, reduceMotion }: { sector: GoalSector; color: GoalColor; width: number; delay: number; reduceMotion: boolean }) {
-  const grow = useRef(new Animated.Value(reduceMotion ? 1 : 0)).current
-  useEffect(() => {
-    if (reduceMotion) {
-      grow.setValue(1)
-      return
-    }
-    const animation = Animated.timing(grow, { toValue: 1, duration: motion.slow, delay, easing: Easing.out(Easing.cubic), useNativeDriver: motion.native })
-    animation.start()
-    return () => animation.stop()
-  }, [delay, grow, reduceMotion])
-
   const rate = sector.rate ?? 0
   const height = Math.max((rate / 100) * PLOT, 3)
+  const grow = useRef(new Animated.Value(reduceMotion ? height : 0)).current
+  useEffect(() => {
+    if (reduceMotion) {
+      grow.setValue(height)
+      return
+    }
+    grow.setValue(0)
+    const animation = Animated.timing(grow, { toValue: height, duration: motion.slow, delay, easing: Easing.out(Easing.cubic), useNativeDriver: false })
+    animation.start()
+    return () => animation.stop()
+  }, [delay, grow, height, reduceMotion])
+
   return (
     <View
       accessible
       accessibilityLabel={`${sector.name}: ${formatRate(sector.rate)} de conformidade, ${sector.yes} de ${sector.yes + sector.no}`}
       style={[styles.column, { width }]}
     >
-      <Animated.Text adjustsFontSizeToFit minimumFontScale={0.7} numberOfLines={1} style={[styles.columnValue, { color: color.ink, opacity: grow }]}>
+      <Text adjustsFontSizeToFit minimumFontScale={0.7} numberOfLines={1} style={[styles.columnValue, { color: color.ink }]}>
         {formatRate(sector.rate)}
-      </Animated.Text>
-      <Animated.View style={[styles.bar, { height, backgroundColor: color.bar, transform: [{ scaleY: grow }] }]} />
+      </Text>
+      <Animated.View style={[styles.bar, { height: grow, backgroundColor: color.bar }]} />
     </View>
   )
 }
@@ -172,7 +173,7 @@ const styles = StyleSheet.create({
   columns: { flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'center', gap: COLUMN_GAP, height: HEAD + PLOT },
   column: { alignItems: 'stretch', justifyContent: 'flex-end' },
   columnValue: { textAlign: 'center', fontFamily: font.bold, fontSize: 11, lineHeight: 14, marginBottom: 3, ...TABULAR },
-  bar: { borderTopLeftRadius: 5, borderTopRightRadius: 5, transformOrigin: 'bottom' },
+  bar: { borderTopLeftRadius: 5, borderTopRightRadius: 5 },
   names: { flexDirection: 'row', justifyContent: 'center', gap: COLUMN_GAP, marginTop: 6 },
   name: { color: colors.body, fontFamily: font.semibold, fontSize: 10, lineHeight: 12, textAlign: 'center', minHeight: 24 },
   empty: { color: colors.muted, fontFamily: font.medium, fontSize: 13 },

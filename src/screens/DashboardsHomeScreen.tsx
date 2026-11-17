@@ -139,7 +139,7 @@ export function DashboardsHomeScreen() {
                       {dashboard.name}
                     </Text>
                     <Text numberOfLines={1} style={styles.cardMeta}>
-                      {dashboard.tabs.map((tab) => tab.name).join(' · ') || 'Sem abas'}
+                      {(dashboard.tabs ?? []).map((tab) => tab.name).join(' · ') || 'Sem abas'}
                     </Text>
                   </View>
                   <ChevronRight color={colors.faint} size={18} strokeWidth={2.2} />

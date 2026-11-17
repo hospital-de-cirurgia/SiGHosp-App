@@ -62,17 +62,23 @@ function fieldErrors(value: unknown): Record<string, string[]> {
   return errors
 }
 
-export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
+export type ApiInit = RequestInit & {
+  /** Prefetch/pulso: 401 não derruba a sessão no meio da troca de tela. */
+  softAuth?: boolean
+}
+
+export async function api<T>(path: string, init: ApiInit = {}): Promise<T> {
+  const { softAuth, ...requestInit } = init
   const token = getToken()
-  const headers = new Headers(init.headers)
+  const headers = new Headers(requestInit.headers)
   headers.set('Accept', 'application/json')
-  if (init.body) headers.set('Content-Type', 'application/json')
+  if (requestInit.body) headers.set('Content-Type', 'application/json')
   if (token) headers.set('Authorization', `Bearer ${token}`)
   if (apiBase().includes('ngrok')) headers.set('ngrok-skip-browser-warning', 'true')
 
   let response: Response
   try {
-    response = await fetch(`${apiBase()}${path}`, { ...init, headers })
+    response = await fetch(`${apiBase()}${path}`, { ...requestInit, headers })
   } catch {
     throw new ApiError('Não foi possível falar com a API.', 0)
   }
@@ -87,7 +93,7 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
     }
   }
 
-  if (response.status === 401 && token) {
+  if (response.status === 401 && token && !softAuth) {
     await clearToken()
     unauthorized.forEach((listener) => listener())
   }
@@ -107,9 +113,12 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   return payload as T
 }
 
-export async function readData<T>(path: string, init?: RequestInit): Promise<T> {
-  const body = await api<{ data: T }>(path, init)
-  return body.data
+export async function readData<T>(path: string, init?: ApiInit): Promise<T> {
+  const body = await api<unknown>(path, init)
+  if (!isRecord(body) || !('data' in body)) {
+    throw new ApiError('Resposta inválida da API.', 0)
+  }
+  return body.data as T
 }
 
 /** Percorre páginas até esgotar (pickers/filtros). Limite de segurança evita loop infinito. */
@@ -120,9 +129,10 @@ export async function fetchAllPages<T>(path: string, perPage = 100): Promise<T[]
   const join = path.includes('?') ? '&' : '?'
 
   while (hasMore && page <= 50) {
-    const body = await api<{ data: T[]; meta?: { has_more?: boolean } }>(`${path}${join}page=${page}&per_page=${perPage}`)
-    rows.push(...body.data)
-    hasMore = Boolean(body.meta?.has_more)
+    const body = await api<{ data?: T[]; meta?: { has_more?: boolean } }>(`${path}${join}page=${page}&per_page=${perPage}`)
+    const chunk = Array.isArray(body?.data) ? body.data : []
+    rows.push(...chunk)
+    hasMore = Boolean(body?.meta?.has_more)
     page += 1
   }
 

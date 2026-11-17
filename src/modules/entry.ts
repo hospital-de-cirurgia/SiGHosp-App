@@ -50,24 +50,30 @@ function storeDashboards(list: DashboardSummary[]) {
   return list
 }
 
-export function ensureOverview<T>(): Promise<T> {
-  return ensure(OVERVIEW_KEY, () => readData<T>('/api/v1/formularios/overview'))
+export function ensureOverview<T>(softAuth = false): Promise<T> {
+  return ensure(OVERVIEW_KEY, () => readData<T>('/api/v1/formularios/overview', softAuth ? { softAuth: true } : undefined))
 }
 
 export function reloadOverview<T>(): Promise<T> {
   return ensure(OVERVIEW_KEY, () => readData<T>('/api/v1/formularios/overview'), true)
 }
 
-export function ensureDashboards(): Promise<DashboardSummary[]> {
-  return ensure(DASHBOARDS_KEY, () => readData<DashboardSummary[]>('/api/v1/dashboards').then(storeDashboards))
+function asDashboardList(value: unknown): DashboardSummary[] {
+  return Array.isArray(value) ? (value as DashboardSummary[]) : []
+}
+
+export function ensureDashboards(softAuth = false): Promise<DashboardSummary[]> {
+  return ensure(DASHBOARDS_KEY, () =>
+    readData<unknown>('/api/v1/dashboards', softAuth ? { softAuth: true } : undefined).then((data) => storeDashboards(asDashboardList(data))),
+  )
 }
 
 export function reloadDashboards(): Promise<DashboardSummary[]> {
-  return ensure(DASHBOARDS_KEY, () => readData<DashboardSummary[]>('/api/v1/dashboards').then(storeDashboards), true)
+  return ensure(DASHBOARDS_KEY, () => readData<unknown>('/api/v1/dashboards').then((data) => storeDashboards(asDashboardList(data))), true)
 }
 
 /** Dispara a primeira leitura do módulo no toque, antes da cena nova montar. */
 export function prefetchModule(id: string) {
-  if (id === MODULE_FORMULARIOS) void ensureOverview()
-  if (id === MODULE_DASHBOARDS) void ensureDashboards()
+  if (id === MODULE_FORMULARIOS) void ensureOverview(true).catch(() => undefined)
+  if (id === MODULE_DASHBOARDS) void ensureDashboards(true).catch(() => undefined)
 }
