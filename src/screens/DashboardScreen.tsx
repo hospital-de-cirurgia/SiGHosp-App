@@ -387,7 +387,7 @@ const styles = StyleSheet.create({
   filterBar: { backgroundColor: colors.page, paddingTop: 12, paddingBottom: 8 },
   body: { paddingTop: 4 },
   fill: { flex: 1 },
-  chipScroll: { marginHorizontal: -4 },
+  chipScroll: { alignSelf: 'stretch' },
   track: {
     flexDirection: 'row',
     alignItems: 'center',

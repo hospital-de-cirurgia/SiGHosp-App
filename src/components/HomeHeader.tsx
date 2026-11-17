@@ -96,7 +96,7 @@ export function ModuleSheet({ children, fill }: { children: ReactNode; fill?: bo
   const layout = useLayout()
   return (
     <View style={[styles.sheet, fill && styles.sheetFill]}>
-      <View style={[styles.sheetInner, contentFrame(layout)]}>{children}</View>
+      <View style={[styles.sheetInner, fill && styles.sheetInnerFill, contentFrame(layout)]}>{children}</View>
     </View>
   )
 }
@@ -180,8 +180,9 @@ const styles = StyleSheet.create({
     paddingTop: 18,
     overflow: 'hidden',
   },
-  sheetFill: { flexGrow: 1 },
+  sheetFill: { flex: 1, minHeight: 0 },
   sheetInner: {
     flexGrow: 1,
   },
+  sheetInnerFill: { flex: 1, minHeight: 0 },
 })

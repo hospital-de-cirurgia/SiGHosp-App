@@ -464,7 +464,7 @@ function EvaluationsList({
                   ))}
                 </ScrollView>
 
-                <View style={styles.selects}>
+                <View style={[styles.selects, !layout.isTablet && styles.selectsPhone]}>
                   <View style={styles.select}>
                     <Choice icon={FileText} placeholder="Todos os formulários" title="Qual formulário?" value={formId} onChange={setFormId} options={formOptions} />
                   </View>
@@ -676,6 +676,7 @@ const styles = StyleSheet.create({
   chipText: { color: colors.body, fontFamily: font.semibold, fontSize: 13 },
   chipTextOn: { color: colors.white, fontFamily: font.bold },
   selects: { flexDirection: 'row', gap: 10, marginBottom: 4 },
+  selectsPhone: { flexDirection: 'column' },
   select: { flex: 1, minWidth: 0 },
   resultRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 4, marginBottom: 12 },
   resultText: { color: colors.muted, fontFamily: font.semibold, fontSize: 12 },

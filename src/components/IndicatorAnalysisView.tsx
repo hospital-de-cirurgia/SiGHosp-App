@@ -144,10 +144,10 @@ export function IndicatorAnalysisView({ data, busy, filter, onFilter }: Props) {
               <View>
                 <View style={[styles.tableRow, styles.tableHead]}>
                   <Text numberOfLines={2} style={[styles.tableMeta, styles.tableHeadText]}>Meta</Text>
-                  <Text numberOfLines={2} style={[styles.tableNum, styles.tableHeadText]}>Conf.</Text>
-                  <Text numberOfLines={2} style={[styles.tableNum, styles.tableHeadText]}>Não conf.</Text>
-                  <Text numberOfLines={2} style={[styles.tableNum, styles.tableHeadText]}>N/A</Text>
-                  <Text numberOfLines={2} style={[styles.tableNum, styles.tableHeadText]}>Total</Text>
+                  <Text numberOfLines={1} style={[styles.tableNum, styles.tableHeadText]}>C</Text>
+                  <Text numberOfLines={1} style={[styles.tableNum, styles.tableHeadText]}>NC</Text>
+                  <Text numberOfLines={1} style={[styles.tableNum, styles.tableHeadText]}>N/A</Text>
+                  <Text numberOfLines={1} style={[styles.tableNum, styles.tableHeadText]}>Tot.</Text>
                   <Text numberOfLines={2} style={[styles.tablePct, styles.tableHeadText]}>%</Text>
                 </View>
                 {scopedGoals.map((goal, index) => (

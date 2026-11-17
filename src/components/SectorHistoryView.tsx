@@ -1,5 +1,5 @@
 import { memo, useMemo } from 'react'
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native'
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { Building2, Download, Flag } from 'lucide-react-native'
 import { formatRate, goalColor, numericMonth, shortMonth, type GoalRef, type SectorHistoryData, type Tally } from '../api/dashboards'
 import { goalIcon } from '../goalIcon'
@@ -142,9 +142,14 @@ export function SectorHistoryView({
                     {sector?.name ?? copy.allSectors} · {goal?.short ?? 'Todas as metas'}
                   </Text>
                 </View>
-                {goal ? <GoalFlag goal={goal} rate={current?.rate ?? null} withTarget /> : null}
+                {goal && wide ? <GoalFlag goal={goal} rate={current?.rate ?? null} withTarget /> : null}
               </View>
-              <HistoryChart color={barColor} history={Array.isArray(history) ? history : []} />
+              {goal && !wide ? (
+                <View style={styles.historyFlag}>
+                  <GoalFlag goal={goal} rate={current?.rate ?? null} withTarget />
+                </View>
+              ) : null}
+              <HistoryChart color={barColor} history={Array.isArray(history) ? history : []} wide={wide} />
             </View>
 
             <View style={[styles.hero, wide && styles.heroWide]}>
@@ -178,6 +183,7 @@ export function SectorHistoryView({
                   key={item.key}
                   goal={item}
                   selected={filter.goal === item.key}
+                  wide={wide}
                   onPress={() =>
                     onFilter({
                       ...filter,
@@ -194,7 +200,7 @@ export function SectorHistoryView({
   )
 }
 
-const GoalBadge = memo(function GoalBadge({ goal, selected, onPress }: { goal: GoalRef & Tally; selected: boolean; onPress: () => void }) {
+const GoalBadge = memo(function GoalBadge({ goal, selected, wide, onPress }: { goal: GoalRef & Tally; selected: boolean; wide: boolean; onPress: () => void }) {
   const color = goalColor(goal)
   const Glyph = goalIcon(goal)
   return (
@@ -203,11 +209,11 @@ const GoalBadge = memo(function GoalBadge({ goal, selected, onPress }: { goal: G
       accessibilityLabel={`${goal.short}: ${formatRate(goal.rate)} no mês`}
       accessibilityRole="button"
       accessibilityState={{ selected }}
-      style={({ pressed }) => [styles.badge, selected && { borderColor: color.bar, backgroundColor: colors.white }, pressed && styles.badgePressed]}
+      style={({ pressed }) => [styles.badge, !wide && styles.badgePhone, selected && { borderColor: color.bar, backgroundColor: colors.white }, pressed && styles.badgePressed]}
       onPress={onPress}
     >
-      <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={styles.mark}>
-        <Glyph size={58} />
+      <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={[styles.mark, !wide && styles.markPhone]}>
+        <Glyph size={wide ? 58 : 42} />
       </View>
       <Text adjustsFontSizeToFit minimumFontScale={0.7} numberOfLines={1} style={[styles.badgeValue, { color: color.ink }]}>
         {formatRate(goal.rate)}
@@ -222,7 +228,32 @@ const GoalBadge = memo(function GoalBadge({ goal, selected, onPress }: { goal: G
   )
 })
 
-function HistoryChart({ history, color }: { history: SectorHistoryData['history']; color: string }) {
+function HistoryChart({ history, color, wide }: { history: SectorHistoryData['history']; color: string; wide: boolean }) {
+  const columns = (
+    <View style={[styles.columns, !wide && styles.columnsPhone]}>
+      {history.map((month) => {
+            const height = month.rate == null ? 0 : Math.max((month.rate / 100) * PLOT_HEIGHT, 3)
+            return (
+              <View
+                key={month.month}
+                accessible
+                accessibilityLabel={`${shortMonth(month.month)}: ${month.rate == null ? 'sem dados' : `${formatRate(month.rate)} de conformidade`}`}
+                style={[styles.column, !wide && styles.columnPhone]}
+              >
+                <View style={styles.columnPlot}>
+                  <Text numberOfLines={1} style={[styles.columnValue, month.rate == null && styles.columnValueEmpty]}>
+                    {month.rate == null ? '—' : formatRate(month.rate)}
+                  </Text>
+                  <View style={[styles.bar, { height, backgroundColor: color }]} />
+                </View>
+                <Text numberOfLines={1} style={styles.columnLabel}>
+                  {shortMonth(month.month)}
+                </Text>
+              </View>
+            )
+          })}
+    </View>
+  )
   return (
     <View style={styles.chart}>
       <View style={styles.axis}>
@@ -240,29 +271,11 @@ function HistoryChart({ history, color }: { history: SectorHistoryData['history'
             </View>
           ))}
         </View>
-        <View style={styles.columns}>
-          {history.map((month) => {
-            const height = month.rate == null ? 0 : Math.max((month.rate / 100) * PLOT_HEIGHT, 3)
-            return (
-              <View
-                key={month.month}
-                accessible
-                accessibilityLabel={`${shortMonth(month.month)}: ${month.rate == null ? 'sem dados' : `${formatRate(month.rate)} de conformidade`}`}
-                style={styles.column}
-              >
-                <View style={styles.columnPlot}>
-                  <Text numberOfLines={1} style={[styles.columnValue, month.rate == null && styles.columnValueEmpty]}>
-                    {month.rate == null ? '—' : formatRate(month.rate)}
-                  </Text>
-                  <View style={[styles.bar, { height, backgroundColor: color }]} />
-                </View>
-                <Text numberOfLines={1} style={styles.columnLabel}>
-                  {shortMonth(month.month)}
-                </Text>
-              </View>
-            )
-          })}
-        </View>
+        {wide ? columns : (
+          <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+            {columns}
+          </ScrollView>
+        )}
       </View>
     </View>
   )
@@ -344,7 +357,8 @@ const styles = StyleSheet.create({
     fontSize: 12,
     marginTop: 8,
   },
-  heroFlag: { marginTop: 10 },
+  heroFlag: { marginTop: 10, alignSelf: 'stretch', alignItems: 'center' },
+  historyFlag: { alignSelf: 'flex-start', marginBottom: 12 },
   card: {
     backgroundColor: colors.white,
     borderRadius: radius.lg,
@@ -389,7 +403,9 @@ const styles = StyleSheet.create({
   },
   gridLine: { position: 'absolute', left: 0, right: 0 },
   columns: { flexDirection: 'row', gap: 8 },
+  columnsPhone: { gap: 4 },
   column: { flex: 1, minWidth: 0, alignItems: 'center' },
+  columnPhone: { flex: 0, width: 44, minWidth: 44 },
   columnPlot: {
     height: PLOT_HEIGHT,
     width: '100%',
@@ -435,7 +451,9 @@ const styles = StyleSheet.create({
     ...shadowSoft,
   },
   badgePressed: { opacity: 0.85, transform: [{ scale: 0.98 }] },
+  badgePhone: { flexBasis: '46%' },
   mark: { width: 58, height: 58, alignItems: 'center', justifyContent: 'center', marginBottom: 10 },
+  markPhone: { width: 42, height: 42 },
   badgeValue: {
     fontFamily: font.extrabold,
     fontSize: 22,

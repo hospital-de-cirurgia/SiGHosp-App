@@ -38,7 +38,8 @@ export function DashboardHeader({ title, subtitle, busy, tabs, tabKey, showBack 
   const logoCap = layout.isTablet ? LOGO_HEIGHT_TABLET : LOGO_HEIGHT
   const frame = Math.min(width, layout.isTablet ? 980 : 720) - 40
   const sideWidth = BTN * 2 + 8
-  const logoHeight = Math.min(logoCap, Math.max(28, (frame - sideWidth * 2 - 16) / LOGO_RATIO))
+  const logoGap = layout.isTablet ? 16 : 20
+  const logoHeight = Math.min(logoCap, Math.max(24, (frame - sideWidth * 2 - logoGap * 2) / LOGO_RATIO))
   useStatusBar('light')
 
   return (
@@ -54,7 +55,7 @@ export function DashboardHeader({ title, subtitle, busy, tabs, tabKey, showBack 
             ) : null}
           </View>
 
-          <View style={styles.logoSlot}>
+          <View style={[styles.logoSlot, { paddingHorizontal: logoGap }]}>
             <Image
               accessibilityIgnoresInvertColors
               accessibilityLabel="Hospital Cirurgia"

@@ -63,6 +63,7 @@ import {
   type SectionSummary,
 } from '../components/answer'
 import { DeleteEvaluationSheet } from '../components/DeleteEvaluationSheet'
+import { IdMarks } from '../components/HomeEvaluationCard'
 import { SuccessMark } from '../components/SuccessMark'
 import { FormPicker } from '../components/FormPicker'
 import { SlideToAction } from '../components/SlideToAction'
@@ -817,22 +818,14 @@ export function EvaluationScreen({ route, navigation }: Props) {
   const optionalId = idFields.filter((field) => !field.required)
   const collapseOptionals = requiredId.length > 0 && optionalId.length > 0
   const sectorLabel = upper(sectors.find((sector) => String(sector.id) === sectorId)?.name) || 'SEM SETOR'
-  const identitySummary = idFields
-    .map((field) => {
-      const value = String(idValues[field.key] ?? '').trim()
-      if (!value) return ''
-      if (field.maps_to === 'attendance' || field.key.includes('atendimento')) return `#${value}`
-      if (field.options_source === 'sectors' || field.maps_to === 'sector') {
-        return upper(sectors.find((sector) => String(sector.id) === value)?.name) || value
-      }
-      if (field.input_type === 'select') {
-        return staticOptions(field).find((option) => option.value === value)?.label || value
-      }
-      return value
-    })
-    .filter(Boolean)
-    .slice(0, 3)
-    .join(' · ')
+  const bedMark =
+    idFields
+      .map((field) => {
+        const name = `${field.key} ${field.label ?? ''}`.toLowerCase()
+        if (!name.includes('leito')) return ''
+        return String(idValues[field.key] ?? '').trim()
+      })
+      .find(Boolean) ?? ''
   const sheetPending = pendingOpen || reviewOpen ? pendingItemsNow() : []
   const sheetMissing = sheetPending.filter((item) => item.required)
   const answeredQuestions = reviewOpen ? counted.filter((question) => isAnswered(question, store.get(question.id))) : []
@@ -946,7 +939,9 @@ export function EvaluationScreen({ route, navigation }: Props) {
           <LiveProgress
             activeSection={activeSection}
             groups={groups}
-            identity={identitySummary}
+            attendance={attendanceNumber.trim()}
+            bed={bedMark}
+            place={sectorName ? upper(sectorName) : ''}
             store={store}
             total={counted.length}
             onPending={() => {
@@ -1642,7 +1637,9 @@ function textValue(value: Answer['value']): string {
 function LiveProgress({
   store,
   total,
-  identity,
+  attendance,
+  bed,
+  place,
   groups,
   activeSection,
   onPending,
@@ -1650,7 +1647,9 @@ function LiveProgress({
 }: {
   store: AnswerStore
   total: number
-  identity: string
+  attendance: string
+  bed: string
+  place: string
   groups: Group[]
   activeSection: number
   onPending: () => void
@@ -1677,9 +1676,10 @@ function LiveProgress({
           <Text style={styles.progressCount}>
             {summary.answered} de {total}
           </Text>
-          {identity ? (
+          <IdMarks attendance={attendance} bed={bed} />
+          {place ? (
             <Text numberOfLines={1} style={styles.progressIdentity}>
-              {identity}
+              {place}
             </Text>
           ) : null}
         </View>

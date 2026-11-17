@@ -123,6 +123,7 @@ export function HomeScreen() {
         <ScrollView
           contentContainerStyle={styles.scroll}
           showsVerticalScrollIndicator={false}
+          style={styles.scroller}
           refreshControl={<RefreshControl refreshing={refreshing} tintColor={colors.navy} colors={[colors.navy]} onRefresh={() => void load('refresh')} />}
         >
           {error ? (
@@ -210,6 +211,7 @@ export function HomeScreen() {
 }
 
 function HomeShortcut({ icon: Glyph, label, value, onPress }: { icon: typeof CalendarDays; label: string; value?: number; onPress: () => void }) {
+  const stacked = !useLayout().isTablet
   const shown = value == null ? '–' : String(value)
   return (
     <View style={styles.shortcutSlot}>
@@ -218,17 +220,17 @@ function HomeShortcut({ icon: Glyph, label, value, onPress }: { icon: typeof Cal
         accessibilityLabel={value == null ? `${label}, carregando` : `${label}: ${shown}`}
         accessibilityRole="button"
         scaleTo={0.98}
-        style={styles.shortcut}
+        style={[styles.shortcut, stacked && styles.shortcutStacked]}
         onPress={onPress}
       >
         <View style={styles.shortcutIcon}>
           <Glyph color={colors.navy} size={18} strokeWidth={2.15} />
         </View>
-        <View style={styles.shortcutCopy}>
-          <Text numberOfLines={1} style={styles.shortcutValue}>
+        <View style={[styles.shortcutCopy, stacked && styles.shortcutCopyStacked]}>
+          <Text numberOfLines={1} style={[styles.shortcutValue, stacked && styles.shortcutValueStacked]}>
             {shown}
           </Text>
-          <Text numberOfLines={1} style={styles.shortcutLabel}>
+          <Text numberOfLines={1} style={[styles.shortcutLabel, stacked && styles.shortcutLabelStacked]}>
             {label}
           </Text>
         </View>
@@ -239,6 +241,7 @@ function HomeShortcut({ icon: Glyph, label, value, onPress }: { icon: typeof Cal
 
 const styles = StyleSheet.create({
   page: { flex: 1, backgroundColor: colors.navy },
+  scroller: { flex: 1 },
   scroll: { flexGrow: 1, paddingBottom: 140 + FAB_CLEARANCE },
   alert: { marginBottom: 12, gap: 8 },
   retry: { alignSelf: 'flex-start', minHeight: 44, justifyContent: 'center', paddingHorizontal: 4 },
@@ -293,10 +296,21 @@ const styles = StyleSheet.create({
     gap: 10,
     ...shadowSoft,
   },
+  shortcutStacked: {
+    flexDirection: 'column',
+    justifyContent: 'center',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 6,
+    minHeight: 108,
+  },
   shortcutIcon: { width: 40, height: 40, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.navySoft },
   shortcutCopy: { flex: 1, minWidth: 0 },
+  shortcutCopyStacked: { flex: 0, alignItems: 'center' },
   shortcutValue: { color: colors.ink, fontFamily: font.extrabold, fontSize: 20, lineHeight: 24, fontVariant: ['tabular-nums'], letterSpacing: -0.3 },
+  shortcutValueStacked: { fontSize: 18, lineHeight: 22, textAlign: 'center' },
   shortcutLabel: { color: colors.muted, fontFamily: font.medium, fontSize: 12, lineHeight: 16, marginTop: 1 },
+  shortcutLabelStacked: { textAlign: 'center', marginTop: 0 },
   stack: { gap: 12 },
   stackGrid: { flexDirection: 'row', flexWrap: 'wrap' },
   empty: {

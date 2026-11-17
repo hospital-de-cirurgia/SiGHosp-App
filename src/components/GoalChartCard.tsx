@@ -5,6 +5,7 @@ import { goalIcon } from '../goalIcon'
 import { plural } from '../api/types'
 import { DashedLine } from './DashedLine'
 import { GoalFlag } from './GoalFlag'
+import { useLayout } from '../layout'
 import { colors, font, motion, radius, shadowSoft } from '../theme'
 
 const HEAD = 18
@@ -19,6 +20,7 @@ type Props = { goal: Goal; reduceMotion: boolean }
 
 /** Meta com colunas por setor, da maior para a menor. */
 export const GoalChartCard = memo(function GoalChartCard({ goal, reduceMotion }: Props) {
+  const phone = !useLayout().isTablet
   const color = goalColor(goal)
   const Glyph = goalIcon(goal)
   const sectors = useMemo(
@@ -42,9 +44,14 @@ export const GoalChartCard = memo(function GoalChartCard({ goal, reduceMotion }:
         </View>
         <View style={styles.side}>
           <Text style={styles.value}>{formatRate(goal.rate)}</Text>
-          <GoalFlag goal={goal} rate={goal.rate} withTarget />
+          {phone ? null : <GoalFlag goal={goal} rate={goal.rate} withTarget />}
         </View>
       </View>
+      {phone ? (
+        <View style={styles.flagRow}>
+          <GoalFlag goal={goal} rate={goal.rate} withTarget />
+        </View>
+      ) : null}
 
       {sectors.length > 0 ? (
         <ColumnChart color={color} reduceMotion={reduceMotion} sectors={sectors} />
@@ -161,7 +168,8 @@ const styles = StyleSheet.create({
   copy: { flex: 1, minWidth: 0 },
   title: { color: colors.ink, fontFamily: font.bold, fontSize: 15, lineHeight: 20 },
   meta: { color: colors.muted, fontFamily: font.medium, fontSize: 12, marginTop: 2 },
-  side: { alignItems: 'flex-end', gap: 6 },
+  side: { alignItems: 'flex-end', gap: 6, flexShrink: 0 },
+  flagRow: { alignSelf: 'stretch', alignItems: 'flex-start', marginTop: -4, marginBottom: 12 },
   value: { color: colors.ink, fontFamily: font.extrabold, fontSize: 22, lineHeight: 26, ...TABULAR },
   stack: { gap: 16 },
   chart: { flexDirection: 'row', gap: AXIS_GAP },

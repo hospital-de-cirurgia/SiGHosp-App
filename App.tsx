@@ -190,7 +190,7 @@ function FloatingTabBar({ state, navigation }: BottomTabBarProps) {
           <Icon color={active ? colors.navy : colors.muted} size={tablet ? 21 : 22} strokeWidth={2} />
           {showDrafts ? <DraftBadge count={draftCount} /> : null}
         </View>
-        <Text maxFontSizeMultiplier={1.2} numberOfLines={1} style={[styles.tabLabel, tablet && styles.tabLabelTablet, active && styles.tabLabelOn]}>
+        <Text adjustsFontSizeToFit maxFontSizeMultiplier={1.2} minimumFontScale={0.8} numberOfLines={1} style={[styles.tabLabel, tablet && styles.tabLabelTablet, active && styles.tabLabelOn]}>
           {label}
         </Text>
       </Pressable>
@@ -469,10 +469,10 @@ const styles = StyleSheet.create({
     backgroundColor: colors.navySoft,
   },
   centerGap: { flex: 1 },
-  tab: { flex: 1, minWidth: 48, alignItems: 'center', justifyContent: 'center', gap: 2 },
+  tab: { flex: 1, minWidth: 0, alignItems: 'center', justifyContent: 'center', gap: 2, paddingHorizontal: 2 },
   tabTablet: { flexDirection: 'row', gap: 8, paddingHorizontal: 6 },
   tabPressed: { opacity: 0.6 },
-  tabLabel: { color: colors.muted, fontFamily: font.semibold, fontSize: 11, lineHeight: 14 },
+  tabLabel: { color: colors.muted, fontFamily: font.semibold, fontSize: 10, lineHeight: 13, textAlign: 'center', width: '100%' },
   tabLabelTablet: { fontSize: 13, lineHeight: 16 },
   tabLabelOn: { color: colors.navy, fontFamily: font.bold },
   badge: {

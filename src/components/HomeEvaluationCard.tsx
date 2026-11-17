@@ -1,8 +1,8 @@
 import { memo, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Animated, Easing, PanResponder, Pressable, StyleSheet, Text, View } from 'react-native'
 import * as Haptics from 'expo-haptics'
-import { BadgeCheck, ChevronRight, ClipboardCheck, Star, StarOff } from 'lucide-react-native'
-import { identificationOf, upper, type Evaluation } from '../api/types'
+import { BadgeCheck, ChevronRight, Star, StarOff } from 'lucide-react-native'
+import { identificationOf, initials, upper, type Evaluation, type IdentificationFieldDef } from '../api/types'
 import { FadeIn } from './motion'
 import { colors, font, radius, shadowSoft } from '../theme'
 
@@ -14,6 +14,58 @@ const FLING_VELOCITY = 0.9
 const FLING_MIN = 56
 const FALLBACK_WIDTH = 360
 
+const AUTHOR_TONES = [
+  { wash: colors.navySoft, mark: colors.navy, onMark: colors.white },
+  { wash: colors.okSoft, mark: colors.ok, onMark: colors.white },
+  { wash: colors.warnSoft, mark: colors.warn, onMark: colors.white },
+] as const
+
+function authorTone(name: string) {
+  let hash = 0
+  for (let i = 0; i < name.length; i += 1) hash = (hash + name.charCodeAt(i)) % AUTHOR_TONES.length
+  return AUTHOR_TONES[hash]
+}
+
+function isBed(field: IdentificationFieldDef): boolean {
+  return field.key.toLowerCase().includes('leito') || (field.label ?? '').toLowerCase().includes('leito')
+}
+
+/** Só o código do leito. Avaliador continua no formulário, fora do card. */
+function bedCode(item: Evaluation): string {
+  const stored = new Map(
+    (item.identification_values ?? []).map((row) => [row.key ?? '', String(row.value ?? '').trim()]),
+  )
+  const fields = [...(item.form?.identification_fields ?? [])].sort((a, b) => (a.position ?? 0) - (b.position ?? 0))
+  for (const field of fields) {
+    if (!isBed(field)) continue
+    const raw = stored.get(field.key) ?? ''
+    if (raw) return raw
+  }
+  return ''
+}
+
+function IdMark({ label, value }: { label: string; value: string }) {
+  return (
+    <View style={styles.mark}>
+      <Text style={styles.markLabel}>{label}</Text>
+      <Text numberOfLines={1} style={styles.markValue}>
+        {value}
+      </Text>
+    </View>
+  )
+}
+
+/** Par atendimento + leito, no mesmo desenho do card e da faixa da avaliação. */
+export function IdMarks({ attendance, bed }: { attendance?: string | null; bed?: string | null }) {
+  if (!attendance && !bed) return null
+  return (
+    <View style={styles.marks}>
+      {attendance ? <IdMark label="Atend." value={attendance} /> : null}
+      {bed ? <IdMark label="Leito" value={bed} /> : null}
+    </View>
+  )
+}
+
 function activityWhen(value: string | null | undefined): string {
   if (!value) return '—'
   const date = new Date(value)
@@ -21,13 +73,13 @@ function activityWhen(value: string | null | undefined): string {
   const time = date.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
   const now = new Date()
   const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
-  if (date.getTime() >= startOfToday) return `Hoje • ${time}`
-  if (date.getTime() >= startOfToday - 24 * 60 * 60 * 1000) return `Ontem • ${time}`
+  if (date.getTime() >= startOfToday) return `Hoje ${time}`
+  if (date.getTime() >= startOfToday - 24 * 60 * 60 * 1000) return `Ontem ${time}`
   const day = date
     .toLocaleDateString('pt-BR', { day: '2-digit', month: 'short' })
     .replace('.', '')
     .replace(/\s+de\s+/i, ' ')
-  return `${day} • ${time}`
+  return `${day} ${time}`
 }
 
 type CardProps = {
@@ -154,6 +206,8 @@ export const HomeEvaluationCard = memo(function HomeEvaluationCard({
   const burstScale = burst.interpolate({ inputRange: [0, 1], outputRange: [0.9, 1.6] })
   const burstOpacity = burst.interpolate({ inputRange: [0, 0.15, 1], outputRange: [0, 0.9, 0] })
   const when = activityWhen(item.created_at)
+  const bed = bedCode(item)
+  const author = item.author?.name?.trim() || null
   const sectorInMeta = Boolean(sector && patient)
   const swipeable = canStar || canConfirm
 
@@ -164,7 +218,9 @@ export const HomeEvaluationCard = memo(function HomeEvaluationCard({
     confirmed ? 'Confirmada' : null,
     sectorInMeta ? sector : null,
     attendance ? `Atendimento ${attendance}` : asksAttendance ? 'Sem atendimento' : null,
+    bed ? `Leito ${bed}` : null,
     form,
+    author ? `por ${author}` : null,
     when,
   ]
     .filter(Boolean)
@@ -287,46 +343,70 @@ export const HomeEvaluationCard = memo(function HomeEvaluationCard({
   const iconScale = armed.interpolate({ inputRange: [0, 1], outputRange: [0.9, 1.14] })
   const StarGlyph = starred ? StarOff : Star
 
+  const headline = attendance || title
+  const context: string[] = []
+  if (attendance && patient) context.push(patient)
+  if (attendance && sector) context.push(sector)
+  else if (!attendance && sectorInMeta && sector) context.push(sector)
+  if (when !== '—') context.push(when)
+
   const body = (
     <>
-      <View accessible={false} importantForAccessibility="no" style={styles.avatarWrap}>
-        <Animated.View pointerEvents="none" style={[styles.burst, burstTone === 'confirm' && styles.burstConfirm, { opacity: burstOpacity, transform: [{ scale: burstScale }] }]} />
-        <Animated.View style={[styles.avatar, draft && styles.avatarDraft, starred && styles.avatarStarred, confirmed && !starred && styles.avatarConfirmed, { transform: [{ scale: popScale }, { rotate: popRotate }] }]}>
-          {starred ? (
-            <Star color={colors.gold} fill={colors.gold} size={18} strokeWidth={2.15} />
-          ) : (
-            <ClipboardCheck color={draft ? colors.warn : confirmed ? colors.ok : colors.navy} size={18} strokeWidth={2.15} />
-          )}
-        </Animated.View>
-        {confirmed && !draft ? (
-          <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={styles.confirmBadge}>
-            <BadgeCheck color={colors.white} size={10} strokeWidth={2.6} />
-          </View>
-        ) : null}
-      </View>
-
       <View accessible={false} importantForAccessibility="no" style={styles.copy}>
         <View style={styles.titleRow}>
-          <Text numberOfLines={1} style={[styles.title, !patient && !sector && styles.titleMuted]}>
-            {title}
-          </Text>
+          {attendance ? (
+            <View style={styles.bed}>
+              <Text style={styles.bedLabel}>Atendimento</Text>
+              <Text numberOfLines={1} style={styles.bedValue}>{attendance}</Text>
+            </View>
+          ) : (
+            <Text numberOfLines={1} style={[styles.title, !patient && !sector && styles.titleMuted]}>
+              {headline}
+            </Text>
+          )}
+          {bed ? (
+            <View style={styles.bed}>
+              <Text style={styles.bedLabel}>Leito</Text>
+              <Text numberOfLines={1} style={styles.bedValue}>{bed}</Text>
+            </View>
+          ) : null}
           {draft ? <Text style={styles.draftMark}>Rascunho</Text> : null}
+          {starred || (confirmed && !draft) ? (
+            <Animated.View style={[styles.statusMark, { transform: [{ scale: popScale }, { rotate: popRotate }] }]}>
+              <Animated.View pointerEvents="none" style={[styles.burst, burstTone === 'confirm' && styles.burstConfirm, { opacity: burstOpacity, transform: [{ scale: burstScale }] }]} />
+              {starred ? (
+                <Star color={colors.gold} fill={colors.gold} size={14} strokeWidth={2.15} />
+              ) : (
+                <BadgeCheck color={colors.ok} size={15} strokeWidth={2.2} />
+              )}
+            </Animated.View>
+          ) : null}
         </View>
 
-        <Text numberOfLines={1} style={styles.meta}>
-          {[sectorInMeta ? sector : null, asksAttendance ? (attendance ? `Atend. ${attendance}` : 'Sem atendimento') : null, when]
-            .filter(Boolean)
-            .join(' · ')}
-        </Text>
+        {context.length ? (
+          <Text numberOfLines={1} style={styles.meta}>
+            {context.join(' · ')}
+          </Text>
+        ) : null}
 
         {form ? (
           <Text numberOfLines={1} style={styles.formFoot}>
             {form}
           </Text>
         ) : null}
+        {author ? (
+          <View style={[styles.author, { backgroundColor: authorTone(author).wash }]}>
+            <View style={[styles.authorMark, { backgroundColor: authorTone(author).mark }]}>
+              <Text style={[styles.authorInitials, { color: authorTone(author).onMark }]}>{initials(author)}</Text>
+            </View>
+            <Text numberOfLines={1} style={styles.authorName}>
+              {author}
+            </Text>
+          </View>
+        ) : null}
       </View>
 
-      <ChevronRight color={colors.faint} size={18} strokeWidth={2.2} />
+      <ChevronRight color={colors.faint} size={16} strokeWidth={2.2} style={styles.chevron} />
     </>
   )
 
@@ -436,65 +516,87 @@ const styles = StyleSheet.create({
   card: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
-    minHeight: 76,
+    gap: 8,
+    minHeight: 64,
     backgroundColor: colors.white,
     borderRadius: radius.lg,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.line,
-    paddingVertical: 14,
-    paddingHorizontal: 14,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
   },
   cardShadow: {
     ...shadowSoft,
   },
   cardPressed: { opacity: 0.92 },
   cardSelected: { borderColor: colors.navy, borderWidth: 1.5, backgroundColor: colors.navyMist },
-  avatar: {
-    width: 40,
-    height: 40,
-    borderRadius: 12,
-    backgroundColor: colors.navySoft,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  avatarDraft: { backgroundColor: colors.warnSoft },
-  avatarStarred: { backgroundColor: '#fff8e8' },
-  avatarConfirmed: { backgroundColor: colors.okSoft },
-  avatarWrap: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
   burst: {
     position: 'absolute',
-    width: 40,
-    height: 40,
-    borderRadius: 12,
+    width: 18,
+    height: 18,
+    borderRadius: 9,
     borderWidth: 2,
     borderColor: colors.gold,
   },
   burstConfirm: { borderColor: colors.ok },
-  confirmBadge: {
-    position: 'absolute',
-    right: -3,
-    bottom: -3,
-    width: 18,
-    height: 18,
-    borderRadius: 9,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: colors.ok,
-    borderWidth: 2,
-    borderColor: colors.white,
-  },
+  chevron: { alignSelf: 'center' },
   copy: { flex: 1, minWidth: 0 },
-  titleRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  title: { flexShrink: 1, color: colors.ink, fontFamily: font.bold, fontSize: 15, lineHeight: 20 },
+  titleRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6 },
+  title: { flexShrink: 1, minWidth: 0, color: colors.ink, fontFamily: font.bold, fontSize: 15, lineHeight: 20 },
+  bed: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexShrink: 0,
+    gap: 4,
+    backgroundColor: colors.navySoft,
+    borderRadius: radius.pill,
+    paddingVertical: 2,
+    paddingLeft: 7,
+    paddingRight: 8,
+    minHeight: 22,
+  },
+  bedLabel: { flexShrink: 0, color: colors.muted, fontFamily: font.bold, fontSize: 10, lineHeight: 13, textTransform: 'uppercase' },
+  bedValue: { color: colors.navy, fontFamily: font.extrabold, fontSize: 13, lineHeight: 16, fontVariant: ['tabular-nums'] },
+  statusMark: { width: 18, height: 18, alignItems: 'center', justifyContent: 'center' },
   titleMuted: { color: colors.body, fontFamily: font.semibold },
   draftMark: { color: colors.warn, fontFamily: font.semibold, fontSize: 11, lineHeight: 14 },
-  meta: { color: colors.muted, fontFamily: font.medium, fontSize: 12, lineHeight: 16, marginTop: 3 },
-  formFoot: {
-    color: colors.muted,
-    fontFamily: font.medium,
-    fontSize: 12,
-    lineHeight: 16,
-    marginTop: 2,
+  marks: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 4, marginTop: 4 },
+  mark: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    maxWidth: '100%',
+    backgroundColor: colors.navySoft,
+    borderRadius: radius.pill,
+    paddingVertical: 1,
+    paddingHorizontal: 7,
+    minHeight: 22,
   },
+  markLabel: { flexShrink: 0, color: colors.muted, fontFamily: font.bold, fontSize: 10, lineHeight: 13, textTransform: 'uppercase' },
+  markValue: { flexShrink: 1, color: colors.navy, fontFamily: font.extrabold, fontSize: 13, lineHeight: 16, fontVariant: ['tabular-nums'] },
+  meta: { color: colors.muted, fontFamily: font.medium, fontSize: 12, lineHeight: 16, marginTop: 4 },
+  formFoot: { color: colors.muted, fontFamily: font.medium, fontSize: 12, lineHeight: 16, marginTop: 2 },
+  author: {
+    alignSelf: 'flex-start',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    maxWidth: '100%',
+    marginTop: 4,
+    minHeight: 24,
+    paddingRight: 10,
+    paddingLeft: 3,
+    borderRadius: radius.pill,
+  },
+  authorMark: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1.5,
+    borderColor: colors.white,
+  },
+  authorInitials: { fontFamily: font.bold, fontSize: 10, lineHeight: 12 },
+  authorName: { flexShrink: 1, color: colors.ink, fontFamily: font.semibold, fontSize: 12, lineHeight: 16 },
 })

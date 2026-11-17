@@ -483,6 +483,7 @@ export function FormEditorScreen({ route, navigation }: Props) {
       identification_fields: idFields
         .filter((field) => field.label.trim())
         .map((field, index) => ({
+          ...(field.id ? { id: field.id } : {}),
           key: field.key,
           label: field.label.trim(),
           input_type: field.input_type,

@@ -13,6 +13,7 @@
     "android": {
       "package": "com.sighosp.formularios",
       "versionCode": 9,
+      "permissions": ["REQUEST_INSTALL_PACKAGES"],
       "softwareKeyboardLayoutMode": "resize",
       "usesCleartextTraffic": true,
       "intentFilters": [

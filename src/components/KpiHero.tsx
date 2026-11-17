@@ -1,4 +1,5 @@
 import { StyleSheet, Text, View } from 'react-native'
+import { useLayout } from '../layout'
 import { ClipboardPen, ShieldCheck, ShieldX } from 'lucide-react-native'
 import { formatRate, type Tally } from '../api/dashboards'
 import { colors, font, radius, shadowSoft } from '../theme'
@@ -47,12 +48,13 @@ export function ConformityTiles({
   neutralHint?: string
   spaced?: boolean
 }) {
+  const stacked = !useLayout().isTablet
   const scored = summary.yes + summary.no
   return (
     <View style={[styles.tiles, spaced && styles.tilesSpaced]}>
-      <Tile icon={ShieldCheck} label="Conformes" hint={share(summary.yes, scored)} tint={colors.ok} soft={colors.okSoft} value={summary.yes} />
-      <Tile icon={ShieldX} label="Não conformes" hint={share(summary.no, scored)} tint={colors.danger} soft={colors.dangerSoft} value={summary.no} />
-      <Tile icon={ClipboardPen} label={neutralLabel} hint={neutralHint} tint={colors.muted} soft={colors.fill} value={evaluations} />
+      <Tile icon={ShieldCheck} label="Conformes" hint={share(summary.yes, scored)} stacked={stacked} tint={colors.ok} soft={colors.okSoft} value={summary.yes} />
+      <Tile icon={ShieldX} label="Não conformes" hint={share(summary.no, scored)} stacked={stacked} tint={colors.danger} soft={colors.dangerSoft} value={summary.no} />
+      <Tile icon={ClipboardPen} label={neutralLabel} hint={neutralHint} stacked={stacked} tint={colors.muted} soft={colors.fill} value={evaluations} />
     </View>
   )
 }
@@ -69,6 +71,7 @@ function Tile({
   value,
   tint,
   soft,
+  stacked,
 }: {
   icon: typeof ShieldCheck
   label: string
@@ -76,19 +79,20 @@ function Tile({
   value: number
   tint: string
   soft: string
+  stacked: boolean
 }) {
   return (
     <View accessible accessibilityLabel={`${label}: ${value.toLocaleString('pt-BR')}, ${hint}`} style={[styles.tile, { backgroundColor: soft }]}>
-      <View style={styles.tileTop}>
+      <View style={[styles.tileTop, stacked && styles.tileTopStacked]}>
         <Glyph color={tint} size={16} strokeWidth={2.25} />
-        <Text numberOfLines={2} style={styles.tileLabel}>
+        <Text numberOfLines={2} style={[styles.tileLabel, stacked && styles.tileLabelStacked]}>
           {label}
         </Text>
       </View>
-      <Text adjustsFontSizeToFit minimumFontScale={0.7} numberOfLines={1} style={[styles.tileValue, { color: tint }]}>
+      <Text adjustsFontSizeToFit minimumFontScale={0.7} numberOfLines={1} style={[styles.tileValue, stacked && styles.tileCenter, { color: tint }]}>
         {value.toLocaleString('pt-BR')}
       </Text>
-      <Text numberOfLines={1} style={styles.tileHint}>
+      <Text numberOfLines={1} style={[styles.tileHint, stacked && styles.tileCenter]}>
         {hint}
       </Text>
     </View>
@@ -132,7 +136,10 @@ const styles = StyleSheet.create({
     padding: 10,
   },
   tileTop: { flexDirection: 'row', alignItems: 'flex-start', gap: 6, minHeight: 32 },
+  tileTopStacked: { flexDirection: 'column', alignItems: 'center', minHeight: 48 },
   tileLabel: { flex: 1, minWidth: 0, color: colors.ink, fontFamily: font.semibold, fontSize: 12, lineHeight: 15 },
+  tileLabelStacked: { flex: 0, width: '100%', textAlign: 'center', minHeight: 30 },
+  tileCenter: { textAlign: 'center' },
   tileValue: { width: '100%', fontFamily: font.extrabold, fontSize: 20, lineHeight: 24, marginTop: 8, ...TABULAR },
   tileHint: { width: '100%', color: colors.muted, fontFamily: font.medium, fontSize: 11, lineHeight: 14, marginTop: 2 },
 })

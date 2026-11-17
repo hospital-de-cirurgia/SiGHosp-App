@@ -19,7 +19,7 @@ export function GoalFlag({ rate, goal, align = 'end', withTarget = false }: Prop
   const tone = standing === 'below' ? danger : standing === 'minimum' ? warn : ok
   return (
     <View accessibilityLabel={label} style={[styles.flag, align === 'center' && styles.center, tone.flag]}>
-      <Text style={[styles.text, tone.text]}>{label}</Text>
+      <Text numberOfLines={2} style={[styles.text, tone.text]}>{label}</Text>
     </View>
   )
 }
@@ -29,7 +29,7 @@ const warn = { flag: { backgroundColor: colors.warnSoft }, text: { color: colors
 const danger = { flag: { backgroundColor: colors.dangerSoft }, text: { color: colors.danger } }
 
 const styles = StyleSheet.create({
-  flag: { alignSelf: 'flex-end', borderRadius: radius.pill, paddingHorizontal: 8, paddingVertical: 2, maxWidth: 168 },
+  flag: { alignSelf: 'flex-start', borderRadius: radius.pill, paddingHorizontal: 8, paddingVertical: 3 },
   center: { alignSelf: 'center' },
-  text: { fontFamily: font.bold, fontSize: 11, lineHeight: 14 },
+  text: { fontFamily: font.bold, fontSize: 11, lineHeight: 14, textAlign: 'center' },
 })

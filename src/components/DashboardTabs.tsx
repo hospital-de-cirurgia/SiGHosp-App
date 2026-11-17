@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ComponentRef } from 'react'
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native'
 import * as Haptics from 'expo-haptics'
 import { Activity, BarChart3, Building2, ClipboardCheck, FileText, Hospital, LayoutDashboard, type LucideIcon } from 'lucide-react-native'
 import type { DashboardTabRef } from '../api/dashboards'
@@ -89,6 +89,7 @@ function ScrollTabs({ tabs, value, onChange }: Props) {
 }
 
 function TabButton({ tab, active, grow, filled, onPress }: { tab: DashboardTabRef; active: boolean; grow?: boolean; filled?: boolean; onPress: () => void }) {
+  const phone = useWindowDimensions().width < 768
   const Glyph = TAB_KEY_ICONS[tab.key] ?? TAB_ICONS[tab.type] ?? LayoutDashboard
   const tint = active ? colors.navy : colors.onDarkMuted
   return (
@@ -96,11 +97,11 @@ function TabButton({ tab, active, grow, filled, onPress }: { tab: DashboardTabRe
       accessibilityRole="tab"
       accessibilityState={{ selected: active }}
       hitSlop={4}
-      style={({ pressed }) => [styles.tab, grow && styles.tabGrow, filled && active && styles.tabFilled, pressed && !active && styles.tabPressed]}
+      style={({ pressed }) => [styles.tab, phone && styles.tabPhone, grow && styles.tabGrow, filled && active && styles.tabFilled, pressed && !active && styles.tabPressed]}
       onPress={onPress}
     >
       <Glyph color={tint} size={16} strokeWidth={2.25} />
-      <Text numberOfLines={1} style={[styles.tabText, active && styles.tabTextOn]}>
+      <Text numberOfLines={phone ? 2 : 1} style={[styles.tabText, phone && styles.tabTextPhone, active && styles.tabTextOn]}>
         {tab.name}
       </Text>
     </Pressable>
@@ -138,9 +139,11 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     borderRadius: 12,
   },
+  tabPhone: { flexDirection: 'column', gap: 2, paddingHorizontal: 8, paddingVertical: 6 },
   tabGrow: { flex: 1, minWidth: 0 },
   tabFilled: { backgroundColor: colors.white },
   tabPressed: { backgroundColor: 'rgba(255,255,255,0.06)' },
   tabText: { color: colors.onDarkMuted, fontFamily: font.semibold, fontSize: 14, letterSpacing: 0.1 },
+  tabTextPhone: { fontSize: 11, lineHeight: 13, textAlign: 'center' },
   tabTextOn: { color: colors.navy, fontFamily: font.bold },
 })

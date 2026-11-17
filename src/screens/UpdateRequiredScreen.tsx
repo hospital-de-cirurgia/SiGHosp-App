@@ -1,11 +1,12 @@
-import { useState } from 'react'
-import { Image, Linking, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { useRef, useState } from 'react'
+import { Image, Platform, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { StatusBar } from 'expo-status-bar'
 import { Download } from 'lucide-react-native'
 import { AlertBox, PrimaryButton } from '../components/ui'
 import { NetworkBackground } from '../components/NetworkBackground'
 import { contentFrame, useLayout } from '../layout'
+import { downloadApk, installApk } from '../updates/installApk'
 import type { ReleasePolicy } from '../updates/requiredRelease'
 import { colors, font, radius, shadowStrong } from '../theme'
 
@@ -13,25 +14,54 @@ export function UpdateRequiredScreen({ policy }: { policy: ReleasePolicy }) {
   const layout = useLayout()
   const insets = useSafeAreaInsets()
   const [error, setError] = useState('')
-  const [opening, setOpening] = useState(false)
+  const [phase, setPhase] = useState<'idle' | 'downloading' | 'installing'>('idle')
+  const [progress, setProgress] = useState<number | null>(null)
+  const [needsPermission, setNeedsPermission] = useState(false)
+  const fileUri = useRef<string | null>(null)
+  const busy = phase !== 'idle'
 
-  async function openUpdate() {
-    if (!policy.url || opening) return
-    setOpening(true)
+  async function openInstaller(uri: string) {
+    setPhase('installing')
     setError('')
     try {
-      const supported = await Linking.canOpenURL(policy.url)
-      if (!supported) {
-        setError('Não foi possível abrir o link de atualização.')
-        return
+      const result = await installApk(uri)
+      if (result === 'permission') {
+        setNeedsPermission(true)
+        setError('Permita a instalação de apps para o SIGHosp e toque de novo em Instalar.')
       }
-      await Linking.openURL(policy.url)
     } catch {
-      setError('Não foi possível abrir o link de atualização.')
+      setError('Não foi possível abrir a instalação.')
     } finally {
-      setOpening(false)
+      setPhase('idle')
     }
   }
+
+  async function onPress() {
+    if (!policy.url || busy) return
+    if (Platform.OS !== 'android') {
+      setError('A instalação direta está disponível no Android.')
+      return
+    }
+    if (fileUri.current) {
+      await openInstaller(fileUri.current)
+      return
+    }
+    setPhase('downloading')
+    setProgress(null)
+    setError('')
+    setNeedsPermission(false)
+    try {
+      const uri = await downloadApk(policy.url, setProgress)
+      fileUri.current = uri
+      await openInstaller(uri)
+    } catch {
+      setError('Não foi possível baixar a atualização.')
+      setPhase('idle')
+    }
+  }
+
+  const percent = progress == null ? null : Math.min(100, Math.round(progress * 100))
+  const buttonTitle = needsPermission ? 'Instalar' : 'Baixar e instalar'
 
   return (
     <View style={styles.page}>
@@ -63,6 +93,14 @@ export function UpdateRequiredScreen({ policy }: { policy: ReleasePolicy }) {
             Atualize o SIGHosp
           </Text>
           <Text style={styles.body}>{policy.message}</Text>
+          {phase === 'downloading' ? (
+            <View style={styles.progressBlock}>
+              <View style={styles.track}>
+                <View style={[styles.fill, { width: `${percent ?? 8}%` }]} />
+              </View>
+              <Text style={styles.progressText}>{percent == null ? 'Baixando…' : `Baixando… ${percent}%`}</Text>
+            </View>
+          ) : null}
           {error ? (
             <View style={styles.alert}>
               <AlertBox tone="error" message={error} />
@@ -71,11 +109,11 @@ export function UpdateRequiredScreen({ policy }: { policy: ReleasePolicy }) {
           {policy.url ? (
             <PrimaryButton
               icon={Download}
-              loading={opening}
+              loading={busy}
               size="lg"
-              title={opening ? 'Abrindo…' : 'Baixar atualização'}
+              title={phase === 'installing' ? 'Abrindo instalação…' : buttonTitle}
               tone="solid"
-              onPress={() => void openUpdate()}
+              onPress={() => void onPress()}
             />
           ) : (
             <Text style={styles.fallback}>Peça o instalador novo ao Núcleo Estratégico.</Text>
@@ -127,6 +165,26 @@ const styles = StyleSheet.create({
     lineHeight: 22,
     marginTop: 8,
     marginBottom: 20,
+  },
+  progressBlock: { marginBottom: 16 },
+  track: {
+    height: 8,
+    borderRadius: radius.pill,
+    backgroundColor: colors.fill,
+    overflow: 'hidden',
+  },
+  fill: {
+    height: '100%',
+    borderRadius: radius.pill,
+    backgroundColor: colors.navy,
+  },
+  progressText: {
+    marginTop: 8,
+    color: colors.muted,
+    fontFamily: font.semibold,
+    fontSize: 13,
+    lineHeight: 18,
+    fontVariant: ['tabular-nums'],
   },
   alert: { marginBottom: 12 },
   fallback: {
