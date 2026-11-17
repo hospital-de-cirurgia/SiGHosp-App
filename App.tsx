@@ -8,6 +8,7 @@ import { SourceSans3_400Regular, SourceSans3_500Medium, SourceSans3_600SemiBold,
 import { Bookmark, ClipboardList, FileText, Home, Plus } from 'lucide-react-native'
 import * as Haptics from 'expo-haptics'
 import { ActivityIndicator, Animated, Image, Keyboard, Platform, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native'
+import { GestureHandlerRootView } from 'react-native-gesture-handler'
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { api } from './src/api/client'
 import { AuthProvider, useAuth } from './src/auth/AuthProvider'
@@ -22,6 +23,8 @@ import { DashboardScreen } from './src/screens/DashboardScreen'
 import { DashboardsHomeScreen } from './src/screens/DashboardsHomeScreen'
 import { HomeScreen } from './src/screens/HomeScreen'
 import { LoginScreen } from './src/screens/LoginScreen'
+import { UpdateRequiredScreen } from './src/screens/UpdateRequiredScreen'
+import { useRequiredRelease } from './src/updates/requiredRelease'
 import { ModulesScreen } from './src/screens/ModulesScreen'
 import { ProfileScreen } from './src/screens/ProfileScreen'
 import { ResetPasswordScreen } from './src/screens/ResetPasswordScreen'
@@ -40,15 +43,6 @@ const EvaluationsStackNav = createNativeStackNavigator<EvaluationsStack>()
 const ModulesStackNav = createNativeStackNavigator<ModulesStack>()
 const DashboardsStackNav = createNativeStackNavigator<DashboardsStack>()
 const Tabs = createBottomTabNavigator<TabParam>()
-const StageNav = createNativeStackNavigator<{ Modulos: undefined; ModuloFormularios: undefined; ModuloDashboards: undefined }>()
-
-type ModuleSceneName = 'Modulos' | 'ModuloFormularios' | 'ModuloDashboards'
-
-function moduleScene(selected: string | null): ModuleSceneName {
-  if (selected === MODULE_FORMULARIOS) return 'ModuloFormularios'
-  if (selected === MODULE_DASHBOARDS) return 'ModuloDashboards'
-  return 'Modulos'
-}
 
 const authScreenOptions: NativeStackNavigationOptions = {
   headerShown: false,
@@ -96,9 +90,9 @@ function useDraftCount(enabled: boolean, tick: unknown): number {
   useEffect(() => {
     if (!enabled) return
     let active = true
-    api<{ data: { drafts: number } }>('/api/v1/formularios/evaluations/summary')
+    api<{ data?: { drafts?: number } }>('/api/v1/formularios/evaluations/summary')
       .then((body) => {
-        if (active) setDraftCount(body.data.drafts)
+        if (active) setDraftCount(Number(body?.data?.drafts ?? 0))
       })
       .catch(() => {
         if (active) setDraftCount(0)
@@ -367,32 +361,22 @@ function AuthNav() {
   )
 }
 
+/**
+ * Troca de módulo como no auth-flow do React Navigation: árvores distintas,
+ * sem stack intermediário com key/replace (que quebrava no native-stack).
+ */
 function ModuleStage() {
   const { selectedModule } = useAuth()
-  const reduce = useReduceMotion()
-  const scene = moduleScene(selectedModule)
-  return (
-    <StageNav.Navigator
-      key={scene}
-      initialRouteName={scene}
-      screenOptions={{
-        headerShown: false,
-        animation: reduce ? 'none' : 'fade',
-        animationDuration: motion.base,
-        gestureEnabled: false,
-        contentStyle: { backgroundColor: colors.page },
-      }}
-    >
-      <StageNav.Screen name="Modulos" component={ModulesNav} />
-      <StageNav.Screen name="ModuloFormularios" component={AppTabs} />
-      <StageNav.Screen name="ModuloDashboards" component={DashboardsNav} />
-    </StageNav.Navigator>
-  )
+  if (selectedModule === MODULE_FORMULARIOS) return <AppTabs />
+  if (selectedModule === MODULE_DASHBOARDS) return <DashboardsNav />
+  return <ModulesNav />
 }
 
 function Gate() {
+  const release = useRequiredRelease()
   const { user, ready } = useAuth()
-  if (!ready) return <Splash />
+  if (release.status === 'checking' || !ready) return <Splash />
+  if (release.status === 'required') return <UpdateRequiredScreen policy={release.policy} />
   if (!user) return <AuthNav />
   return <ModuleStage />
 }
@@ -433,18 +417,21 @@ export default function App() {
   )
 
   return (
-    <SafeAreaProvider>
-      <AuthProvider>
-        <NavigationContainer linking={linking} theme={navTheme}>
-          <StatusBar style="dark" />
-          {fontsLoaded || fontError ? <Gate /> : <Splash />}
-        </NavigationContainer>
-      </AuthProvider>
-    </SafeAreaProvider>
+    <GestureHandlerRootView style={styles.root}>
+      <SafeAreaProvider>
+        <AuthProvider>
+          <NavigationContainer linking={linking} theme={navTheme}>
+            <StatusBar style="dark" />
+            {fontsLoaded || fontError ? <Gate /> : <Splash />}
+          </NavigationContainer>
+        </AuthProvider>
+      </SafeAreaProvider>
+    </GestureHandlerRootView>
   )
 }
 
 const styles = StyleSheet.create({
+  root: { flex: 1 },
   boot: { flex: 1, backgroundColor: colors.page, alignItems: 'center', justifyContent: 'center' },
   bootBadge: { width: 220, height: 72, borderRadius: 22, backgroundColor: colors.navy, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 18, ...shadowStrong },
   bootLogo: { width: 180, height: 44 },
