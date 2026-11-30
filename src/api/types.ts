@@ -17,6 +17,8 @@ export type User = {
   name: string
   username: string
   email: string | null
+  /** Id no sistema interno. O app não busca os dados de lá. */
+  external_reference?: string | null
   modules: string[]
   roles?: string[]
   permissions?: string[]

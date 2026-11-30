@@ -25,7 +25,7 @@ function stringList(value: unknown): string[] {
   return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : []
 }
 
-/** Aceita user plano ou envelopado em `{ data: ... }` (JsonResource). */
+
 function asUser(value: unknown): User | null {
   if (!isRecord(value)) return null
   const raw = isRecord(value.data) && typeof value.data.username === 'string' ? value.data : value
@@ -81,27 +81,27 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setSelectedModule(null)
       void clearModule()
     })
-    ;(async () => {
-      try {
-        const [token, saved] = await Promise.all([hydrateToken(), hydrateModule()])
-        if (!token) return
-        const [me, list] = await Promise.all([readData<unknown>('/api/v1/me'), loadModules()])
-        const next = asUser(me)
-        if (!next) throw new Error('Sessão inválida.')
-        setUser(next)
-        setModules(list)
-        if (saved && list.some((item) => item.id === saved)) setSelectedModule(saved)
-        else await clearModule()
-      } catch {
-        await clearToken()
-        await clearModule()
-        setUser(null)
-        setModules([])
-        setSelectedModule(null)
-      } finally {
-        setReady(true)
-      }
-    })()
+      ; (async () => {
+        try {
+          const [token, saved] = await Promise.all([hydrateToken(), hydrateModule()])
+          if (!token) return
+          const [me, list] = await Promise.all([readData<unknown>('/api/v1/me'), loadModules()])
+          const next = asUser(me)
+          if (!next) throw new Error('Sessão inválida.')
+          setUser(next)
+          setModules(list)
+          if (saved && list.some((item) => item.id === saved)) setSelectedModule(saved)
+          else await clearModule()
+        } catch {
+          await clearToken()
+          await clearModule()
+          setUser(null)
+          setModules([])
+          setSelectedModule(null)
+        } finally {
+          setReady(true)
+        }
+      })()
     return stop
   }, [])
 
