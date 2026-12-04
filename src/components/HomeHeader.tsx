@@ -1,14 +1,14 @@
 import type { ReactNode } from 'react'
 import { StyleSheet, Text, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import Svg, { Defs, LinearGradient, RadialGradient, Rect, Stop } from 'react-native-svg'
-import { Layers, Plus, type LucideIcon } from 'lucide-react-native'
+import { Layers, Plus } from 'lucide-react-native'
 import { contentFrame, useLayout } from '../layout'
 import { PressableScale } from './motion'
-import { colors, font } from '../theme'
+import { BrandBackdrop } from './BrandBackdrop'
+import { colors, font, radius } from '../theme'
 
-const TOUCH = 44
-const SHEET_RADIUS = 28
+const TOUCH = 48
+export const MODULE_SHEET_RADIUS = radius.xl
 
 export type HomeSummary = { today: number; drafts: number; starred?: number }
 
@@ -18,7 +18,6 @@ export type ModuleAction = {
   label: string
   accessibilityLabel: string
   onPress: () => void
-  icon?: LucideIcon
 }
 
 /** Cabeçalho das raízes do módulo: título, uma linha de contexto e as ações. */
@@ -35,20 +34,19 @@ export function ModuleHeader({
 }) {
   const insets = useSafeAreaInsets()
   const layout = useLayout()
-  const ActionIcon = action?.icon ?? Plus
-
+  const hasAction = Boolean(action)
   return (
     <View style={[styles.hero, { paddingTop: insets.top + (layout.isTablet ? 22 : 16) }]}>
-      <Backdrop />
+      <BrandBackdrop />
       <View style={contentFrame(layout)}>
-        <View style={styles.topRow}>
+        <View style={[styles.topRow, hasAction && styles.topRowWithAction]}>
           <View style={styles.headingBlock}>
-            <Text accessibilityRole="header" numberOfLines={1} style={[styles.title, layout.isTablet && styles.titleTablet]}>
+            <Text accessibilityRole="header" numberOfLines={2} style={[styles.title, layout.isTablet && styles.titleTablet]}>
               {title}
             </Text>
-            {detail !== undefined ? (
-              <Text accessibilityLiveRegion="polite" numberOfLines={1} style={styles.subtitle}>
-                {detail || ' '}
+            {detail ? (
+              <Text accessibilityLiveRegion="polite" numberOfLines={2} style={styles.subtitle}>
+                {detail}
               </Text>
             ) : null}
           </View>
@@ -62,8 +60,8 @@ export function ModuleHeader({
                 style={styles.action}
                 onPress={action.onPress}
               >
-                <ActionIcon color={colors.navy} size={16} strokeWidth={2.4} />
-                <Text style={styles.actionText}>{action.label}</Text>
+                {title === 'Formulários' ? <Plus accessible={false} color={colors.navy} size={18} strokeWidth={2.2} /> : null}
+                <Text numberOfLines={1} style={styles.actionText}>{title === 'Formulários' ? 'Novo' : action.label}</Text>
               </PressableScale>
             ) : null}
             <PressableScale
@@ -71,7 +69,7 @@ export function ModuleHeader({
               accessibilityLabel="Trocar módulo"
               accessibilityRole="button"
               hitSlop={6}
-              style={styles.glassBtn}
+              style={styles.moduleSwitch}
               onPress={onSwitchModule}
             >
               <Layers color={colors.white} size={18} strokeWidth={2.2} />
@@ -92,55 +90,37 @@ export function HomeHeaderSpacer({ children }: { children: ReactNode }) {
 }
 
 /** Curva clara que entra por baixo do header. `fill` ocupa o resto da tela (Início). */
-export function ModuleSheet({ children, fill }: { children: ReactNode; fill?: boolean }) {
+export function ModuleSheet({ children, fill, inList = false }: { children: ReactNode; fill?: boolean; inList?: boolean }) {
   const layout = useLayout()
   return (
-    <View style={[styles.sheet, fill && styles.sheetFill]}>
+    <View style={[styles.sheet, inList && styles.sheetInList, fill && styles.sheetFill]}>
       <View style={[styles.sheetInner, fill && styles.sheetInnerFill, contentFrame(layout)]}>{children}</View>
     </View>
-  )
-}
-
-function Backdrop() {
-  return (
-    <Svg pointerEvents="none" preserveAspectRatio="none" style={StyleSheet.absoluteFill} viewBox="0 0 400 220">
-      <Defs>
-        <LinearGradient id="homeBase" x1="0" y1="0" x2="1" y2="1">
-          <Stop offset="0" stopColor={colors.navyDeep} />
-          <Stop offset="1" stopColor={colors.navy} />
-        </LinearGradient>
-        <RadialGradient id="homeGlow" cx="0.9" cy="0.08" r="0.58">
-          <Stop offset="0" stopColor={colors.brandGlow} stopOpacity="0.3" />
-          <Stop offset="1" stopColor={colors.brandGlow} stopOpacity="0" />
-        </RadialGradient>
-      </Defs>
-      <Rect fill="url(#homeBase)" height="220" width="400" />
-      <Rect fill="url(#homeGlow)" height="220" width="400" />
-    </Svg>
   )
 }
 
 const styles = StyleSheet.create({
   hero: {
     backgroundColor: colors.navyDeep,
-    paddingBottom: 34,
+    paddingBottom: 38,
     overflow: 'hidden',
   },
   topRow: {
     flexDirection: 'row',
-    alignItems: 'center',
+    alignItems: 'flex-start',
     justifyContent: 'space-between',
     gap: 12,
   },
-  headingBlock: { flex: 1, minWidth: 0, paddingTop: 2 },
+  topRowWithAction: { alignItems: 'flex-start' },
+  headingBlock: { flex: 1, minWidth: 0, paddingTop: 2, paddingRight: 4 },
   actions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  glassBtn: {
+  moduleSwitch: {
     width: TOUCH,
     height: TOUCH,
     alignItems: 'center',
     justifyContent: 'center',
     borderRadius: 14,
-    backgroundColor: colors.darkLift,
+    backgroundColor: colors.navy,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: 'rgba(255,255,255,0.16)',
   },
@@ -148,39 +128,41 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    minHeight: 40,
-    paddingHorizontal: 14,
-    borderRadius: 14,
+    minHeight: TOUCH,
+    maxWidth: 112,
+    paddingHorizontal: 12,
+    borderRadius: radius.pill,
     backgroundColor: colors.white,
   },
-  actionText: { color: colors.navy, fontFamily: font.bold, fontSize: 14 },
+  actionText: { flexShrink: 1, color: colors.navy, fontFamily: font.semibold, fontSize: 15, lineHeight: 20, textAlign: 'center' },
   title: {
     color: colors.white,
     fontFamily: font.extrabold,
-    fontSize: 28,
-    letterSpacing: -0.6,
-    lineHeight: 32,
+    fontSize: 30,
+    letterSpacing: -0.7,
+    lineHeight: 36,
   },
   titleTablet: {
-    fontSize: 32,
-    lineHeight: 36,
+    fontSize: 34,
+    lineHeight: 40,
   },
   subtitle: {
     color: colors.onDarkMuted,
     fontFamily: font.medium,
-    fontSize: 14,
-    lineHeight: 18,
-    marginTop: 4,
+    fontSize: 15,
+    lineHeight: 21,
+    marginTop: 6,
   },
   sheet: {
     marginTop: -20,
     backgroundColor: colors.page,
-    borderTopLeftRadius: SHEET_RADIUS,
-    borderTopRightRadius: SHEET_RADIUS,
+    borderTopLeftRadius: MODULE_SHEET_RADIUS,
+    borderTopRightRadius: MODULE_SHEET_RADIUS,
     paddingTop: 18,
     overflow: 'hidden',
   },
   sheetFill: { flex: 1, minHeight: 0 },
+  sheetInList: { marginTop: 0, borderTopLeftRadius: 0, borderTopRightRadius: 0, paddingTop: 18 },
   sheetInner: {
     flexGrow: 1,
   },

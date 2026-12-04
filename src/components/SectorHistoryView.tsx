@@ -1,21 +1,42 @@
 import { memo, useMemo } from 'react'
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { Pressable, ScrollView, StyleSheet, Text, View, type ViewStyle } from 'react-native'
+import { LoadingDots } from './LoadingDots'
 import { Building2, Download, Flag } from 'lucide-react-native'
-import { formatRate, goalColor, numericMonth, shortMonth, type GoalRef, type SectorHistoryData, type Tally } from '../api/dashboards'
+import { formatRate, goalColor, goalTitle, goalTarget, goalTargetLabel, numericMonth, shortMonth, type GoalRef, type SectorHistoryData, type Tally } from '../api/dashboards'
 import { goalIcon } from '../goalIcon'
-import { HistoryBodySkeleton } from './DashboardLoading'
 import { DashedLine } from './DashedLine'
 import { GoalFlag } from './GoalFlag'
 import { PressableScale } from './motion'
-import { AlertBox, Choice } from './ui'
+import { AlertBox, CHIP_HIT_SLOP, MultipleChoice } from './ui'
 import { colors, font, radius, shadowSoft } from '../theme'
 
-export type SectorHistoryFilter = { sector: string; goal: string }
+export type SectorHistoryFilter = { sectors: string[]; goals: string[] }
 
-const HISTORY_COLOR = '#3b6fd8'
-const HIGHLIGHT = '#ff8a3d'
 const PLOT_HEIGHT = 180
+/** Faixa acima do 100% para o rótulo da coluna cheia não sair do gráfico. */
+const VALUE_SPACE = 22
 const TICKS = [100, 80, 60, 40, 20, 0]
+/** Abaixo disso o título vira "Últimos N meses" em vez de "Histórico dos N meses". */
+const MIN_CHART_MONTHS = 4
+
+type BarTones = { past: ViewStyle; current: ViewStyle }
+
+function historyTitle(count: number, compact: boolean) {
+  if (!compact) return `HISTÓRICO DOS ${count} MESES`
+  return count === 1 ? 'ÚLTIMO MÊS' : `ÚLTIMOS ${count} MESES`
+}
+
+function sumGoalHistory(goals: (GoalRef & Tally & { history?: { month: string; yes: number; no: number; na: number; rate: number | null }[] })[]) {
+  const months = goals[0]?.history ?? []
+  return months.map((month) => {
+    const tally = goals.reduce((sum, goal) => {
+      const cell = goal.history?.find((item) => item.month === month.month)
+      return { yes: sum.yes + (cell?.yes ?? 0), no: sum.no + (cell?.no ?? 0), na: sum.na + (cell?.na ?? 0) }
+    }, { yes: 0, no: 0, na: 0 })
+    const base = tally.yes + tally.no
+    return { month: month.month, ...tally, rate: base ? Math.round((tally.yes * 1000) / base) / 10 : null }
+  })
+}
 
 export type SectorHistoryCopy = {
   allSectors: string
@@ -25,7 +46,7 @@ export type SectorHistoryCopy = {
 
 export function sectorHistoryCopy(tabKey: string): SectorHistoryCopy {
   if (tabKey === 'alas') {
-    return { allSectors: 'Todas as alas', sectorTitle: 'Qual ala?', pdfLabel: 'Baixar PDF das alas' }
+    return { allSectors: 'Alas e UTIs', sectorTitle: 'Qual ala ou UTI?', pdfLabel: 'Baixar PDF das alas e UTIs' }
   }
   if (tabKey === 'ccg-cc') {
     return { allSectors: 'Todos os centros', sectorTitle: 'Qual centro?', pdfLabel: 'Baixar PDF dos centros' }
@@ -39,6 +60,7 @@ export function sectorHistoryCopy(tabKey: string): SectorHistoryCopy {
 type Props = {
   busy: boolean
   data: SectorHistoryData
+  historyMonths?: number
   filter: SectorHistoryFilter
   wide: boolean
   copy?: SectorHistoryCopy
@@ -51,6 +73,7 @@ type Props = {
 export function SectorHistoryView({
   busy,
   data,
+  historyMonths,
   filter,
   wide,
   copy = sectorHistoryCopy('alas'),
@@ -60,65 +83,117 @@ export function SectorHistoryView({
   onExport,
 }: Props) {
   const sectors = Array.isArray(data.sectors) ? data.sectors : []
-  const goalList = Array.isArray(data.goals) ? data.goals : []
   const byGoal = Array.isArray(data.by_goal) ? data.by_goal : []
   const series = Array.isArray(data.history) ? data.history : []
   const sectorOptions = useMemo(
-    () => [
-      { value: '', label: copy.allSectors },
-      ...sectors.map((sector) => ({
+    () => sectors.map((sector) => ({
         value: String(sector.id),
         label: sector.name,
       })),
-    ],
-    [copy.allSectors, sectors],
+    [sectors],
   )
-  const goalOptions = useMemo(() => [{ value: '', label: 'Todas as metas' }, ...goalList.map((goal) => ({ value: goal.key, label: goal.name }))], [goalList])
-  const sector = sectors.find((item) => item.id === data.filters?.sector_id)
-  const selected = filter.goal ? byGoal.find((item) => item.key === filter.goal) : undefined
-  const goal = selected
-  const history = selected?.history?.length ? selected.history : series
-  const current = selected ? (history[history.length - 1] ?? data.current) : data.current
+  // A lista de metas acompanha o escopo de alas que veio da API.
+  const goalOptions = useMemo(() => byGoal.map((goal) => ({ value: goal.key, label: goal.name })), [byGoal])
+  const sector = sectors.find((item) => filter.sectors.includes(String(item.id)))
+  const selectedGoals = byGoal.filter((item) => filter.goals.includes(item.key))
+  const goal = selectedGoals.length === 1 ? selectedGoals[0] : undefined
+  const selected = goal
+  const fullHistory = selectedGoals.length ? sumGoalHistory(selectedGoals) : series
+  const history = historyMonths ? fullHistory.slice(-historyMonths) : fullHistory
+  const current = selectedGoals.length ? (fullHistory[fullHistory.length - 1] ?? data.current) : data.current
   const evaluations = selected?.evaluations ?? data.evaluations ?? 0
-  const barColor = goal ? goalColor(goal).bar : HISTORY_COLOR
+  const strong = goal ? goalColor(goal).bar : colors.navy
+  const tones: BarTones = {
+    current: { backgroundColor: strong },
+    past: goal ? { backgroundColor: strong, opacity: 0.45 } : { backgroundColor: colors.chartSoft },
+  }
+  const compact = history.length > 0 && history.length < MIN_CHART_MONTHS
   const visibleGoals = byGoal.filter((item) => item.rate != null)
+  const scopeName = sector?.name ?? copy.allSectors
+  const goalScope = goal ? goal.short : selectedGoals.length > 1 ? `${selectedGoals.length} metas` : 'Todas as metas'
+
+  const historyCard = (
+    <View style={[styles.card, wide && styles.historyWide]}>
+      <View style={styles.historyHead}>
+        <View style={styles.historyCopy}>
+          <Text style={styles.cardTitle}>{historyTitle(compact ? history.length : historyMonths ?? data.months, compact)}</Text>
+          <Text style={styles.cardHint}>
+            {scopeName} · {goalScope}
+          </Text>
+        </View>
+        {goal && wide ? <GoalFlag goal={goal} rate={current?.rate ?? null} withTarget /> : null}
+      </View>
+      {goal && !wide ? (
+        <View style={styles.historyFlag}>
+          <GoalFlag goal={goal} rate={current?.rate ?? null} withTarget />
+        </View>
+      ) : null}
+      <HistoryChart history={history} tones={tones} wide={wide} />
+    </View>
+  )
+
+  const hero = (
+    <View style={[styles.hero, wide && styles.heroWide]}>
+      <View style={styles.heroGlow} />
+      <Text style={styles.heroKicker}>PERCENTUAL DE CONFORMIDADE ALCANÇADA</Text>
+      <Text style={styles.heroMonth}>{numericMonth(String(data.month ?? ''))}</Text>
+      <Text adjustsFontSizeToFit minimumFontScale={0.6} numberOfLines={1} style={styles.heroValue}>
+        {formatRate(current?.rate ?? null)}
+      </Text>
+      <Text numberOfLines={2} style={styles.heroScope}>
+        {scopeName.toUpperCase()}
+      </Text>
+      <Text numberOfLines={2} style={styles.heroMeta}>
+        {goalScope} · {Number(evaluations || 0).toLocaleString('pt-BR')} {evaluations === 1 ? 'avaliação' : 'avaliações'}
+      </Text>
+      {goal ? (
+        <View style={styles.heroFlag}>
+          <GoalFlag align="center" goal={goal} rate={current?.rate ?? null} withTarget />
+        </View>
+      ) : null}
+    </View>
+  )
 
   return (
     <View>
       <View style={styles.filters}>
-        <Choice
+        <MultipleChoice
           icon={Building2}
           options={sectorOptions}
           placeholder={copy.allSectors}
           title={copy.sectorTitle}
-          value={filter.sector}
+          values={filter.sectors}
           variant="chip"
-          onChange={(value) => onFilter({ ...filter, sector: value })}
+          onChange={(sectors) => onFilter({ sectors, goals: [] })}
         />
-        <Choice
+        <MultipleChoice
           icon={Flag}
           options={goalOptions}
           placeholder="Todas as metas"
           title="Qual meta?"
-          value={filter.goal}
+          values={filter.goals}
           variant="chip"
-          onChange={(value) => onFilter({ ...filter, goal: value })}
+          onChange={(goals) => onFilter({ ...filter, goals })}
         />
         {onExport && !busy ? (
           <PressableScale
             accessibilityLabel={exporting ? 'Gerando PDF' : copy.pdfLabel}
             accessibilityRole="button"
+            accessibilityState={{ busy: exporting, disabled: exporting }}
             disabled={exporting}
+            hitSlop={CHIP_HIT_SLOP}
             scaleTo={0.95}
             style={[styles.exportChip, exporting && styles.exportChipBusy]}
             onPress={onExport}
           >
             {exporting ? (
-              <ActivityIndicator color={colors.navy} size="small" />
+              <LoadingDots />
             ) : (
-              <Download color={colors.navy} size={14} strokeWidth={2.2} />
+              <>
+                <Download color={colors.navy} size={14} strokeWidth={2.2} />
+                <Text style={styles.exportText}>PDF</Text>
+              </>
             )}
-            <Text style={styles.exportText}>{exporting ? 'Gerando…' : 'PDF'}</Text>
           </PressableScale>
         ) : null}
       </View>
@@ -129,48 +204,20 @@ export function SectorHistoryView({
         </View>
       ) : null}
 
-      {busy ? (
-        <HistoryBodySkeleton wide={wide} />
-      ) : (
-        <View>
-          <View style={[styles.top, wide && styles.topWide]}>
-            <View style={[styles.card, wide && styles.historyWide]}>
-              <View style={styles.historyHead}>
-                <View style={styles.historyCopy}>
-                  <Text style={styles.cardTitle}>HISTÓRICO DOS {data.months} MESES</Text>
-                  <Text style={styles.cardHint}>
-                    {sector?.name ?? copy.allSectors} · {goal?.short ?? 'Todas as metas'}
-                  </Text>
-                </View>
-                {goal && wide ? <GoalFlag goal={goal} rate={current?.rate ?? null} withTarget /> : null}
-              </View>
-              {goal && !wide ? (
-                <View style={styles.historyFlag}>
-                  <GoalFlag goal={goal} rate={current?.rate ?? null} withTarget />
-                </View>
-              ) : null}
-              <HistoryChart color={barColor} history={Array.isArray(history) ? history : []} wide={wide} />
-            </View>
+      {!busy && data.current?.rate == null ? (
+        <View accessibilityLiveRegion="polite" style={styles.notice}>
+          <Text style={styles.noticeText}>
+            Sem avaliações em {numericMonth(String(data.month ?? ''))} até agora. O histórico mostra os meses anteriores.
+          </Text>
+        </View>
+      ) : null}
 
-            <View style={[styles.hero, wide && styles.heroWide]}>
-              <View style={styles.heroGlow} />
-              <Text style={styles.heroKicker}>PERCENTUAL DE CONFORMIDADE ALCANÇADA</Text>
-              <Text style={styles.heroMonth}>{numericMonth(String(data.month ?? ''))}</Text>
-              <Text adjustsFontSizeToFit minimumFontScale={0.6} numberOfLines={1} style={styles.heroValue}>
-                {formatRate(current?.rate ?? null)}
-              </Text>
-              <Text numberOfLines={1} style={styles.heroScope}>
-                {(sector?.name ?? copy.allSectors).toUpperCase()}
-              </Text>
-              <Text numberOfLines={1} style={styles.heroMeta}>
-                {goal ? goal.short : 'Todas as metas'} · {Number(evaluations || 0).toLocaleString('pt-BR')} {evaluations === 1 ? 'avaliação' : 'avaliações'}
-              </Text>
-              {goal ? (
-                <View style={styles.heroFlag}>
-                  <GoalFlag align="center" goal={goal} rate={current?.rate ?? null} withTarget />
-                </View>
-              ) : null}
-            </View>
+      {(
+        <View>
+          {/* No telefone o percentual vem antes do histórico (visão geral → detalhe). */}
+          <View style={[styles.top, wide && styles.topWide]}>
+            {wide ? historyCard : hero}
+            {wide ? hero : historyCard}
           </View>
 
           <Text style={styles.sectionTitle}>Metas no mês</Text>
@@ -182,12 +229,12 @@ export function SectorHistoryView({
                 <GoalBadge
                   key={item.key}
                   goal={item}
-                  selected={filter.goal === item.key}
+                  selected={filter.goals.includes(item.key)}
                   wide={wide}
                   onPress={() =>
                     onFilter({
                       ...filter,
-                      goal: filter.goal === item.key ? '' : item.key,
+                      goals: filter.goals.includes(item.key) ? filter.goals.filter((key) => key !== item.key) : [...filter.goals, item.key],
                     })
                   }
                 />
@@ -202,18 +249,19 @@ export function SectorHistoryView({
 
 const GoalBadge = memo(function GoalBadge({ goal, selected, wide, onPress }: { goal: GoalRef & Tally; selected: boolean; wide: boolean; onPress: () => void }) {
   const color = goalColor(goal)
+  const target = goalTarget(goal)
   const Glyph = goalIcon(goal)
   return (
     <Pressable
       accessibilityHint={selected ? 'Remove o filtro desta meta' : 'Filtra o histórico por esta meta'}
-      accessibilityLabel={`${goal.short}: ${formatRate(goal.rate)} no mês`}
+      accessibilityLabel={`${goal.short}, ${goalTitle(goal)}: ${formatRate(goal.rate)} no mês`}
       accessibilityRole="button"
       accessibilityState={{ selected }}
-      style={({ pressed }) => [styles.badge, !wide && styles.badgePhone, selected && { borderColor: color.bar, backgroundColor: colors.white }, pressed && styles.badgePressed]}
+      style={({ pressed }) => [styles.badge, !wide && styles.badgePhone, selected && styles.badgeSelected, pressed && styles.badgePressed]}
       onPress={onPress}
     >
       <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={[styles.mark, !wide && styles.markPhone]}>
-        <Glyph size={wide ? 58 : 42} />
+        <Glyph size={wide ? 48 : 40} />
       </View>
       <Text adjustsFontSizeToFit minimumFontScale={0.7} numberOfLines={1} style={[styles.badgeValue, { color: color.ink }]}>
         {formatRate(goal.rate)}
@@ -221,30 +269,40 @@ const GoalBadge = memo(function GoalBadge({ goal, selected, wide, onPress }: { g
       <Text numberOfLines={1} style={[styles.badgeLabel, { color: color.ink }]}>
         {String(goal.short ?? '').toUpperCase()}
       </Text>
+      <Text style={styles.badgeName}>{goalTitle(goal)}</Text>
+      {target ? <Text style={styles.badgeTarget}>{goalTargetLabel(target)}</Text> : null}
       <View style={styles.badgeFlag}>
-        <GoalFlag align="center" goal={goal} rate={goal.rate} withTarget />
+        <GoalFlag align="center" goal={goal} rate={goal.rate} />
       </View>
     </Pressable>
   )
 })
 
-function HistoryChart({ history, color, wide }: { history: SectorHistoryData['history']; color: string; wide: boolean }) {
+function monthLabel(month: SectorHistoryData['history'][number], last: boolean) {
+  const value = month.rate == null ? 'sem dados' : `${formatRate(month.rate)} de conformidade`
+  return `${shortMonth(month.month)}${last ? ', mês atual' : ''}: ${value}`
+}
+
+function HistoryChart({ history, tones, wide }: { history: SectorHistoryData['history']; tones: BarTones; wide: boolean }) {
+  // Poucos meses cabem na largura do card: colunas largas, sem rolagem, e o "100,0%" não trunca.
+  const fill = wide || history.length < MIN_CHART_MONTHS
   const columns = (
-    <View style={[styles.columns, !wide && styles.columnsPhone]}>
-      {history.map((month) => {
+    <View style={[styles.columns, !fill && styles.columnsPhone]}>
+      {history.map((month, index) => {
+            const last = index === history.length - 1
             const height = month.rate == null ? 0 : Math.max((month.rate / 100) * PLOT_HEIGHT, 3)
             return (
               <View
                 key={month.month}
                 accessible
-                accessibilityLabel={`${shortMonth(month.month)}: ${month.rate == null ? 'sem dados' : `${formatRate(month.rate)} de conformidade`}`}
-                style={[styles.column, !wide && styles.columnPhone]}
+                accessibilityLabel={monthLabel(month, last)}
+                style={[styles.column, !fill && styles.columnPhone]}
               >
                 <View style={styles.columnPlot}>
                   <Text numberOfLines={1} style={[styles.columnValue, month.rate == null && styles.columnValueEmpty]}>
                     {month.rate == null ? '—' : formatRate(month.rate)}
                   </Text>
-                  <View style={[styles.bar, { height, backgroundColor: color }]} />
+                  <View style={[styles.bar, { height }, last ? tones.current : tones.past]} />
                 </View>
                 <Text numberOfLines={1} style={styles.columnLabel}>
                   {shortMonth(month.month)}
@@ -258,7 +316,7 @@ function HistoryChart({ history, color, wide }: { history: SectorHistoryData['hi
     <View style={styles.chart}>
       <View style={styles.axis}>
         {TICKS.map((tick) => (
-          <Text key={tick} style={[styles.axisText, { top: PLOT_HEIGHT * (1 - tick / 100) - 7 }]}>
+          <Text key={tick} style={[styles.axisText, { top: VALUE_SPACE + PLOT_HEIGHT * (1 - tick / 100) - 7 }]}>
             {tick}%
           </Text>
         ))}
@@ -266,12 +324,12 @@ function HistoryChart({ history, color, wide }: { history: SectorHistoryData['hi
       <View style={styles.plot}>
         <View pointerEvents="none" style={styles.grid}>
           {TICKS.map((tick) => (
-            <View key={tick} style={[styles.gridLine, { top: PLOT_HEIGHT * (1 - tick / 100) }]}>
+            <View key={tick} style={[styles.gridLine, { top: VALUE_SPACE + PLOT_HEIGHT * (1 - tick / 100) }]}>
               <DashedLine color={tick === 0 ? colors.faint : colors.lineSoft} />
             </View>
           ))}
         </View>
-        {wide ? columns : (
+        {fill ? columns : (
           <ScrollView horizontal showsHorizontalScrollIndicator={false}>
             {columns}
           </ScrollView>
@@ -300,6 +358,8 @@ const styles = StyleSheet.create({
   exportChipBusy: { opacity: 0.75 },
   exportText: { color: colors.navy, fontFamily: font.semibold, fontSize: 13 },
   exportAlert: { marginBottom: 12 },
+  notice: { marginBottom: 12, paddingVertical: 10, paddingHorizontal: 12, borderRadius: radius.md, backgroundColor: colors.warnSoft },
+  noticeText: { color: colors.warn, fontFamily: font.semibold, fontSize: 13, lineHeight: 18 },
   top: { gap: 12, marginBottom: 18 },
   topWide: { flexDirection: 'row', alignItems: 'stretch' },
   hero: {
@@ -337,7 +397,7 @@ const styles = StyleSheet.create({
     ...TABULAR,
   },
   heroValue: {
-    color: HIGHLIGHT,
+    color: colors.heroAccent,
     fontFamily: font.extrabold,
     fontSize: 56,
     lineHeight: 64,
@@ -348,14 +408,18 @@ const styles = StyleSheet.create({
     color: colors.onDark,
     fontFamily: font.extrabold,
     fontSize: 18,
+    lineHeight: 23,
     letterSpacing: 0.8,
     marginTop: 2,
+    textAlign: 'center',
   },
   heroMeta: {
     color: colors.onDarkMuted,
     fontFamily: font.medium,
-    fontSize: 12,
+    fontSize: 13,
+    lineHeight: 18,
     marginTop: 8,
+    textAlign: 'center',
   },
   heroFlag: { marginTop: 10, alignSelf: 'stretch', alignItems: 'center' },
   historyFlag: { alignSelf: 'flex-start', marginBottom: 12 },
@@ -383,13 +447,13 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   chart: { flexDirection: 'row', gap: 6 },
-  axis: { width: 34, height: PLOT_HEIGHT },
+  axis: { width: 34, height: VALUE_SPACE + PLOT_HEIGHT },
   axisText: {
     position: 'absolute',
     right: 0,
     color: colors.muted,
     fontFamily: font.semibold,
-    fontSize: 10,
+    fontSize: 11,
     lineHeight: 14,
     ...TABULAR,
   },
@@ -399,7 +463,7 @@ const styles = StyleSheet.create({
     top: 0,
     left: 0,
     right: 0,
-    height: PLOT_HEIGHT,
+    height: VALUE_SPACE + PLOT_HEIGHT,
   },
   gridLine: { position: 'absolute', left: 0, right: 0 },
   columns: { flexDirection: 'row', gap: 8 },
@@ -407,7 +471,7 @@ const styles = StyleSheet.create({
   column: { flex: 1, minWidth: 0, alignItems: 'center' },
   columnPhone: { flex: 0, width: 44, minWidth: 44 },
   columnPlot: {
-    height: PLOT_HEIGHT,
+    height: VALUE_SPACE + PLOT_HEIGHT,
     width: '100%',
     maxWidth: 64,
     justifyContent: 'flex-end',
@@ -416,17 +480,17 @@ const styles = StyleSheet.create({
   columnValue: {
     color: colors.body,
     fontFamily: font.semibold,
-    fontSize: 11,
+    fontSize: 12,
     textAlign: 'center',
     marginBottom: 4,
     ...TABULAR,
   },
-  columnValueEmpty: { color: colors.faint },
+  columnValueEmpty: { color: colors.muted },
   bar: { borderTopLeftRadius: 4, borderTopRightRadius: 4 },
   columnLabel: {
     color: colors.ink,
     fontFamily: font.bold,
-    fontSize: 11,
+    fontSize: 12,
     marginTop: 6,
   },
   sectionTitle: {
@@ -438,21 +502,21 @@ const styles = StyleSheet.create({
   goals: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
   empty: { color: colors.muted, fontFamily: font.medium, fontSize: 13 },
   badge: {
+    backgroundColor: 'transparent',
+    borderWidth: 1.5,
+    borderColor: 'transparent',
+    borderRadius: radius.md,
     flexGrow: 1,
     flexBasis: '30%',
     alignItems: 'center',
-    paddingTop: 18,
-    paddingBottom: 12,
-    paddingHorizontal: 6,
-    borderRadius: radius.lg,
-    backgroundColor: colors.white,
-    borderWidth: 1.5,
-    borderColor: colors.lineSoft,
-    ...shadowSoft,
+    paddingTop: 14,
+    paddingBottom: 14,
+    paddingHorizontal: 12,
   },
-  badgePressed: { opacity: 0.85, transform: [{ scale: 0.98 }] },
+  badgeSelected: { backgroundColor: colors.navySoft, borderColor: colors.navy },
+  badgePressed: { backgroundColor: colors.navySoft, opacity: 0.85, transform: [{ scale: 0.98 }] },
   badgePhone: { flexBasis: '46%' },
-  mark: { width: 58, height: 58, alignItems: 'center', justifyContent: 'center', marginBottom: 10 },
+  mark: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center', marginBottom: 8 },
   markPhone: { width: 42, height: 42 },
   badgeValue: {
     fontFamily: font.extrabold,
@@ -462,9 +526,11 @@ const styles = StyleSheet.create({
   },
   badgeLabel: {
     fontFamily: font.bold,
-    fontSize: 11,
+    fontSize: 12,
     letterSpacing: 0.5,
     marginTop: 2,
   },
   badgeFlag: { marginTop: 8 },
+  badgeName: { fontFamily: font.medium, fontSize: 12, lineHeight: 16, color: colors.body, textAlign: 'center', marginTop: 6, minHeight: 32 },
+  badgeTarget: { fontFamily: font.regular, fontSize: 12, lineHeight: 16, color: colors.muted, textAlign: 'center', marginTop: 6 },
 })

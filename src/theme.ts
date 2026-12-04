@@ -25,9 +25,15 @@ export const colors = {
   // Superfície clara (gelo clínico)
   line: '#dde3ef',
   lineSoft: '#e8edf6',
+  fieldOutline: '#777d87',
   fill: '#eef1f8',
   page: '#f4f6f9',
   white: '#ffffff',
+  surfaceRaised: '#f9fbff',
+  navigationSurface: '#f3f6fc',
+  navigationSelected: '#dfe8fa',
+  navigationTabSelected: '#c3d2f1',
+  navigationTabOutline: '#9db3df',
 
   // Superfície escura / imersiva
   dark: '#121a33',
@@ -42,10 +48,15 @@ export const colors = {
   dangerSoft: '#fdecea',
   dangerOnDark: '#f0a39a',
   ok: '#1f8a5b',
+  okStrong: '#17704a', // texto verde pequeno e sobre okSoft (≥5:1); `ok` dá 3,9:1 em okSoft
   okSoft: '#e6f5ee',
   warn: '#8a5200', // ≥4.5:1 em branco e warnSoft
   warnSoft: '#fff4e0',
   gold: '#d9a52f',
+
+  // Abas setoriais (mesmos valores do PDF)
+  heroAccent: '#ff8a3d', // percentual no herói navy
+  chartSoft: '#7795c9', // meses anteriores; o mês atual vai em navy ou na cor da meta
 
   /** @deprecated use `navy` */
   blue: '#25335d',
@@ -61,6 +72,22 @@ export const font = {
 }
 
 export const radius = { sm: 10, md: 14, lg: 18, xl: 24, pill: 999 }
+
+export const listSurface = {
+  backgroundColor: colors.surfaceRaised,
+  borderColor: colors.line,
+  borderWidth: 1,
+  borderRadius: radius.lg,
+}
+
+/** Superfície compartilhada pelos cards de metas, em sintonia com o relatório. */
+export const goalCardSurface = {
+  backgroundColor: colors.surfaceRaised,
+  borderColor: colors.line,
+  borderWidth: 1,
+  borderTopWidth: 3,
+  borderRadius: radius.md,
+}
 
 export const shadow = {
   shadowColor: colors.navy,

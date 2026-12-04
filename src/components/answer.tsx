@@ -1,11 +1,12 @@
-import { memo, useEffect, useRef, type ReactNode } from 'react'
+import { memo, useEffect, useRef, type ComponentType, type ReactNode } from 'react'
 import { Platform, Pressable, ScrollView, StyleSheet, Text, View, type ScrollViewInstance } from 'react-native'
 import * as Haptics from 'expo-haptics'
 import { AlertCircle, Check, ChevronDown, ChevronRight, CircleCheck, Minus, X } from 'lucide-react-native'
-import { niceName, optionTone, type OptionTone } from '../api/types'
+import { configuredIndicatorTone, niceName, optionTone, type IndicatorTone, type OptionTone, type Question } from '../api/types'
 import { PressableScale } from './motion'
 import { Sheet } from './ui'
 import { colors, font, radius, shadowSoft } from '../theme'
+import { useLayout } from '../layout'
 
 export type AnswerTone = OptionTone
 
@@ -24,7 +25,7 @@ export function answerTone(label: string): AnswerTone {
 export function answerLabel(label: string): string {
   let shown = labelCache.get(label)
   if (shown === undefined) {
-    shown = niceName(label)
+    shown = niceName(label).toLocaleUpperCase('pt-BR')
     labelCache.set(label, shown)
   }
   return shown
@@ -283,6 +284,65 @@ export function AnswerButtons({ labels, value, disabled, onChange }: ChoiceProps
   )
 }
 
+export function RadioAnswers({ labels, value, disabled, onChange, indicatorQuestion }: ChoiceProps & {
+  indicatorQuestion?: Question
+}) {
+  const { innerWidth, fontScale } = useLayout()
+  const inline = innerWidth >= 320 && fontScale <= 1.3 && fitsInRow(labels)
+  return (
+    <View accessibilityRole="radiogroup" style={[styles.checklistOptions, inline && styles.checklistInline]}>
+      {labels.map((label, index) => {
+        const active = value === label
+        const nonConform = indicatorQuestion
+          ? configuredIndicatorTone(indicatorQuestion, label) === 'no'
+          : answerTone(label) === 'no'
+        const ink = nonConform ? colors.danger : colors.navy
+        const fill = nonConform ? colors.dangerSoft : colors.navySoft
+        const text = label.trim().toUpperCase() === 'N/A' ? 'N/A' : answerLabel(label)
+        return (
+          <PressableScale
+            key={index}
+            accessibilityRole="radio"
+            accessibilityState={{ checked: active, disabled }}
+            disabled={disabled}
+            scaleTo={0.98}
+            style={[
+              styles.checklistOption,
+              inline && styles.checklistSegment,
+              active && { borderColor: ink, backgroundColor: fill },
+              disabled && styles.choiceDisabled,
+            ]}
+            onPress={() => {
+              tap(nonConform)
+              onChange(active ? '' : label)
+            }}
+          >
+            <View style={[styles.checklistRadio, active && { borderColor: ink }]}>
+              {active ? <View style={[styles.checklistRadioDot, { backgroundColor: ink }]} /> : null}
+            </View>
+            <Text style={[styles.checklistOptionText, active && { color: ink, fontFamily: font.bold }]}>{text}</Text>
+          </PressableScale>
+        )
+      })}
+    </View>
+  )
+}
+
+export function AnswerIndicator({ tone }: { tone: IndicatorTone | null }) {
+  if (tone !== 'yes' && tone !== 'no') return null
+  const nonConform = tone === 'no'
+  return (
+    <View accessibilityRole="text" accessibilityLabel={nonConform ? 'Resultado: não conforme' : 'Resultado: conforme'} style={[styles.answerIndicator, nonConform && styles.answerIndicatorNo]}>
+      {nonConform
+        ? <AlertCircle accessible={false} color={colors.danger} size={18} strokeWidth={2} />
+        : <CircleCheck accessible={false} color={colors.ok} size={18} strokeWidth={2} />}
+      <Text style={[styles.answerIndicatorText, nonConform && styles.answerIndicatorTextNo]}>
+        {nonConform ? 'Não conforme' : 'Conforme'}
+      </Text>
+    </View>
+  )
+}
+
 export function OptionList({ labels, value, disabled, onChange }: ChoiceProps) {
   return (
     <View accessibilityRole="radiogroup" style={styles.options}>
@@ -370,6 +430,8 @@ export const SectionHeader = memo(function SectionHeader({
   done,
   total,
   collapsed,
+  compact = false,
+  leadingIcon: LeadingIcon,
   onToggle,
 }: {
   groupKey: string
@@ -378,10 +440,29 @@ export const SectionHeader = memo(function SectionHeader({
   done: number
   total: number
   collapsed: boolean
+  compact?: boolean
+  leadingIcon?: ComponentType<{ size?: number }>
   onToggle: (key: string) => void
 }) {
   const complete = total > 0 && done === total
   const progress = total > 0 ? done / total : 0
+  if (compact) {
+    return (
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={{ expanded: !collapsed }}
+        style={({ pressed }) => [styles.checklistSection, pressed && styles.answerPressed]}
+        onPress={() => onToggle(groupKey)}
+      >
+        {LeadingIcon ? <View style={styles.checklistSectionIcon}><LeadingIcon size={28} /></View> : null}
+        <Text style={styles.checklistSectionName}>{name}</Text>
+        {total > 0 ? <Text style={styles.checklistSectionCount}>{done} de {total}</Text> : null}
+        <View style={collapsed && styles.sectionChevronClosed}>
+          <ChevronDown color={colors.navy} size={16} strokeWidth={2.25} />
+        </View>
+      </Pressable>
+    )
+  }
   return (
     <Pressable
       accessibilityRole="button"
@@ -415,7 +496,7 @@ export const SectionHeader = memo(function SectionHeader({
   )
 })
 
-export type PendingItem = { id: number; index: number; text: string; section: string | null; required: boolean }
+export type PendingItem = { id: number; index: number; text: string; icon_url?: string | null; section: string | null; required: boolean }
 
 export function PendingSheet({
   open,
@@ -516,6 +597,32 @@ const styles = StyleSheet.create({
   segmentGlyphIdle: { backgroundColor: colors.white },
   segmentText: { color: colors.body, fontFamily: font.semibold, fontSize: 13, letterSpacing: -0.2, textAlign: 'center' },
   options: { gap: 10, marginTop: 12 },
+  checklistOptions: { gap: 8, marginTop: 4 },
+  checklistInline: { flexDirection: 'row', gap: 10 },
+  checklistOption: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    minHeight: 48,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.line,
+    backgroundColor: colors.white,
+  },
+  checklistSegment: { flex: 1, minWidth: 0, justifyContent: 'center', paddingHorizontal: 6 },
+  checklistOptionText: { flexShrink: 1, color: colors.ink, fontFamily: font.semibold, fontSize: 15, lineHeight: 21 },
+  checklistRadio: { width: 18, height: 18, flexShrink: 0, borderRadius: 9, borderWidth: 1.5, borderColor: colors.fieldOutline, alignItems: 'center', justifyContent: 'center' },
+  checklistRadioDot: { width: 7, height: 7, borderRadius: 4 },
+  answerIndicator: { alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: colors.okSoft, borderRadius: radius.md, paddingHorizontal: 12, paddingVertical: 9, marginTop: 16, marginBottom: 4 },
+  answerIndicatorNo: { backgroundColor: colors.dangerSoft },
+  answerIndicatorText: { color: colors.ok, fontFamily: font.semibold, fontSize: 12 },
+  answerIndicatorTextNo: { color: colors.danger },
+  checklistSection: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 14, paddingVertical: 10 },
+  checklistSectionIcon: { width: 38, height: 38, borderRadius: 12, backgroundColor: '#EFF5FC', alignItems: 'center', justifyContent: 'center' },
+  checklistSectionName: { flex: 1, color: colors.navy, fontFamily: font.bold, fontSize: 14, lineHeight: 19 },
+  checklistSectionCount: { color: colors.muted, fontFamily: font.semibold, fontSize: 12, fontVariant: ['tabular-nums'] },
   choiceCard: {
     flexDirection: 'row',
     alignItems: 'center',

@@ -1,13 +1,13 @@
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { getFocusedRouteNameFromRoute, NavigationContainer, DefaultTheme } from '@react-navigation/native'
 import { createBottomTabNavigator, type BottomTabBarProps } from '@react-navigation/bottom-tabs'
 import { createNativeStackNavigator, type NativeStackNavigationOptions } from '@react-navigation/native-stack'
 import { StatusBar } from 'expo-status-bar'
 import { useFonts } from 'expo-font'
 import { SourceSans3_400Regular, SourceSans3_500Medium, SourceSans3_600SemiBold, SourceSans3_700Bold, SourceSans3_800ExtraBold } from '@expo-google-fonts/source-sans-3'
-import { Bookmark, ClipboardList, FileText, Home, Plus } from 'lucide-react-native'
+import { ClipboardList, FilePenLine, FileText, Home, Plus } from 'lucide-react-native'
 import * as Haptics from 'expo-haptics'
-import { ActivityIndicator, Animated, Image, Keyboard, Platform, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native'
+import { Animated, Keyboard, Platform, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native'
 import { GestureHandlerRootView } from 'react-native-gesture-handler'
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { api } from './src/api/client'
@@ -31,10 +31,11 @@ import { ResetPasswordScreen } from './src/screens/ResetPasswordScreen'
 import { MODULE_DASHBOARDS, MODULE_FORMULARIOS } from './src/api/types'
 import { DASHBOARDS_KEY, peekEntry } from './src/modules/entry'
 import type { DashboardSummary } from './src/api/dashboards'
-import { FAB_RISE, FAB_SIZE, FAB_SIZE_TABLET, FloatingAction } from './src/components/FloatingAction'
-import { useReduceMotion } from './src/components/motion'
-import { isTabletWindow, useLayout } from './src/layout'
-import { colors, font, motion, shadowStrong } from './src/theme'
+import { MODULE_NAV_RAIL_WIDTH, MODULE_TAB_BAR_HEIGHT, moduleDockBottom } from './src/navigation/moduleDock'
+import { FadeIn, MotionPreferenceProvider, useReduceMotion } from './src/components/motion'
+import { IntroSplash } from './src/components/IntroSplash'
+import { isTabletWindow, LayoutWidth, useLayout } from './src/layout'
+import { colors, font, motion } from './src/theme'
 
 const AuthStackNav = createNativeStackNavigator<AuthStack>()
 const HomeStackNav = createNativeStackNavigator<HomeStack>()
@@ -61,21 +62,18 @@ const screenOptions: NativeStackNavigationOptions = {
 const tabIcon = {
   Inicio: Home,
   Avaliacoes: ClipboardList,
-  Salvos: Bookmark,
+  Salvos: FilePenLine,
   Formularios: FileText,
 } as const
 
 const tabLabel: Record<string, string> = {
   Inicio: 'Início',
   Avaliacoes: 'Avaliações',
-  Salvos: 'Salvos',
+  Salvos: 'Rascunhos',
   Formularios: 'Formulários',
 }
 
 const ISLAND_MAX = 520
-const ISLAND_MAX_TABLET = 640
-const ISLAND_HEIGHT = 64
-const ISLAND_HEIGHT_TABLET = 68
 
 function DraftBadge({ count }: { count: number }) {
   return (
@@ -125,25 +123,24 @@ function FloatingTabBar({ state, navigation }: BottomTabBarProps) {
   const reduceMotion = useReduceMotion()
   const keyboardOpen = useKeyboardVisible()
   const [tabFrames, setTabFrames] = useState<Record<string, { x: number; width: number }>>({})
-  const nested = getFocusedRouteNameFromRoute(state.routes[state.index])
+  const currentRoute = state.routes[state.index]
+  const nested = getFocusedRouteNameFromRoute(currentRoute)
   const hidden = nested === 'EvaluationEditor' || nested === 'FormEditor'
   const draftCount = useDraftCount(!hidden, state.index)
 
   const tablet = layout.isTablet
-  const barRoutes = state.routes
-  const centerAt = canEvaluate ? Math.ceil(barRoutes.length / 2) : -1
-  const focusedKey = state.routes[state.index].key
-  const frame = tabFrames[focusedKey]
+  const frame = tabFrames[currentRoute.key]
+  const indicatorX = frame ? frame.x + (frame.width - 24) / 2 : null
 
-  const slide = useRef(new Animated.Value(0)).current
-  const indicatorOpacity = useRef(new Animated.Value(0)).current
+  const [slide] = useState(() => new Animated.Value(0))
+  const [indicatorOpacity] = useState(() => new Animated.Value(0))
   const placed = useRef(false)
 
   useEffect(() => {
-    const visible = frame ? 1 : 0
-    if (frame && (reduceMotion || !placed.current)) {
+    const visible = indicatorX !== null ? 1 : 0
+    if (indicatorX !== null && (reduceMotion || !placed.current)) {
       placed.current = true
-      slide.setValue(frame.x)
+      slide.setValue(indicatorX)
       indicatorOpacity.setValue(1)
       return
     }
@@ -152,26 +149,63 @@ function FloatingTabBar({ state, navigation }: BottomTabBarProps) {
       return
     }
     const animations = [Animated.timing(indicatorOpacity, { toValue: visible, duration: 160, useNativeDriver: motion.native })]
-    if (frame) animations.push(Animated.spring(slide, { toValue: frame.x, damping: 24, stiffness: 280, mass: 0.9, useNativeDriver: motion.native }))
+    if (indicatorX !== null) animations.push(Animated.spring(slide, { toValue: indicatorX, damping: 24, stiffness: 280, mass: 0.9, useNativeDriver: motion.native }))
     const animation = Animated.parallel(animations)
     animation.start()
     return () => animation.stop()
-  }, [frame, indicatorOpacity, reduceMotion, slide])
+  }, [indicatorX, indicatorOpacity, reduceMotion, slide])
 
-  if (hidden || keyboardOpen) return null
+  if (hidden || (keyboardOpen && !tablet)) return null
 
-  const islandHeight = tablet ? ISLAND_HEIGHT_TABLET : ISLAND_HEIGHT
-  const fabSize = tablet ? FAB_SIZE_TABLET : FAB_SIZE
+  function openNewEvaluation() {
+    if (Platform.OS !== 'web') void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined)
+    navigation.navigate(currentRoute.name, { screen: 'EvaluationEditor', params: { pick: true }, initial: false })
+  }
 
-  function renderTab(route: (typeof state.routes)[number]) {
-    const active = state.routes[state.index].key === route.key
+  function renderTabletTab(route: (typeof state.routes)[number]) {
+    const active = currentRoute.key === route.key
     const Icon = tabIcon[route.name as keyof typeof tabIcon] ?? Home
     const label = tabLabel[route.name] ?? route.name
     const showDrafts = route.name === 'Salvos' && draftCount > 0
     return (
       <Pressable
         key={route.key}
+        accessibilityHint={route.name === 'Salvos' ? 'Avaliações ainda não concluídas' : undefined}
         accessibilityLabel={showDrafts ? `${label}, ${draftCount} rascunho${draftCount === 1 ? '' : 's'}` : label}
+        accessibilityRole="tab"
+        accessibilityState={{ selected: active }}
+        onPress={() => {
+          const event = navigation.emit({ type: 'tabPress', target: route.key, canPreventDefault: true })
+          if (active || event.defaultPrevented) return
+          if (Platform.OS !== 'web') void Haptics.selectionAsync().catch(() => undefined)
+          navigation.navigate(route.name)
+        }}
+        style={({ pressed }) => [styles.railTab, active && styles.railTabActive, pressed && styles.tabPressed]}
+      >
+        <View>
+          <Icon color={active ? colors.navy : colors.muted} size={22} strokeWidth={active ? 2.5 : 2} />
+          {showDrafts ? <DraftBadge count={draftCount} /> : null}
+        </View>
+        <Text maxFontSizeMultiplier={1.2} numberOfLines={2} style={[styles.railTabLabel, active && styles.tabLabelOn]}>
+          {label}
+        </Text>
+      </Pressable>
+    )
+  }
+
+  function renderTab(route: (typeof state.routes)[number]) {
+    const active = currentRoute.key === route.key
+    const Icon = tabIcon[route.name as keyof typeof tabIcon] ?? Home
+    const fullLabel = tabLabel[route.name] ?? route.name
+    let label = fullLabel
+    if (layout.width < 360) label = ({ Avaliacoes: 'Aval.', Salvos: 'Rasc.', Formularios: 'Form.' }[route.name] ?? fullLabel)
+    else if (layout.width < 420 && route.name === 'Formularios') label = 'Form.'
+    const showDrafts = route.name === 'Salvos' && draftCount > 0
+    return (
+      <Pressable
+        key={route.key}
+        accessibilityHint={route.name === 'Salvos' ? 'Avaliações ainda não concluídas' : undefined}
+        accessibilityLabel={showDrafts ? `${fullLabel}, ${draftCount} rascunho${draftCount === 1 ? '' : 's'}` : fullLabel}
         accessibilityRole="tab"
         accessibilityState={{ selected: active }}
         onPress={() => {
@@ -184,53 +218,75 @@ function FloatingTabBar({ state, navigation }: BottomTabBarProps) {
           const { x, width } = event.nativeEvent.layout
           setTabFrames((current) => (current[route.key]?.x === x && current[route.key]?.width === width ? current : { ...current, [route.key]: { x, width } }))
         }}
-        style={({ pressed }) => [styles.tab, tablet && styles.tabTablet, pressed && !active && styles.tabPressed]}
+        style={({ pressed }) => [styles.tab, pressed && styles.tabPressed]}
       >
         <View>
-          <Icon color={active ? colors.navy : colors.muted} size={tablet ? 21 : 22} strokeWidth={2} />
+          <Icon color={active ? colors.navy : colors.muted} size={tablet ? 21 : 22} strokeWidth={active ? 2.5 : 2} />
           {showDrafts ? <DraftBadge count={draftCount} /> : null}
         </View>
-        <Text adjustsFontSizeToFit maxFontSizeMultiplier={1.2} minimumFontScale={0.8} numberOfLines={1} style={[styles.tabLabel, tablet && styles.tabLabelTablet, active && styles.tabLabelOn]}>
+        <Text maxFontSizeMultiplier={1.2} numberOfLines={1} style={[styles.tabLabel, active && styles.tabLabelOn]}>
           {label}
         </Text>
       </Pressable>
     )
   }
 
-  return (
-    <View pointerEvents="box-none" style={[styles.dock, { paddingBottom: Math.max(insets.bottom, 12), paddingHorizontal: Math.max(layout.gutter, 14) }]}>
-      <View pointerEvents="box-none" style={[styles.dockColumn, { maxWidth: tablet ? ISLAND_MAX_TABLET : ISLAND_MAX, paddingTop: canEvaluate ? FAB_RISE : 0 }]}>
-        <View style={[styles.island, { height: islandHeight, borderRadius: islandHeight / 2 }]}>
-          <View accessibilityRole="tablist" style={styles.track}>
-            {frame ? (
-              <Animated.View
-                pointerEvents="none"
-                style={[styles.indicator, { width: frame.width, borderRadius: (islandHeight - 12) / 2, opacity: indicatorOpacity, transform: [{ translateX: slide }] }]}
-              />
-            ) : null}
-            {barRoutes.map((route, barIndex) => (
-              <Fragment key={route.key}>
-                {barIndex === centerAt ? <View style={styles.centerGap} /> : null}
-                {renderTab(route)}
-              </Fragment>
-            ))}
+  if (tablet) {
+    return (
+      <View pointerEvents="box-none" style={styles.railDock}>
+        <View style={[styles.rail, { paddingTop: insets.top + 18, paddingBottom: insets.bottom + 18 }]}>
+          {canEvaluate ? (
+            <Pressable
+              accessibilityHint="Começa uma nova avaliação"
+              accessibilityLabel="Nova avaliação"
+              accessibilityRole="button"
+              style={({ pressed }) => [styles.railAction, pressed && styles.railActionPressed]}
+              onPress={openNewEvaluation}
+            >
+              <View style={styles.railActionIcon}><Plus color={colors.white} size={24} strokeWidth={2.5} /></View>
+              <Text style={styles.railActionLabel}>Nova avaliação</Text>
+            </Pressable>
+          ) : null}
+          {canEvaluate ? <View style={styles.railDivider} /> : null}
+          <View accessibilityRole="tablist" style={styles.railItems}>
+            {state.routes.map(renderTabletTab)}
           </View>
         </View>
-        {canEvaluate ? (
-          <View pointerEvents="box-none" style={styles.fabDock}>
-            <FloatingAction
-              hint="Abre uma nova avaliação"
-              icon={Plus}
-              label="Avaliar"
-              reduceMotion={reduceMotion}
-              size={fabSize}
-              onPress={() => {
-                if (Platform.OS !== 'web') void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined)
-                navigation.navigate('Inicio', { screen: 'EvaluationEditor', params: { pick: true } })
-              }}
-            />
+      </View>
+    )
+  }
+
+  return (
+    <View pointerEvents="box-none" style={[styles.dock, { paddingBottom: moduleDockBottom(insets.bottom) }]}>
+      <View pointerEvents="box-none" style={[styles.dockColumn, { maxWidth: ISLAND_MAX }]}>
+        <View style={styles.island}>
+          <View style={styles.track}>
+            <View accessibilityRole="tablist" style={styles.tablistRow}>
+              {indicatorX !== null ? (
+                <Animated.View
+                  pointerEvents="none"
+                  style={[styles.indicator, { opacity: indicatorOpacity, transform: [{ translateX: slide }] }]}
+                />
+              ) : null}
+              {state.routes.slice(0, 2).map(renderTab)}
+              {canEvaluate ? <View key="new-evaluation-gap" importantForAccessibility="no-hide-descendants" style={styles.createSlot} /> : null}
+              {state.routes.slice(2).map(renderTab)}
+            </View>
+            {canEvaluate ? (
+              <View pointerEvents="box-none" style={styles.createOverlay}>
+                <Pressable
+                  accessibilityHint="Começa uma nova avaliação"
+                  accessibilityLabel="Nova avaliação"
+                  accessibilityRole="button"
+                  style={({ pressed }) => [styles.newEvaluation, pressed && styles.newEvaluationPressed]}
+                  onPress={openNewEvaluation}
+                >
+                  <Plus color={colors.white} size={21} strokeWidth={2.5} />
+                </Pressable>
+              </View>
+            ) : null}
           </View>
-        ) : null}
+        </View>
       </View>
     </View>
   )
@@ -250,6 +306,7 @@ function FormsNav() {
     <FormsStackNav.Navigator screenOptions={screenOptions}>
       <FormsStackNav.Screen name="FormsList" component={FormsScreen} />
       <FormsStackNav.Screen name="FormEditor" component={FormEditorScreen} />
+      <FormsStackNav.Screen name="EvaluationEditor" component={EvaluationScreen} />
     </FormsStackNav.Navigator>
   )
 }
@@ -302,23 +359,35 @@ function DashboardsNav() {
 }
 
 function AppTabs() {
+  const layout = useLayout()
+  const tablet = layout.isTablet
+
   return (
-    <Tabs.Navigator
-      initialRouteName="Inicio"
-      tabBar={(props) => <FloatingTabBar {...props} />}
-      screenOptions={{
-        headerShown: false,
-        animation: 'none',
-        sceneStyle: { backgroundColor: colors.page },
-        tabBarPosition: 'bottom',
-        tabBarStyle: { position: 'absolute', backgroundColor: 'transparent', borderTopWidth: 0, elevation: 0 },
-      }}
-    >
-      <Tabs.Screen name="Inicio" component={HomeNav} options={{ title: 'Início' }} />
-      <Tabs.Screen name="Avaliacoes" component={SavedNav} options={{ title: 'Avaliações' }} />
-      <Tabs.Screen name="Salvos" component={LibraryNav} options={{ title: 'Salvos' }} />
-      <Tabs.Screen name="Formularios" component={FormsNav} options={{ title: 'Formulários' }} />
-    </Tabs.Navigator>
+    <LayoutWidth width={Math.max(0, layout.width - (tablet ? MODULE_NAV_RAIL_WIDTH : 0))}>
+      <Tabs.Navigator
+        initialRouteName="Inicio"
+        tabBar={(props) => <FloatingTabBar {...props} />}
+        screenOptions={({ route }) => {
+          const nested = getFocusedRouteNameFromRoute(route)
+          const editing = nested === 'EvaluationEditor' || nested === 'FormEditor'
+          return {
+            headerShown: false,
+            animation: 'none',
+            sceneStyle: {
+              backgroundColor: colors.page,
+              marginLeft: tablet && !editing ? MODULE_NAV_RAIL_WIDTH : 0,
+            },
+            tabBarPosition: 'bottom',
+            tabBarStyle: { position: 'absolute', backgroundColor: 'transparent', borderTopWidth: 0, elevation: 0 },
+          }
+        }}
+      >
+        <Tabs.Screen name="Inicio" component={HomeNav} options={{ title: 'Início' }} />
+        <Tabs.Screen name="Avaliacoes" component={SavedNav} options={{ title: 'Avaliações' }} />
+        <Tabs.Screen name="Salvos" component={LibraryNav} options={{ title: tabLabel.Salvos }} />
+        <Tabs.Screen name="Formularios" component={FormsNav} options={{ title: 'Formulários' }} />
+      </Tabs.Navigator>
+    </LayoutWidth>
   )
 }
 
@@ -338,19 +407,6 @@ function useOrientationPolicy() {
   }, [tablet])
 }
 
-function Splash() {
-  const { width, height } = useWindowDimensions()
-  const tablet = isTabletWindow(width, height)
-  return (
-    <View style={styles.boot}>
-      <View style={styles.bootBadge}>
-        <Image accessibilityLabel="SIGHosp" resizeMode="contain" source={require('./assets/sighosp.png')} style={[styles.bootLogo, tablet && styles.bootLogoTablet]} />
-      </View>
-      <ActivityIndicator color={colors.navy} style={styles.bootSpinner} />
-    </View>
-  )
-}
-
 function AuthNav() {
   return (
     <AuthStackNav.Navigator initialRouteName="Login" screenOptions={authScreenOptions}>
@@ -367,18 +423,34 @@ function AuthNav() {
  */
 function ModuleStage() {
   const { selectedModule } = useAuth()
-  if (selectedModule === MODULE_FORMULARIOS) return <AppTabs />
-  if (selectedModule === MODULE_DASHBOARDS) return <DashboardsNav />
-  return <ModulesNav />
+  return (
+    <FadeIn key={selectedModule ?? 'modules'} duration={motion.fast} style={styles.root}>
+      {selectedModule === MODULE_FORMULARIOS ? <AppTabs /> : selectedModule === MODULE_DASHBOARDS ? <DashboardsNav /> : <ModulesNav />}
+    </FadeIn>
+  )
 }
 
-function Gate() {
+function Gate({ fontsReady }: { fontsReady: boolean }) {
   const release = useRequiredRelease()
   const { user, ready } = useAuth()
-  if (release.status === 'checking' || !ready) return <Splash />
-  if (release.status === 'required') return <UpdateRequiredScreen policy={release.policy} />
-  if (!user) return <AuthNav />
-  return <ModuleStage />
+  const [introVisible, setIntroVisible] = useState(true)
+  const finishIntro = useCallback(() => setIntroVisible(false), [])
+  const appReady = fontsReady && ready && release.status !== 'checking'
+  return (
+    <View style={styles.startup}>
+      {appReady ? (
+        <View
+          style={styles.root}
+          accessibilityElementsHidden={introVisible}
+          importantForAccessibility={introVisible ? 'no-hide-descendants' : 'auto'}
+          pointerEvents={introVisible ? 'none' : 'auto'}
+        >
+          {release.status === 'required' ? <UpdateRequiredScreen policy={release.policy} /> : user ? <ModuleStage /> : <AuthNav />}
+        </View>
+      ) : null}
+      {introVisible ? <IntroSplash ready={appReady} onDone={finishIntro} /> : null}
+    </View>
+  )
 }
 
 const navTheme = {
@@ -420,10 +492,12 @@ export default function App() {
     <GestureHandlerRootView style={styles.root}>
       <SafeAreaProvider>
         <AuthProvider>
-          <NavigationContainer linking={linking} theme={navTheme}>
-            <StatusBar style="dark" />
-            {fontsLoaded || fontError ? <Gate /> : <Splash />}
-          </NavigationContainer>
+          <MotionPreferenceProvider>
+            <NavigationContainer linking={linking} theme={navTheme}>
+              <StatusBar style="dark" />
+              <Gate fontsReady={fontsLoaded || Boolean(fontError)} />
+            </NavigationContainer>
+          </MotionPreferenceProvider>
         </AuthProvider>
       </SafeAreaProvider>
     </GestureHandlerRootView>
@@ -432,49 +506,81 @@ export default function App() {
 
 const styles = StyleSheet.create({
   root: { flex: 1 },
-  boot: { flex: 1, backgroundColor: colors.page, alignItems: 'center', justifyContent: 'center' },
-  bootBadge: { width: 220, height: 72, borderRadius: 22, backgroundColor: colors.navy, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 18, ...shadowStrong },
-  bootLogo: { width: 180, height: 44 },
-  bootLogoTablet: { width: 260, height: 64 },
-  bootSpinner: { marginTop: 24 },
+  startup: { flex: 1, backgroundColor: colors.dark },
   dock: {
     position: 'absolute',
-    left: 0,
-    right: 0,
+    left: 12,
+    right: 12,
     bottom: 0,
     alignItems: 'center',
   },
-  dockColumn: { width: '100%' },
-  fabDock: { position: 'absolute', top: 0, left: 0, right: 0, alignItems: 'center' },
+  dockColumn: { position: 'relative', width: '100%' },
+  newEvaluation: {
+    width: 48,
+    height: 40,
+    borderRadius: 14,
+    backgroundColor: colors.navy,
+    alignItems: 'center',
+    justifyContent: 'center',
+    shadowColor: colors.navy,
+    shadowOpacity: 0.24,
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 3 },
+    elevation: 4,
+  },
+  newEvaluationPressed: { transform: [{ scale: 0.95 }] },
   island: {
     width: '100%',
-    padding: 6,
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: colors.white,
-    borderWidth: StyleSheet.hairlineWidth,
+    height: MODULE_TAB_BAR_HEIGHT,
+    borderRadius: 22,
+    paddingHorizontal: 8,
+    justifyContent: 'center',
+    backgroundColor: colors.navigationSurface,
+    borderWidth: 1,
     borderColor: colors.line,
     shadowColor: colors.navy,
-    shadowOpacity: 0.14,
-    shadowRadius: 24,
-    shadowOffset: { width: 0, height: 10 },
-    elevation: 8,
+    shadowOpacity: 0.1,
+    shadowRadius: 15,
+    shadowOffset: { width: 0, height: 6 },
+    elevation: 4,
   },
-  track: { flex: 1, alignSelf: 'stretch', flexDirection: 'row' },
+  track: { flex: 1, alignSelf: 'stretch', position: 'relative' },
+  tablistRow: { flex: 1, flexDirection: 'row', position: 'relative' },
+  createSlot: { width: 56 },
+  createOverlay: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center' },
   indicator: {
     position: 'absolute',
     top: 0,
-    bottom: 0,
     left: 0,
-    backgroundColor: colors.navySoft,
+    width: 24,
+    height: 2.5,
+    backgroundColor: colors.navy,
+    borderBottomLeftRadius: 3,
+    borderBottomRightRadius: 3,
   },
-  centerGap: { flex: 1 },
-  tab: { flex: 1, minWidth: 0, alignItems: 'center', justifyContent: 'center', gap: 2, paddingHorizontal: 2 },
-  tabTablet: { flexDirection: 'row', gap: 8, paddingHorizontal: 6 },
+  tab: { flex: 1, minWidth: 0, alignItems: 'center', justifyContent: 'center', gap: 4, paddingHorizontal: 2 },
   tabPressed: { opacity: 0.6 },
-  tabLabel: { color: colors.muted, fontFamily: font.semibold, fontSize: 10, lineHeight: 13, textAlign: 'center', width: '100%' },
-  tabLabelTablet: { fontSize: 13, lineHeight: 16 },
+  tabLabel: { color: colors.muted, fontFamily: font.medium, fontSize: 10.5, lineHeight: 12, textAlign: 'center', width: '100%' },
   tabLabelOn: { color: colors.navy, fontFamily: font.bold },
+  railDock: { position: 'absolute', zIndex: 10, left: 0, top: 0, bottom: 0, width: MODULE_NAV_RAIL_WIDTH },
+  rail: {
+    flex: 1,
+    alignItems: 'center',
+    backgroundColor: colors.navigationSurface,
+    borderRightWidth: 1,
+    borderRightColor: colors.line,
+    paddingHorizontal: 6,
+    gap: 12,
+  },
+  railAction: { width: 74, minHeight: 82, alignItems: 'center', justifyContent: 'center', gap: 4, borderRadius: 18 },
+  railActionPressed: { opacity: 0.7 },
+  railActionIcon: { width: 48, height: 48, borderRadius: 24, backgroundColor: colors.navy, alignItems: 'center', justifyContent: 'center' },
+  railActionLabel: { color: colors.navy, fontFamily: font.bold, fontSize: 11, lineHeight: 13, textAlign: 'center' },
+  railDivider: { width: 48, height: StyleSheet.hairlineWidth, backgroundColor: colors.line },
+  railItems: { flex: 1, width: '100%', justifyContent: 'center', gap: 8 },
+  railTab: { alignSelf: 'center', width: 74, minHeight: 68, alignItems: 'center', justifyContent: 'center', gap: 4, borderRadius: 18, paddingHorizontal: 2 },
+  railTabActive: { backgroundColor: colors.navigationTabSelected, borderWidth: 1, borderColor: colors.navigationTabOutline },
+  railTabLabel: { color: colors.muted, fontFamily: font.semibold, fontSize: 11, lineHeight: 13, textAlign: 'center' },
   badge: {
     position: 'absolute',
     top: -4,
@@ -483,11 +589,11 @@ const styles = StyleSheet.create({
     height: 16,
     paddingHorizontal: 4,
     borderRadius: 999,
-    backgroundColor: colors.danger,
+    backgroundColor: colors.warnSoft,
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1.5,
-    borderColor: colors.white,
+    borderColor: colors.navigationSurface,
   },
-  badgeText: { color: colors.white, fontFamily: font.bold, fontSize: 10, lineHeight: 12 },
+  badgeText: { color: colors.warn, fontFamily: font.bold, fontSize: 10, lineHeight: 12 },
 })

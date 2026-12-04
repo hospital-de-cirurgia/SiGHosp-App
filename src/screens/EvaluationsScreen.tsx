@@ -1,39 +1,38 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ActivityIndicator, FlatList, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { FlatList, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { LoadingDots } from '../components/LoadingDots'
+import { EvaluationSavedNotice } from '../components/EvaluationSavedNotice'
 import { useFocusEffect, useNavigation, useRoute } from '@react-navigation/native'
 import type { RouteProp } from '@react-navigation/native'
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack'
-import { BadgeCheck, Building2, CalendarDays, ClipboardList, FilePenLine, FileText, Search, Star, X } from 'lucide-react-native'
-import * as Haptics from 'expo-haptics'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { Building2, CalendarDays, ChevronDown, ClipboardList, FilePenLine, FileText, Search, Star, X } from 'lucide-react-native'
 import { loadCatalog } from '../api/catalog'
 import { prefetchEvaluation } from '../api/evaluationCache'
+import { toggleEvaluationConfirmation, toggleEvaluationStar } from '../api/evaluationMutations'
 import { api, errorText } from '../api/client'
 import { plural, upper, type Evaluation, type FormModel, type PageMeta, type Sector } from '../api/types'
 import { useAuth } from '../auth/AuthProvider'
 import { can, PERMS } from '../auth/permissions'
-import { ModuleHeader, ModuleSheet } from '../components/HomeHeader'
+import { MODULE_SHEET_RADIUS, ModuleHeader, ModuleSheet } from '../components/HomeHeader'
 import { DateRangeSheet, endOfDay, formatRange, startOfDay, type Range } from '../components/DateRange'
 import { HomeEvaluationCard } from '../components/HomeEvaluationCard'
-import { FadeIn, PressableScale, Skeleton } from '../components/motion'
+import { EvaluationStatCards, type EvaluationStatKey } from '../components/EvaluationStatCards'
+import { PullRefreshControl, PullRefreshIndicator } from '../components/PullRefreshIndicator'
+import { FadeIn, PressableScale } from '../components/motion'
 import { AlertBox, Choice, EmptyState, Field, SkeletonList, useStatusBar } from '../components/ui'
 import { BREAKPOINT_SPLIT, contentFrame, LayoutWidth, SPLIT_LIST_WIDTH, useLayout } from '../layout'
 import type { EvaluationParams, EvaluationsStack } from '../navigation/types'
 import { EvaluationScreen } from './EvaluationScreen'
-import { FAB_CLEARANCE } from '../components/FloatingAction'
-import { colors, font, radius, shadowSoft } from '../theme'
+import { useModuleDockPadding } from '../navigation/moduleDock'
+import { colors, font, radius } from '../theme'
 
 type Period = 'all' | 'today' | '7d' | '30d' | 'month' | 'custom'
 
-/** Avaliações = salvas; Salvos = só rascunhos. */
+/** Avaliações = salvas; Rascunhos = só rascunhos. */
 export type EvaluationsMode = 'saved' | 'library'
 type SavedLens = 'all' | 'confirmed' | 'starred'
 type SavedTally = { total: number; confirmed: number; starred: number }
-
-const LENSES: { key: SavedLens; label: string; icon: typeof ClipboardList; wash: string; ink: string; well: string; onWell: string }[] = [
-  { key: 'all', label: 'Quantidade', icon: ClipboardList, wash: colors.navySoft, ink: colors.navy, well: colors.navy, onWell: colors.white },
-  { key: 'confirmed', label: 'Confirmadas', icon: BadgeCheck, wash: colors.okSoft, ink: colors.ok, well: colors.ok, onWell: colors.white },
-  { key: 'starred', label: 'Estrelas', icon: Star, wash: colors.warnSoft, ink: colors.gold, well: colors.white, onWell: colors.gold },
-]
 
 const PERIODS: { key: Exclude<Period, 'custom'>; label: string }[] = [
   { key: 'all', label: 'Tudo' },
@@ -59,21 +58,15 @@ function rangeFor(period: Period, custom: Range | null): Range | null {
 
 export function EvaluationsScreen({ mode = 'saved' }: { mode?: EvaluationsMode }) {
   const layout = useLayout()
+  const insets = useSafeAreaInsets()
   const navigation = useNavigation<NativeStackNavigationProp<EvaluationsStack>>()
   const route = useRoute<RouteProp<EvaluationsStack, 'EvaluationsList'>>()
+  const entry = route.params?.entry
   const routeLens: SavedLens = mode === 'saved' && (route.params?.lens === 'confirmed' || route.params?.lens === 'starred') ? route.params.lens : 'all'
-  const split = layout.isTablet && layout.width >= BREAKPOINT_SPLIT
+  const split = layout.isTablet && layout.width >= BREAKPOINT_SPLIT * Math.max(1, layout.fontScale)
   const [pane, setPane] = useState<{ key: number; params: EvaluationParams } | null>(null)
   const [reloadKey, setReloadKey] = useState(0)
   const paneSeq = useRef(0)
-
-  useEffect(() => {
-    if (!split) setPane(null)
-  }, [split])
-
-  if (!split) {
-    return <EvaluationsList mode={mode} routeLens={routeLens} onOpen={(params) => navigation.navigate('EvaluationEditor', params)} />
-  }
 
   function openPane(params: EvaluationParams) {
     paneSeq.current += 1
@@ -97,26 +90,31 @@ export function EvaluationsScreen({ mode = 'saved' }: { mode?: EvaluationsMode }
 
   return (
     <View style={styles.split}>
-      <View style={styles.splitList}>
-        <LayoutWidth width={SPLIT_LIST_WIDTH}>
+      <View style={split ? styles.splitList : pane ? styles.hiddenPane : styles.splitDetail}>
+        <LayoutWidth width={split ? SPLIT_LIST_WIDTH : layout.width}>
           <EvaluationsList
+            key={entry?.key}
+            entryPeriod={entry?.period}
             mode={mode}
             reloadKey={reloadKey}
             routeLens={routeLens}
             selectedId={pane?.params.id}
-            onOpen={openPane}
+            onOpen={split ? openPane : (params) => navigation.navigate('EvaluationEditor', params)}
           />
         </LayoutWidth>
       </View>
-      <View style={styles.splitDetail}>
+      <View style={split || pane ? styles.splitDetail : styles.hiddenPane}>
         {pane ? (
-          <LayoutWidth width={Math.max(0, layout.width - SPLIT_LIST_WIDTH)}>
+          <LayoutWidth width={split ? layout.width - SPLIT_LIST_WIDTH : layout.width}>
             <EvaluationScreen key={pane.key} navigation={paneNavigation} route={{ params: pane.params }} />
           </LayoutWidth>
         ) : (
-          <View style={styles.splitEmpty}>
-            <EmptyState icon={ClipboardList} message="Selecione uma avaliação" hint="Ela abre aqui, ao lado da lista." />
-          </View>
+          <>
+            <View style={[styles.splitStatusBar, { height: insets.top }]} />
+            <View style={styles.splitEmpty}>
+              <EmptyState icon={ClipboardList} message="Selecione uma avaliação" hint="Ela abre aqui, ao lado da lista." />
+            </View>
+          </>
         )}
       </View>
     </View>
@@ -125,12 +123,14 @@ export function EvaluationsScreen({ mode = 'saved' }: { mode?: EvaluationsMode }
 
 function EvaluationsList({
   mode,
+  entryPeriod,
   routeLens,
   onOpen,
   selectedId,
   reloadKey = 0,
 }: {
   mode: EvaluationsMode
+  entryPeriod?: 'today' | 'all'
   routeLens: SavedLens
   onOpen: (params: EvaluationParams) => void
   selectedId?: number
@@ -139,15 +139,17 @@ function EvaluationsList({
   const layout = useLayout()
   const { leaveModule, user } = useAuth()
   const canManage = can(user, PERMS.evaluationsManage)
+  const paddingBottom = useModuleDockPadding()
   const multiCol = layout.listColumns > 1
   const [rows, setRows] = useState<Evaluation[]>([])
   const [forms, setForms] = useState<FormModel[]>([])
   const [sectors, setSectors] = useState<Sector[]>([])
   const [lens, setLens] = useState<SavedLens>(routeLens)
   const [tally, setTally] = useState<SavedTally | null>(null)
-  const defaultPeriod: Period = mode === 'saved' ? 'today' : 'all'
+  const defaultPeriod: Period = entryPeriod ?? (mode === 'saved' ? 'today' : 'all')
   const [formId, setFormId] = useState('')
   const [sectorId, setSectorId] = useState('')
+  const [filtersOpen, setFiltersOpen] = useState(false)
   const [period, setPeriod] = useState<Period>(defaultPeriod)
   const [custom, setCustom] = useState<Range | null>(null)
   const [calendar, setCalendar] = useState(false)
@@ -184,15 +186,38 @@ function EvaluationsList({
   const drafts = mode === 'library'
   const starred = mode === 'saved' && lens === 'starred'
   const confirmedOnly = mode === 'saved' && lens === 'confirmed'
-  const title = mode === 'saved' ? 'Avaliações' : 'Salvos'
+  const title = mode === 'saved' ? 'Avaliações' : 'Rascunhos'
 
   const listNavigation = useNavigation<NativeStackNavigationProp<EvaluationsStack>>()
 
-  function selectLens(next: SavedLens) {
-    if (mode !== 'saved' || next === lens) return
-    if (Platform.OS !== 'web') void Haptics.selectionAsync().catch(() => undefined)
-    setLens(next)
-    listNavigation.setParams({ lens: next })
+  function selectStat(key: EvaluationStatKey) {
+    if (key === 'drafts') {
+      if (mode !== 'library') {
+        listNavigation.getParent()?.navigate('Salvos', { screen: 'EvaluationsList', params: { slice: 'draft' } })
+      }
+      return
+    }
+    if (mode === 'library') {
+      listNavigation.getParent()?.navigate('Avaliacoes', {
+        screen: 'EvaluationsList',
+        params: { lens: key === 'starred' ? 'starred' : 'all', entry: { period: key === 'today' ? 'today' : 'all', key: Date.now() } },
+      })
+      return
+    }
+    setFormId('')
+    setSectorId('')
+    setSearch('')
+    setTerm('')
+    setCustom(null)
+    if (key === 'today') {
+      setLens('all')
+      setPeriod('today')
+      listNavigation.setParams({ lens: 'all' })
+    } else {
+      setLens('starred')
+      setPeriod('all')
+      listNavigation.setParams({ lens: 'starred' })
+    }
   }
 
   const refreshCounts = useCallback(async () => {
@@ -325,17 +350,13 @@ function EvaluationsList({
 
   const periodActive = period !== defaultPeriod
   const activeCount = [Boolean(formId), Boolean(sectorId), periodActive, Boolean(term)].filter(Boolean).length
+  const appliedFilters = [
+    formId ? { key: 'form', label: formOptions.find((option) => option.value === formId)?.label ?? 'Formulário', clear: () => setFormId('') } : null,
+    sectorId ? { key: 'sector', label: sectorOptions.find((option) => option.value === sectorId)?.label ?? 'Setor', clear: () => setSectorId('') } : null,
+  ].filter((item) => item !== null)
   const totalLabel = meta ? plural(meta.total, 'resultado', 'resultados') : plural(rows.length, 'resultado', 'resultados')
-  const statusLine =
-    todayCount === null
-      ? ''
-      : drafts
-        ? plural(draftCount, 'rascunho para continuar', 'rascunhos para continuar')
-        : tally
-          ? plural(tally.total, 'avaliação no período', 'avaliações no período')
-          : plural(todayCount, 'salva hoje', 'salvas hoje')
-
   function clearAll() {
+    setFiltersOpen(false)
     setFormId('')
     setSectorId('')
     setPeriod(defaultPeriod)
@@ -365,8 +386,8 @@ function EvaluationsList({
       setMeta((current) => (current ? { ...current, total: Math.max(0, current.total - 1) } : current))
     }
     try {
-      const body = await api<{ data: Evaluation }>(`/api/v1/formularios/evaluations/${item.id}/star`, { method: 'POST' })
-      setRows((current) => current.map((row) => (row.id === item.id ? { ...row, ...body.data } : row)))
+      const updated = await toggleEvaluationStar(item.id)
+      setRows((current) => current.map((row) => (row.id === item.id ? { ...row, ...updated } : row)))
       void refreshCounts()
     } catch (caught) {
       setRows((current) => current.map((row) => (row.id === item.id ? { ...row, starred: item.starred } : row)))
@@ -391,8 +412,8 @@ function EvaluationsList({
       setMeta((current) => (current ? { ...current, total: Math.max(0, current.total - 1) } : current))
     }
     try {
-      const body = await api<{ data: Evaluation }>(`/api/v1/formularios/evaluations/${item.id}/confirm`, { method: 'POST' })
-      setRows((current) => current.map((row) => (row.id === item.id ? { ...row, ...body.data } : row)))
+      const updated = await toggleEvaluationConfirmation(item.id)
+      setRows((current) => current.map((row) => (row.id === item.id ? { ...row, ...updated } : row)))
     } catch (caught) {
       setRows((current) => (confirmedOnly && !next ? [...current, item] : current.map((row) => (row.id === item.id ? { ...row, confirmed: item.confirmed } : row))))
       if (confirmedOnly && !next) setMeta((current) => (current ? { ...current, total: current.total + 1 } : current))
@@ -407,55 +428,51 @@ function EvaluationsList({
 
   return (
     <View style={styles.page}>
-      <FlatList
-        key={`evaluations-${columns}`}
-        style={styles.list}
-        contentContainerStyle={styles.content}
-        data={loading || switching ? [] : rows}
-        keyExtractor={(item) => String(item.id)}
-        numColumns={columns}
-        columnWrapperStyle={grid ? [styles.columnRow, contentFrame(layout)] : undefined}
-        keyboardShouldPersistTaps="handled"
-        showsVerticalScrollIndicator={false}
-        initialNumToRender={8}
-        maxToRenderPerBatch={8}
-        windowSize={9}
-        removeClippedSubviews={Platform.OS === 'android'}
-        onEndReached={onEndReached}
-        onEndReachedThreshold={0.35}
-        refreshControl={<RefreshControl colors={[colors.white]} refreshing={refreshing} tintColor={colors.white} onRefresh={() => void onRefresh()} />}
-        ListHeaderComponent={
-          <View>
-            <ModuleHeader detail={statusLine} title={title} onSwitchModule={() => void leaveModule()} />
-            <ModuleSheet>
-              {mode === 'saved' ? (
-                <View style={styles.lensRow}>
-                  {LENSES.map((item) => (
-                    <LensCard
-                      key={item.key}
-                      active={lens === item.key}
-                      count={tally ? tally[item.key === 'all' ? 'total' : item.key] : null}
-                      ink={item.ink}
-                      label={item.label}
-                      icon={item.icon}
-                      onWell={item.onWell}
-                      wash={item.wash}
-                      well={item.well}
-                      onPress={() => selectLens(item.key)}
-                    />
-                  ))}
-                </View>
-              ) : null}
+      <EvaluationSavedNotice />
+      <ModuleHeader title={title} onSwitchModule={() => void leaveModule()} />
+      <View style={styles.listFrame}>
+        <FlatList
+          key={`evaluations-${columns}`}
+          style={styles.list}
+          contentContainerStyle={{ paddingBottom }}
+          data={loading || switching ? [] : rows}
+          keyExtractor={(item) => String(item.id)}
+          numColumns={columns}
+          columnWrapperStyle={grid ? [styles.columnRow, contentFrame(layout)] : undefined}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+          initialNumToRender={8}
+          maxToRenderPerBatch={8}
+          windowSize={9}
+          removeClippedSubviews={Platform.OS === 'android' && !filtersOpen}
+          onEndReached={onEndReached}
+          onEndReachedThreshold={0.35}
+          refreshControl={<PullRefreshControl refreshing={refreshing} onRefresh={() => void onRefresh()} />}
+          ListHeaderComponent={
+            <ModuleSheet inList>
+              <EvaluationStatCards
+                counts={{ today: todayCount, drafts: draftCount, starred: starredCount }}
+                selected={mode === 'library' ? 'drafts' : lens === 'starred' ? 'starred' : period === 'today' ? 'today' : undefined}
+                onSelect={selectStat}
+              />
 
-              <FadeIn delay={50}>
-                <Field icon={Search} placeholder="Nome do paciente ou nº do atendimento" returnKeyType="search" value={search} onChangeText={setSearch} />
-              </FadeIn>
+              <Field accessibilityLabel="Buscar por paciente ou atendimento" icon={Search} placeholder="Paciente ou nº do atendimento" returnKeyType="search" value={search} onChangeText={setSearch} />
 
-              <FadeIn delay={90} style={styles.filtersBlock}>
+              <View style={styles.filtersBlock}>
                 <View style={styles.blockHead}>
-                  <CalendarDays color={colors.navy} size={15} strokeWidth={2} />
-                  <Text style={styles.blockTitle}>Período</Text>
-                  {range ? <Text style={styles.rangeText}>{formatRange(range)}</Text> : null}
+                  <View style={styles.periodCopy}>
+                    <Text accessibilityRole="header" style={styles.blockTitle}>Período</Text>
+                    {range ? <Text style={styles.rangeText}>{formatRange(range)}</Text> : null}
+                  </View>
+                  <PressableScale
+                    accessibilityRole="button"
+                    accessibilityState={{ expanded: filtersOpen }}
+                    style={[styles.filterToggle, (filtersOpen || appliedFilters.length > 0) && styles.chipOn]}
+                    onPress={() => setFiltersOpen((open) => !open)}
+                  >
+                    <Text style={styles.chipTextOn}>{appliedFilters.length ? `Filtros (${appliedFilters.length})` : 'Filtros'}</Text>
+                    <ChevronDown color={colors.navy} size={15} strokeWidth={2} style={filtersOpen && styles.filterChevronOpen} />
+                  </PressableScale>
                 </View>
                 <ScrollView horizontal contentContainerStyle={styles.chips} showsHorizontalScrollIndicator={false} style={styles.chipScroll}>
                   <Chip active={period === 'custom'} icon label={period === 'custom' && custom ? formatRange(custom) : 'Outro período'} onPress={() => setCalendar(true)} />
@@ -464,22 +481,31 @@ function EvaluationsList({
                   ))}
                 </ScrollView>
 
-                <View style={[styles.selects, !layout.isTablet && styles.selectsPhone]}>
-                  <View style={styles.select}>
-                    <Choice icon={FileText} placeholder="Todos os formulários" title="Qual formulário?" value={formId} onChange={setFormId} options={formOptions} />
+                {filtersOpen ? (
+                  <FadeIn from={4} style={styles.filterPanel}>
+                    <View style={styles.filterSelects}>
+                      <Choice icon={FileText} label="Formulário" title="Filtrar por formulário" value={formId} onChange={setFormId} options={formOptions} variant="chip" />
+                      <Choice icon={Building2} label="Setor" title="Filtrar por setor" value={sectorId} onChange={setSectorId} options={sectorOptions} variant="chip" />
+                    </View>
+                  </FadeIn>
+                ) : null}
+                {appliedFilters.length && !filtersOpen ? (
+                  <View style={styles.appliedFilters}>
+                    {appliedFilters.map((item) => (
+                      <PressableScale key={item.key} accessibilityLabel={`Remover filtro: ${item.label}`} accessibilityRole="button" style={[styles.chip, styles.chipOn]} onPress={item.clear}>
+                        <Text numberOfLines={1} style={[styles.chipTextOn, styles.appliedLabel]}>{item.label}</Text>
+                        <X color={colors.navy} size={14} strokeWidth={2.25} />
+                      </PressableScale>
+                    ))}
                   </View>
-                  <View style={styles.select}>
-                    <Choice icon={Building2} placeholder="Todos os setores" title="Qual setor?" value={sectorId} onChange={setSectorId} options={sectorOptions} />
-                  </View>
-                </View>
-              </FadeIn>
+                ) : null}
+              </View>
 
               <View style={styles.resultRow}>
                 <Text style={styles.resultText}>{loading || switching ? 'Buscando…' : totalLabel}</Text>
                 {activeCount ? (
-                  <Pressable hitSlop={8} style={styles.clear} onPress={clearAll}>
-                    <X color={colors.navy} size={13} strokeWidth={2.5} />
-                    <Text style={styles.clearText}>Limpar ({activeCount})</Text>
+                  <Pressable accessibilityRole="button" style={styles.clear} onPress={clearAll}>
+                    <Text style={styles.clearText}>Limpar filtros</Text>
                   </Pressable>
                 ) : null}
               </View>
@@ -487,52 +513,53 @@ function EvaluationsList({
               {error ? <AlertBox tone="error" message={error} /> : null}
               {loading || switching ? <SkeletonList count={5} avatar={false} /> : null}
             </ModuleSheet>
-          </View>
-        }
-        ItemSeparatorComponent={multiCol ? undefined : ListGap}
-        renderItem={({ item }) => (
-          <View style={[grid ? styles.listCell : contentFrame(layout), grid && styles.listCellGap]}>
-            <HomeEvaluationCard
-              enter={false}
-              item={item}
-              selected={selectedId === item.id}
-              swipeEnabled={canManage}
-              onConfirm={canManage ? () => void toggleConfirm(item) : undefined}
-              onPress={() => {
-                prefetchEvaluation(item.id)
-                onOpen({ id: item.id })
-              }}
-              onStar={canManage ? () => void toggleStar(item) : undefined}
-            />
-          </View>
-        )}
-        ListFooterComponent={
-          loadingMore ? (
-            <View style={styles.footerLoad}>
-              <ActivityIndicator color={colors.navy} />
-            </View>
-          ) : undefined
-        }
-        ListEmptyComponent={
-          loading || switching ? undefined : (
-            <View style={contentFrame(layout)}>
-              <EmptyState
-                icon={starred ? Star : drafts ? FilePenLine : ClipboardList}
-                message={starred ? 'Nenhuma avaliação com estrela' : confirmedOnly ? 'Nenhuma avaliação confirmada' : drafts ? 'Nenhum rascunho' : period === 'today' ? 'Nenhuma avaliação hoje' : 'Nenhuma avaliação neste período'}
-                hint={
-                  starred
-                    ? 'Deslize um card para a direita para marcar com estrela.'
-                    : activeCount
-                      ? 'Nenhum registro com esses filtros. Tente outro período.'
-                      : drafts
-                        ? 'Coloque uma avaliação em rascunho para continuar depois.'
-                        : 'Registre uma nova avaliação.'
-                }
+          }
+          ItemSeparatorComponent={multiCol ? undefined : ListGap}
+          renderItem={({ item }) => (
+            <View style={[grid ? styles.listCell : contentFrame(layout), grid && styles.listCellGap]}>
+              <HomeEvaluationCard
+                enter={false}
+                item={item}
+                selected={selectedId === item.id}
+                swipeEnabled={canManage}
+                onConfirm={canManage ? () => void toggleConfirm(item) : undefined}
+                onPress={() => {
+                  prefetchEvaluation(item.id)
+                  onOpen({ id: item.id })
+                }}
+                onStar={canManage ? () => void toggleStar(item) : undefined}
               />
             </View>
-          )
-        }
-      />
+          )}
+          ListFooterComponent={
+            loadingMore ? (
+              <View style={styles.footerLoad}>
+                <LoadingDots label="Carregando mais avaliações" size="regular" />
+              </View>
+            ) : undefined
+          }
+          ListEmptyComponent={
+            loading || switching ? undefined : (
+              <View style={contentFrame(layout)}>
+                <EmptyState
+                  icon={starred ? Star : drafts ? FilePenLine : ClipboardList}
+                  message={starred ? 'Nenhuma avaliação com estrela' : confirmedOnly ? 'Nenhuma avaliação confirmada' : drafts ? 'Nenhum rascunho' : period === 'today' ? 'Nenhuma avaliação hoje' : 'Nenhuma avaliação neste período'}
+                  hint={
+                    starred
+                      ? 'Deslize um card para a direita para marcar com estrela.'
+                      : activeCount
+                        ? 'Nenhum registro com esses filtros. Tente outro período.'
+                        : drafts
+                          ? 'Coloque uma avaliação em rascunho para continuar depois.'
+                          : 'Registre uma nova avaliação.'
+                  }
+                />
+              </View>
+            )
+          }
+        />
+        <PullRefreshIndicator safeArea={false} visible={refreshing} />
+      </View>
       <DateRangeSheet
         open={calendar}
         value={custom}
@@ -547,63 +574,16 @@ function EvaluationsList({
   )
 }
 
-function LensCard({
-  label,
-  count,
-  active,
-  icon: Glyph,
-  wash,
-  ink,
-  well,
-  onWell,
-  onPress,
-}: {
-  label: string
-  count: number | null
-  active: boolean
-  icon: typeof ClipboardList
-  wash: string
-  ink: string
-  well: string
-  onWell: string
-  onPress: () => void
-}) {
-  return (
-    <PressableScale
-      accessibilityLabel={count == null ? label : `${label}: ${count}`}
-      accessibilityRole="button"
-      accessibilityState={{ selected: active }}
-      scaleTo={0.97}
-      style={[styles.lens, { backgroundColor: active ? colors.white : wash }, active && { borderColor: ink }]}
-      onPress={onPress}
-    >
-      <View style={[styles.lensWell, { backgroundColor: well }]}>
-        <Glyph color={onWell} size={16} strokeWidth={2.3} />
-      </View>
-      {count == null ? (
-        <Skeleton height={22} width={36} />
-      ) : (
-        <Text style={[styles.lensValue, { color: ink }]}>{count.toLocaleString('pt-BR')}</Text>
-      )}
-      <Text numberOfLines={1} style={styles.lensLabel}>
-        {label}
-      </Text>
-    </PressableScale>
-  )
-}
-
 function ListGap() {
   return <View style={styles.listGap} />
 }
 
 function Chip({ label, active, onPress, icon }: { label: string; active: boolean; onPress: () => void; icon?: boolean }) {
   return (
-    <FadeIn>
-      <PressableScale scaleTo={0.95} style={[styles.chip, active && styles.chipOn]} onPress={onPress}>
-        {icon ? <CalendarDays color={active ? colors.white : colors.navy} size={14} strokeWidth={2} /> : null}
-        <Text style={[styles.chipText, active && styles.chipTextOn]}>{label}</Text>
-      </PressableScale>
-    </FadeIn>
+    <PressableScale accessibilityRole="button" accessibilityState={{ selected: active }} scaleTo={0.97} style={[styles.chip, active && styles.chipOn]} onPress={onPress}>
+      {icon ? <CalendarDays color={colors.navy} size={14} strokeWidth={2} /> : null}
+      <Text style={[styles.chipText, active && styles.chipTextOn]}>{label}</Text>
+    </PressableScale>
   )
 }
 
@@ -615,79 +595,47 @@ const styles = StyleSheet.create({
     borderRightColor: colors.line,
   },
   splitDetail: { flex: 1, backgroundColor: colors.page },
+  hiddenPane: { display: 'none' },
+  splitStatusBar: { backgroundColor: colors.navyDeep },
   splitEmpty: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 32 },
-  page: { flex: 1, backgroundColor: colors.page },
-  lensRow: { flexDirection: 'row', gap: 8, marginBottom: 14 },
-  lens: {
-    flex: 1,
-    minHeight: 96,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 4,
-    paddingHorizontal: 6,
-    paddingVertical: 10,
-    borderRadius: radius.lg,
-    borderWidth: 1.5,
-    borderColor: 'transparent',
-    ...shadowSoft,
-  },
-  lensWell: {
-    width: 28,
-    height: 28,
-    borderRadius: 9,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  lensValue: {
-    fontFamily: font.extrabold,
-    fontSize: 22,
-    lineHeight: 26,
-    fontVariant: ['tabular-nums'],
-  },
-  lensLabel: { color: colors.muted, fontFamily: font.semibold, fontSize: 11, lineHeight: 14 },
+  page: { flex: 1, position: 'relative', backgroundColor: colors.page },
+  listFrame: { flex: 1, position: 'relative', marginTop: -20, backgroundColor: colors.page, borderTopLeftRadius: MODULE_SHEET_RADIUS, borderTopRightRadius: MODULE_SHEET_RADIUS, overflow: 'hidden' },
   list: { flex: 1 },
-  content: { paddingBottom: 140 + FAB_CLEARANCE },
-  filtersBlock: {
-    backgroundColor: colors.white,
-    borderRadius: 16,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.line,
-    paddingTop: 12,
-    paddingHorizontal: 12,
-    marginBottom: 14,
-  },
-  blockHead: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 8 },
+  filtersBlock: { gap: 8 },
+  blockHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  periodCopy: { flex: 1, minWidth: 0, gap: 1 },
   blockTitle: { color: colors.ink, fontFamily: font.bold, fontSize: 13 },
-  rangeText: { marginLeft: 'auto', color: colors.muted, fontFamily: font.semibold, fontSize: 12 },
-  chipScroll: { marginHorizontal: -12, marginBottom: 12 },
-  chips: { gap: 8, paddingHorizontal: 12 },
+  rangeText: { color: colors.muted, fontFamily: font.semibold, fontSize: 12 },
+  filterToggle: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 44, paddingHorizontal: 12, borderWidth: 1, borderColor: colors.line, borderRadius: radius.md, backgroundColor: colors.white },
+  filterChevronOpen: { transform: [{ rotate: '180deg' }] },
+  filterPanel: { backgroundColor: colors.white, borderRadius: radius.md, borderWidth: 1, borderColor: colors.line, paddingHorizontal: 12, paddingTop: 12 },
+  filterSelects: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  appliedFilters: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  appliedLabel: { flexShrink: 1 },
+  chipScroll: { flexGrow: 0 },
+  chips: { gap: 8 },
   chip: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    height: 36,
+    minHeight: 44,
+    maxWidth: '100%',
+    paddingVertical: 4,
     paddingHorizontal: 14,
     borderRadius: radius.pill,
     backgroundColor: colors.white,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.line,
   },
-  chipOn: { backgroundColor: colors.navy, borderColor: colors.navy },
+  chipOn: { backgroundColor: colors.navigationSelected, borderColor: colors.brandGlow },
   chipText: { color: colors.body, fontFamily: font.semibold, fontSize: 13 },
-  chipTextOn: { color: colors.white, fontFamily: font.bold },
-  selects: { flexDirection: 'row', gap: 10, marginBottom: 4 },
-  selectsPhone: { flexDirection: 'column' },
-  select: { flex: 1, minWidth: 0 },
-  resultRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 4, marginBottom: 12 },
+  chipTextOn: { color: colors.navy, fontFamily: font.bold },
+  resultRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 44, marginTop: 4, marginBottom: 4 },
   resultText: { color: colors.muted, fontFamily: font.semibold, fontSize: 12 },
   clear: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    backgroundColor: colors.navySoft,
+    minHeight: 44,
+    justifyContent: 'center',
     paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: radius.pill,
   },
   clearText: { color: colors.navy, fontFamily: font.bold, fontSize: 12 },
   columnRow: { gap: 12 },

@@ -20,6 +20,7 @@ export type LayoutMetrics = {
   /** Largura disponível para o conteúdo (janela menos barra lateral / painéis). */
   width: number
   height: number
+  fontScale: number
   /** Decidido pela janela inteira, não pela área disponível. */
   isTablet: boolean
   gutter: number
@@ -53,17 +54,19 @@ export function useLayout(): LayoutMetrics {
   return useMemo(() => {
     const width = available ?? window.width
     const isTablet = isTabletWindow(window.width, window.height)
-    const gutter = isTablet ? GUTTER_TABLET : GUTTER_PHONE
+    const gutter = width >= BREAKPOINT_TABLET ? GUTTER_TABLET : GUTTER_PHONE
     const contentMax = isTablet ? CONTENT_MAX_TABLET : CONTENT_MAX_PHONE
     const contentWidth = Math.min(width, contentMax)
     const innerWidth = Math.max(0, contentWidth - gutter * 2)
-    const listColumns: 1 | 2 = width >= 600 ? 2 : 1
-    const moduleColumns: 2 | 3 | 4 = width >= 1100 ? 4 : width >= BREAKPOINT_TABLET ? 3 : 2
+    const fontScale = window.fontScale
+    const listColumns: 1 | 2 = innerWidth >= 560 * Math.max(1, fontScale) ? 2 : 1
+    const moduleColumns: 2 | 3 | 4 = innerWidth >= 900 * Math.max(1, fontScale) ? 4 : innerWidth >= 680 * Math.max(1, fontScale) ? 3 : 2
     const modulePerPage = moduleColumns * 2
 
     return {
       width,
       height: window.height,
+      fontScale,
       isTablet,
       gutter,
       contentMax,
@@ -75,7 +78,7 @@ export function useLayout(): LayoutMetrics {
       modulePerPage,
       tabBarMax: TAB_BAR_MAX_PHONE,
     }
-  }, [available, window.width, window.height])
+  }, [available, window.width, window.height, window.fontScale])
 }
 
 /** Container centrado com gutters — headers, listas, sheets. */

@@ -128,7 +128,7 @@ export function ResetPasswordScreen({ navigation, route }: Props) {
                 editable={!pending}
                 error={errors.password}
                 label="Nova senha"
-                placeholder="Mínimo 8 caracteres"
+                hint="Use pelo menos 8 caracteres."
                 returnKeyType="next"
                 secureTextEntry={!reveal}
                 textContentType="newPassword"
@@ -159,7 +159,6 @@ export function ResetPasswordScreen({ navigation, route }: Props) {
                 editable={!pending}
                 error={errors.confirm}
                 label="Confirmar senha"
-                placeholder="Repita a nova senha"
                 returnKeyType="go"
                 secureTextEntry={!reveal}
                 textContentType="newPassword"

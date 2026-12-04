@@ -6,7 +6,7 @@ import { plural } from '../api/types'
 import { DashedLine } from './DashedLine'
 import { GoalFlag } from './GoalFlag'
 import { useLayout } from '../layout'
-import { colors, font, motion, radius, shadowSoft } from '../theme'
+import { colors, font, goalCardSurface, motion } from '../theme'
 
 const HEAD = 18
 const PLOT = 150
@@ -28,7 +28,7 @@ export const GoalChartCard = memo(function GoalChartCard({ goal, reduceMotion }:
     [goal.sectors],
   )
   return (
-    <View style={styles.card}>
+    <View style={[styles.card, { borderTopColor: color.ink }]}>
       <View style={styles.head}>
         <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={styles.badge}>
           <Glyph size={42} />
@@ -43,7 +43,7 @@ export const GoalChartCard = memo(function GoalChartCard({ goal, reduceMotion }:
           </Text>
         </View>
         <View style={styles.side}>
-          <Text style={styles.value}>{formatRate(goal.rate)}</Text>
+          <Text style={[styles.value, { color: color.ink }]}>{formatRate(goal.rate)}</Text>
           {phone ? null : <GoalFlag goal={goal} rate={goal.rate} withTarget />}
         </View>
       </View>
@@ -156,12 +156,8 @@ const TABULAR = { fontVariant: ['tabular-nums' as const] }
 
 const styles = StyleSheet.create({
   card: {
-    backgroundColor: colors.white,
-    borderRadius: radius.lg,
+    ...goalCardSurface,
     padding: 16,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.line,
-    ...shadowSoft,
   },
   head: { flexDirection: 'row', alignItems: 'flex-start', gap: 12, marginBottom: 14 },
   badge: { width: 42, height: 42, alignItems: 'center', justifyContent: 'center' },

@@ -35,7 +35,7 @@ export function formatRange(range: Range): string {
   return `${formatDay(range.from)} – ${formatDay(range.to)}`
 }
 
-export function DateRangeSheet({ open, value, onClose, onApply }: { open: boolean; value: Range | null; onClose: () => void; onApply: (range: Range) => void }) {
+export function DateRangeSheet({ open, value, onClose, onApply, single = false }: { open: boolean; value: Range | null; onClose: () => void; onApply: (range: Range) => void; single?: boolean }) {
   const today = startOfDay(new Date())
   const [month, setMonth] = useState(() => new Date(today.getFullYear(), today.getMonth(), 1))
   const [from, setFrom] = useState<Date | null>(value?.from ?? null)
@@ -60,6 +60,7 @@ export function DateRangeSheet({ open, value, onClose, onApply }: { open: boolea
   }, [month])
 
   function pick(day: Date) {
+    if (single) { setFrom(day); setTo(day); return }
     if (day > today) return
     if (!from || (from && to)) {
       setFrom(day)
@@ -75,12 +76,12 @@ export function DateRangeSheet({ open, value, onClose, onApply }: { open: boolea
   }
 
   const label = from ? (to ? formatRange({ from, to }) : `${formatDay(from)} – selecione o fim`) : 'Toque no dia inicial'
-  const nextDisabled = month.getFullYear() === today.getFullYear() && month.getMonth() === today.getMonth()
+  const nextDisabled = !single && month.getFullYear() === today.getFullYear() && month.getMonth() === today.getMonth()
 
   return (
-    <Sheet open={open} title="Período personalizado" onClose={onClose}>
+    <Sheet open={open} title={single ? 'Selecionar data' : 'Período personalizado'} onClose={onClose}>
       <View style={styles.wrap}>
-        <Text style={styles.summary}>{label}</Text>
+        <Text style={styles.summary}>{single ? (from ? from.toLocaleDateString('pt-BR') : 'Selecione uma data') : label}</Text>
         <View style={styles.monthRow}>
           <Pressable accessibilityLabel="Mês anterior" hitSlop={8} style={styles.nav} onPress={() => setMonth(new Date(month.getFullYear(), month.getMonth() - 1, 1))}>
             <ChevronLeft color={colors.navy} size={18} strokeWidth={2.25} />
@@ -108,7 +109,7 @@ export function DateRangeSheet({ open, value, onClose, onApply }: { open: boolea
             const isStart = from ? sameDay(day, from) : false
             const isEnd = end ? sameDay(day, end) : false
             const inside = from && end ? day > from && day < end : false
-            const future = day > today
+            const future = !single && day > today
             const isToday = sameDay(day, today)
             return (
               <View key={day.toISOString()} style={styles.cell}>
@@ -132,7 +133,7 @@ export function DateRangeSheet({ open, value, onClose, onApply }: { open: boolea
           disabled={!from}
           size="lg"
           style={styles.apply}
-          title="Aplicar período"
+          title={single ? 'Aplicar data' : 'Aplicar período'}
           onPress={() => {
             if (!from) return
             onApply({ from: startOfDay(from), to: endOfDay(to ?? from) })

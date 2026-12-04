@@ -12,10 +12,11 @@
     },
     "android": {
       "package": "com.sighosp.formularios",
-      "versionCode": 9,
-      "permissions": ["REQUEST_INSTALL_PACKAGES"],
+      "versionCode": 10,
+      "permissions": [
+        "REQUEST_INSTALL_PACKAGES"
+      ],
       "softwareKeyboardLayoutMode": "resize",
-      "usesCleartextTraffic": true,
       "intentFilters": [
         {
           "action": "VIEW",
@@ -47,7 +48,12 @@
       "expo-secure-store",
       "expo-font",
       "expo-dev-client",
-      "expo-sharing"
+      "expo-sharing",
+      "expo-status-bar",
+      "./plugins/withWindowsAndroidCmake",
+      "expo-image",
+      "@config-plugins/react-native-pdf",
+      "@config-plugins/react-native-blob-util"
     ],
     "extra": {
       "eas": {

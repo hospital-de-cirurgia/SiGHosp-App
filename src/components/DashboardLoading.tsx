@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+﻿import { useEffect, useRef, type ReactNode } from 'react'
 import { AccessibilityInfo, Animated, Easing, StyleSheet, View } from 'react-native'
 import { Skeleton } from './motion'
+import { LoadingDots } from './LoadingDots'
 import { colors, motion, radius, shadowSoft } from '../theme'
 
 const PLOT = 150
@@ -8,48 +9,11 @@ const GERAL_BARS = [0.98, 0.95, 0.92, 0.88, 0.86, 0.8, 0.74, 0.66]
 const HISTORY_BARS = [0.9, 0.82, 0.94, 0.76, 0.88, 0.92]
 const ANALYSIS_BARS = [0.72, 0.78, 0.7, 0.84, 0.9, 0.76, 0.88, 0.68]
 
-/** Barra indeterminada fina para recargas com conteúdo já na tela. */
-export function LoadingBar({ active }: { active: boolean }) {
-  const [width, setWidth] = useState(0)
-  const opacity = useRef(new Animated.Value(0)).current
-  const sweep = useRef(new Animated.Value(0)).current
-
-  useEffect(() => {
-    Animated.timing(opacity, {
-      toValue: active ? 1 : 0,
-      duration: active ? 120 : 240,
-      useNativeDriver: motion.native,
-    }).start()
-    if (!active) return
-    sweep.setValue(0)
-    const loop = Animated.loop(
-      Animated.timing(sweep, {
-        toValue: 1,
-        duration: 1100,
-        easing: Easing.inOut(Easing.cubic),
-        useNativeDriver: motion.native,
-      }),
-    )
-    loop.start()
-    return () => loop.stop()
-  }, [active, opacity, sweep])
-
-  const segment = width * 0.38
-  const translateX = sweep.interpolate({
-    inputRange: [0, 1],
-    outputRange: [-segment, width],
-  })
-
+export function DashboardUpdating() {
   return (
-    <Animated.View
-      accessibilityElementsHidden={!active}
-      accessibilityLabel={active ? 'Atualizando dados' : undefined}
-      importantForAccessibility={active ? 'yes' : 'no-hide-descendants'}
-      style={[styles.bar, { opacity }]}
-      onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
-    >
-      {width ? <Animated.View style={[styles.barFill, { width: segment, transform: [{ translateX }] }]} /> : null}
-    </Animated.View>
+    <View accessibilityLiveRegion="polite" accessibilityState={{ busy: true }} style={styles.updating}>
+      <LoadingDots label="Atualizando indicadores" size="compact" />
+    </View>
   )
 }
 
@@ -195,7 +159,7 @@ export function AuditSkeleton() {
   )
 }
 
-/** Corpo da aba Análise, sem os chips de setor e meta. */
+/** Corpo da aba AnÃ¡lise, sem os chips de setor e meta. */
 export function AnalysisBodySkeleton() {
   return (
     <View accessibilityLabel="Carregando indicadores" accessibilityRole="progressbar">
@@ -264,7 +228,7 @@ export function AnalysisSkeleton() {
   )
 }
 
-export function HistorySkeleton({ wide }: { wide: boolean }) {
+export function HistorySkeleton({ wide, compact = false }: { wide: boolean; compact?: boolean }) {
   return (
     <View>
       <View style={styles.filters}>
@@ -275,30 +239,50 @@ export function HistorySkeleton({ wide }: { wide: boolean }) {
           </View>
         ))}
       </View>
-      <HistoryBodySkeleton wide={wide} />
+      <HistoryBodySkeleton compact={compact} wide={wide} />
     </View>
   )
 }
 
-/** Corpo da aba de histórico, sem os filtros (que ficam na tela durante a busca). */
-export function HistoryBodySkeleton({ wide }: { wide: boolean }) {
+/** Corpo da aba de histÃ³rico, sem os filtros (que ficam na tela durante a busca). */
+export function HistoryBodySkeleton({ wide, compact = false }: { wide: boolean; compact?: boolean }) {
+  const card = (
+    <View style={[styles.card, wide && styles.grow]}>
+      <Skeleton height={12} width="48%" />
+      <Skeleton height={10} style={styles.gap8} width="36%" />
+      {compact ? (
+        <View style={[styles.gap16, styles.compareRows]}>
+          {[0.82, 0.9].map((fill, index) => (
+            <View key={index} style={styles.compareRow}>
+              <Skeleton height={12} width={44} />
+              <View style={styles.grow}>
+                <Skeleton height={16} radius={8} width={`${fill * 100}%`} />
+              </View>
+              <Skeleton height={16} width={56} />
+            </View>
+          ))}
+        </View>
+      ) : (
+        <View style={styles.gap16}>
+          <Columns bars={HISTORY_BARS} />
+        </View>
+      )}
+    </View>
+  )
+  const hero = (
+    <View style={[styles.historyHero, wide && styles.historyHeroWide]}>
+      <Skeleton height={12} tone="dark" width="78%" />
+      <Skeleton height={12} style={styles.gap8} tone="dark" width="52%" />
+      <Skeleton height={28} radius={8} style={styles.gap16} tone="dark" width={120} />
+      <Skeleton height={52} radius={10} style={styles.gap12} tone="dark" width={180} />
+      <Skeleton height={16} style={styles.gap12} tone="dark" width={110} />
+    </View>
+  )
   return (
     <View accessibilityLabel="Carregando indicadores" accessibilityRole="progressbar">
       <View style={[styles.top, wide && styles.topWide]}>
-        <View style={[styles.card, wide && styles.grow]}>
-          <Skeleton height={12} width="48%" />
-          <Skeleton height={10} style={styles.gap8} width="36%" />
-          <View style={styles.gap16}>
-            <Columns bars={HISTORY_BARS} />
-          </View>
-        </View>
-        <View style={[styles.historyHero, wide && styles.historyHeroWide]}>
-          <Skeleton height={12} tone="dark" width="78%" />
-          <Skeleton height={12} style={styles.gap8} tone="dark" width="52%" />
-          <Skeleton height={28} radius={8} style={styles.gap16} tone="dark" width={120} />
-          <Skeleton height={52} radius={10} style={styles.gap12} tone="dark" width={180} />
-          <Skeleton height={16} style={styles.gap12} tone="dark" width={110} />
-        </View>
+        {wide ? card : hero}
+        {wide ? hero : card}
       </View>
 
       <Skeleton height={14} style={styles.section} width={96} />
@@ -324,21 +308,7 @@ const surface = {
 }
 
 const styles = StyleSheet.create({
-  bar: {
-    height: 3,
-    borderRadius: 2,
-    overflow: 'hidden',
-    backgroundColor: colors.navySoft,
-    marginBottom: 12,
-  },
-  barFill: {
-    position: 'absolute',
-    top: 0,
-    bottom: 0,
-    left: 0,
-    borderRadius: 2,
-    backgroundColor: colors.navy,
-  },
+  updating: { minHeight: 36, justifyContent: 'center', alignItems: 'flex-start', paddingHorizontal: 2 },
   card: { ...surface, padding: 16 },
   cardGap: { marginBottom: 12 },
   row: { flexDirection: 'row', alignItems: 'flex-start', gap: 12 },
@@ -393,6 +363,8 @@ const styles = StyleSheet.create({
     backgroundColor: colors.dark,
   },
   historyHeroWide: { width: 300 },
+  compareRows: { gap: 14 },
+  compareRow: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 32 },
   badges: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
   badge: {
     ...surface,
@@ -404,3 +376,4 @@ const styles = StyleSheet.create({
   },
   diamond: { transform: [{ rotate: '45deg' }] },
 })
+

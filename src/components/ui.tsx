@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { useFocusEffect } from '@react-navigation/native'
 import { setStatusBarStyle } from 'expo-status-bar'
 import {
-  ActivityIndicator,
   Animated,
   Easing,
   FlatList,
@@ -19,8 +18,9 @@ import {
   type ViewStyle,
 } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { AlertCircle, Check, CheckCircle2, ChevronDown, ChevronLeft, Inbox, type LucideIcon } from 'lucide-react-native'
+import { AlertCircle, Check, CheckCircle2, ChevronDown, ChevronLeft, Inbox, Search, X, type LucideIcon } from 'lucide-react-native'
 import { FadeIn, PressableScale, Skeleton, stagger } from './motion'
+import { LoadingDots } from './LoadingDots'
 import { useLayout } from '../layout'
 import { colors, font, motion, radius, shadowSoft, shadowStrong } from '../theme'
 
@@ -46,6 +46,16 @@ export function AlertBox({ tone, message }: { tone: 'error' | 'ok'; message: str
   )
 }
 
+export function FieldMessage({ error, hint }: { error?: string; hint?: string }) {
+  if (!error && !hint) return null
+  return error ? (
+    <View accessibilityRole="alert" style={styles.fieldMessage}>
+      <AlertCircle accessible={false} color={colors.danger} size={16} strokeWidth={2} />
+      <Text style={styles.fieldMessageText}>{error}</Text>
+    </View>
+  ) : <Text style={styles.fieldHint}>{hint}</Text>
+}
+
 export function ScreenHeading({ title, kicker, hint, action }: { title: string; kicker?: string; hint?: string; action?: ReactNode }) {
   return (
     <FadeIn style={styles.headingBlock}>
@@ -61,28 +71,35 @@ export function ScreenHeading({ title, kicker, hint, action }: { title: string; 
   )
 }
 
-export function TopBar({ title, kicker, onBack, right, children }: { title: string; kicker?: string; onBack: () => void; right?: ReactNode; children?: ReactNode }) {
+export function TopBar({ title, kicker, onBack, right, children, variant = 'light' }: {
+  title: string
+  kicker?: string
+  onBack: () => void
+  right?: ReactNode
+  children?: ReactNode
+  variant?: 'light' | 'navy'
+}) {
   const insets = useSafeAreaInsets()
-  useStatusBar('light')
+  const navy = variant === 'navy'
+  useStatusBar(navy ? 'light' : 'dark')
   return (
-    <View style={[styles.topBar, { paddingTop: insets.top + 8 }]}>
-      <View style={styles.topBarGlow} />
+    <View style={[styles.topBar, navy && styles.topBarNavy, { paddingTop: insets.top + 8 }]}>
       <View style={styles.topBarInner}>
         <View style={styles.topBarNav}>
-          <PressableScale accessibilityLabel="Voltar" hitSlop={10} onPress={onBack} style={styles.back}>
-            <ChevronLeft color={colors.white} size={20} strokeWidth={2.25} />
+          <PressableScale accessibilityLabel="Voltar" accessibilityRole="button" hitSlop={4} onPress={onBack} style={[styles.back, navy && styles.backNavy]}>
+            <ChevronLeft color={navy ? colors.white : colors.navy} size={20} strokeWidth={2.25} />
           </PressableScale>
-          <View style={styles.topBarNavRight}>{right}</View>
-        </View>
-        <View style={styles.topBarCopy}>
-          {kicker ? (
-            <Text numberOfLines={1} style={styles.topKicker}>
-              {kicker}
+          <View style={styles.topBarCopy}>
+            {kicker ? (
+              <Text numberOfLines={1} style={[styles.topKicker, navy && styles.topKickerNavy]}>
+                {kicker}
+              </Text>
+            ) : null}
+            <Text accessibilityRole="header" numberOfLines={2} style={[styles.topTitle, navy && styles.topTitleNavy]}>
+              {title}
             </Text>
-          ) : null}
-          <Text accessibilityRole="header" numberOfLines={2} style={styles.topTitle}>
-            {title}
-          </Text>
+          </View>
+          {right ? <View style={styles.topBarNavRight}>{right}</View> : null}
         </View>
         {children ? <View style={styles.topBarBelow}>{children}</View> : null}
       </View>
@@ -100,8 +117,9 @@ export function Field({
   style,
   onFocus,
   onBlur,
+  onClear,
   ...props
-}: { label?: string; required?: boolean; hint?: string; error?: string; icon?: Icon; variant?: 'card' | 'fill' | 'plain' } & TextInputProps) {
+}: { label?: string; required?: boolean; hint?: string; error?: string; icon?: Icon; variant?: 'card' | 'fill' | 'plain'; onClear?: () => void } & TextInputProps) {
   const [focused, setFocused] = useState(false)
   const message = error || hint
   return (
@@ -118,8 +136,9 @@ export function Field({
       >
         {Glyph ? <Glyph color={error ? colors.danger : focused ? colors.navy : colors.faint} size={18} strokeWidth={2} /> : null}
         <TextInput
-          accessibilityHint={error}
-          placeholderTextColor={colors.faint}
+          accessibilityHint={message}
+          accessibilityLabel={label}
+          placeholderTextColor={colors.muted}
           style={[styles.input, props.multiline && styles.inputMulti, style]}
           onBlur={(event) => {
             setFocused(false)
@@ -131,13 +150,21 @@ export function Field({
           }}
           {...props}
         />
+        {onClear && props.value ? (
+          <Pressable accessibilityLabel="Limpar busca" accessibilityRole="button" hitSlop={8} style={styles.clearField} onPress={onClear}>
+            <X color={colors.muted} size={18} strokeWidth={2} />
+          </Pressable>
+        ) : null}
       </View>
-      {message ? <Text style={[styles.fieldHint, error ? styles.fieldError : null]}>{message}</Text> : null}
+      <FieldMessage error={error} hint={hint} />
     </View>
   )
 }
 
 export type Option = { value: string; label: string; hint?: string }
+const SEARCHABLE_OPTION_THRESHOLD = 8
+/** Chip visual de 36 com alvo de 48 (Android); só vertical, para não invadir o chip vizinho. */
+export const CHIP_HIT_SLOP = { top: 6, bottom: 6 }
 
 export function Choice({
   label,
@@ -172,34 +199,40 @@ export function Choice({
   const chip = variant === 'chip'
   const chipOn = chip && !empty
   const message = error || hint
-  const ink = chipOn ? colors.white : error ? colors.danger : colors.navy
+  const ink = error ? colors.danger : colors.navy
+  const searchable = options.length > SEARCHABLE_OPTION_THRESHOLD
   return (
     <View style={[styles.field, chip && styles.fieldChip]}>
       {label && !chip ? <Label required={required} text={label} /> : null}
       <PressableScale
+        accessibilityLabel={`${label ?? title ?? 'Selecionar'}: ${current?.label ?? placeholder}`}
+        accessibilityHint="Abre a lista de opções"
         accessibilityRole="button"
-        accessibilityState={{ selected: chipOn }}
+        accessibilityState={{ selected: !empty, expanded: open, disabled }}
         disabled={disabled}
+        hitSlop={chip ? CHIP_HIT_SLOP : undefined}
         scaleTo={0.97}
-        style={[chip ? styles.boxChip : styles.box, chip ? null : variantStyle(variant), chipOn && styles.boxChipOn, !chip && error ? styles.boxError : null, disabled && styles.disabled]}
+        style={[chip ? styles.boxChip : styles.choiceTrigger, chip ? null : variantStyle(variant), chipOn && styles.boxChipOn, error && (chip ? styles.boxChipError : styles.choiceError), disabled && styles.disabled]}
         onPress={() => setOpen(true)}
       >
         {Glyph ? <Glyph color={ink} size={chip ? 14 : 18} strokeWidth={2.15} /> : null}
         <Text numberOfLines={1} style={[chip ? styles.chipText : styles.choiceText, chipOn && styles.chipTextOn, empty && !chipOn && styles.placeholder]}>
           {current?.label ?? placeholder}
         </Text>
-        <ChevronDown color={chipOn ? colors.white : colors.muted} size={chip ? 14 : 18} strokeWidth={2.15} />
+        <ChevronDown color={chipOn ? colors.navy : colors.muted} size={chip ? 14 : 18} strokeWidth={2.15} />
       </PressableScale>
-      {message ? <Text style={[styles.fieldHint, error ? styles.fieldError : null]}>{message}</Text> : null}
-      <Sheet open={open} scroll={options.length <= 16} title={title ?? label ?? 'Selecione'} onClose={() => setOpen(false)}>
-        {options.length > 16 ? (
-          <ChoiceList options={options} value={value} onPick={(next) => { onChange(next); setOpen(false) }} />
+      <FieldMessage error={error} hint={hint} />
+      <Sheet open={open} scroll={!searchable} title={title ?? label ?? 'Selecione'} onClose={() => setOpen(false)}>
+        {searchable ? (
+          <ChoiceList options={options} selectedValues={[value]} onPick={(next) => { onChange(next); setOpen(false) }} />
         ) : (
           options.map((option) => {
             const selected = option.value === value
             return (
               <Pressable
                 key={option.value || 'empty'}
+                accessibilityRole="radio"
+                accessibilityState={{ selected }}
                 style={({ pressed }) => [styles.sheetItem, selected && styles.sheetItemOn, pressed && styles.sheetItemPressed]}
                 onPress={() => {
                   onChange(option.value)
@@ -224,7 +257,59 @@ export function Choice({
   )
 }
 
-function ChoiceList({ options, value, onPick }: { options: Option[]; value: string; onPick: (value: string) => void }) {
+export function MultipleChoice({ options, values, title, disabled, onChange, variant = 'card', icon: Glyph, placeholder }: {
+  options: Option[]
+  values: string[]
+  title: string
+  disabled?: boolean
+  onChange: (values: string[]) => void
+  variant?: 'card' | 'chip'
+  icon?: Icon
+  placeholder?: string
+}) {
+  const [open, setOpen] = useState(false)
+  const selectedLabels = options.filter((option) => values.includes(option.value)).map((option) => option.label)
+  const count = selectedLabels.length
+  const summary = count ? `${count} ${count === 1 ? 'opção selecionada' : 'opções selecionadas'}` : 'Selecionar opções'
+  const close = () => setOpen(false)
+  const chip = variant === 'chip'
+  const chipSummary = count ? (count === 1 ? selectedLabels[0] : `${count} selecionadas`) : (placeholder ?? summary)
+
+  return (
+    <View style={chip ? styles.fieldChip : styles.multipleChoice}>
+      <PressableScale
+        accessibilityLabel={`${title}. ${summary}`}
+        accessibilityRole="button"
+        accessibilityState={{ disabled, expanded: open }}
+        disabled={disabled}
+        hitSlop={chip ? CHIP_HIT_SLOP : undefined}
+        style={[chip ? styles.boxChip : styles.box, !chip && styles.boxFill, chip && count > 0 && styles.boxChipOn, disabled && styles.disabled]}
+        onPress={() => setOpen(true)}
+      >
+        {Glyph ? <Glyph color={count ? colors.navy : colors.muted} size={chip ? 14 : 18} strokeWidth={2.15} /> : null}
+        <Text numberOfLines={1} style={chip ? [styles.chipText, count > 0 && styles.chipTextOn] : styles.choiceText}>{chip ? chipSummary : summary}</Text>
+        <ChevronDown color={count ? colors.navy : colors.muted} size={chip ? 14 : 18} strokeWidth={2.15} />
+      </PressableScale>
+      {count > 0 ? <Text numberOfLines={2} style={styles.fieldHint}>{selectedLabels.join(' · ')}</Text> : null}
+      <Sheet open={open} scroll={false} title={title} onClose={close}>
+        <ChoiceList
+          multiple
+          options={options}
+          selectedValues={values}
+          onPick={(next) => onChange(values.includes(next) ? values.filter((value) => value !== next) : [...values, next])}
+        />
+        <PrimaryButton title="Concluir seleção" onPress={close} />
+      </Sheet>
+    </View>
+  )
+}
+
+function ChoiceList({ options, selectedValues, onPick, multiple = false }: {
+  options: Option[]
+  selectedValues: string[]
+  onPick: (value: string) => void
+  multiple?: boolean
+}) {
   const [query, setQuery] = useState('')
   const filtered = useMemo(() => {
     const term = query.trim().toLocaleLowerCase('pt-BR')
@@ -233,7 +318,7 @@ function ChoiceList({ options, value, onPick }: { options: Option[]; value: stri
   }, [options, query])
   return (
     <View style={styles.choiceList}>
-      <Field placeholder="Buscar" value={query} variant="fill" onChangeText={setQuery} />
+      <Field accessibilityLabel="Buscar opções" icon={Search} placeholder="Buscar opção" value={query} variant="fill" onChangeText={setQuery} />
       <FlatList
         style={styles.choiceListFill}
         data={filtered}
@@ -241,10 +326,13 @@ function ChoiceList({ options, value, onPick }: { options: Option[]; value: stri
         keyboardShouldPersistTaps="handled"
         initialNumToRender={14}
         windowSize={7}
+        ListEmptyComponent={multiple ? <Text style={styles.fieldHint}>Nenhuma opção encontrada.</Text> : undefined}
         renderItem={({ item }) => {
-          const selected = item.value === value
+          const selected = selectedValues.includes(item.value)
           return (
             <Pressable
+              accessibilityRole={multiple ? 'checkbox' : 'radio'}
+              accessibilityState={{ checked: selected }}
               style={({ pressed }) => [styles.sheetItem, selected && styles.sheetItemOn, pressed && styles.sheetItemPressed]}
               onPress={() => onPick(item.value)}
             >
@@ -252,9 +340,9 @@ function ChoiceList({ options, value, onPick }: { options: Option[]; value: stri
                 <Text style={[styles.sheetText, selected && styles.sheetTextOn]}>{item.label}</Text>
                 {item.hint ? <Text style={styles.sheetHint}>{item.hint}</Text> : null}
               </View>
-              {selected ? (
-                <View style={styles.sheetCheck}>
-                  <Check color={colors.white} size={14} strokeWidth={3} />
+              {selected || multiple ? (
+                <View style={[styles.sheetCheck, multiple && styles.sheetCheckbox, !selected && styles.sheetCheckboxEmpty]}>
+                  {selected ? <Check color={colors.white} size={14} strokeWidth={3} /> : null}
                 </View>
               ) : null}
             </Pressable>
@@ -265,7 +353,14 @@ function ChoiceList({ options, value, onPick }: { options: Option[]; value: stri
   )
 }
 
-export function Sheet({ open, title, onClose, children, scroll = true }: { open: boolean; title: string; onClose: () => void; children: ReactNode; scroll?: boolean }) {
+export function Sheet({ open, title, onClose, children, footer, scroll = true }: {
+  open: boolean
+  title: string
+  onClose: () => void
+  children: ReactNode
+  footer?: ReactNode
+  scroll?: boolean
+}) {
   const [mounted, setMounted] = useState(open)
   const progress = useRef(new Animated.Value(0)).current
   const { height } = useWindowDimensions()
@@ -300,8 +395,21 @@ export function Sheet({ open, title, onClose, children, scroll = true }: { open:
           ]}
         >
           {dialog ? null : <View style={styles.grabber} />}
-          <Text style={[styles.sheetTitle, dialog && styles.sheetTitleDialog]}>{title}</Text>
+          <View style={styles.sheetTitleRow}>
+            <Text style={[styles.sheetTitle, dialog && styles.sheetTitleDialog]}>{title}</Text>
+            <PressableScale
+              accessibilityLabel="Fechar seleção"
+              accessibilityRole="button"
+              hitSlop={4}
+              scaleTo={0.96}
+              style={styles.sheetClose}
+              onPress={onClose}
+            >
+              <X color={colors.navy} size={18} strokeWidth={2.2} />
+            </PressableScale>
+          </View>
           {scroll ? <ScrollView bounces={false} style={styles.sheetList}>{children}</ScrollView> : <View style={styles.sheetBody}>{children}</View>}
+          {footer ? <View style={styles.sheetFooter}>{footer}</View> : null}
         </Animated.View>
       </View>
     </Modal>
@@ -357,7 +465,9 @@ export function PrimaryButton({
 }) {
   const textColor = buttonInk(tone)
   const iconOnly = !title
-  const glyph = Glyph ? <Glyph color={textColor} size={size === 'sm' ? 16 : 18} strokeWidth={2.25} /> : null
+  const glyph = Glyph ? (
+    <Glyph color={textColor} size={size === 'sm' ? 16 : 18} strokeWidth={2.25} />
+  ) : null
   return (
     <PressableScale
       accessibilityLabel={label ?? title}
@@ -377,7 +487,7 @@ export function PrimaryButton({
       onPress={onPress}
     >
       {loading ? (
-        <ActivityIndicator color={textColor} size="small" />
+        <LoadingDots color={textColor} />
       ) : (
         <>
           {!iconEnd ? glyph : null}
@@ -487,64 +597,77 @@ const styles = StyleSheet.create({
   kicker: { color: colors.muted, fontFamily: font.bold, fontSize: 11, letterSpacing: 1.6, textTransform: 'uppercase', marginBottom: 4 },
   heading: { color: colors.ink, fontFamily: font.display, fontSize: 30, letterSpacing: -0.6 },
   hint: { color: colors.muted, fontFamily: font.medium, marginTop: 6, fontSize: 14, lineHeight: 20 },
-  topBar: { width: '100%', backgroundColor: colors.navy, paddingHorizontal: 20, paddingBottom: 22, borderBottomLeftRadius: 28, borderBottomRightRadius: 28, overflow: 'hidden' },
-  topBarGlow: { position: 'absolute', right: -80, top: -120, width: 260, height: 260, borderRadius: 130, backgroundColor: 'rgba(255,255,255,0.04)' },
+  topBar: { width: '100%', backgroundColor: colors.surfaceRaised, paddingHorizontal: 16, paddingBottom: 10, borderBottomWidth: 1, borderBottomColor: colors.line },
+  topBarNavy: { backgroundColor: colors.navyDeep, borderBottomColor: colors.navyDeep, paddingBottom: 14 },
   topBarInner: { width: '100%', maxWidth: 720, alignSelf: 'center' },
-  topBarNav: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginBottom: 14 },
-  back: { width: 40, height: 40, borderRadius: 14, backgroundColor: 'rgba(255,255,255,0.12)', alignItems: 'center', justifyContent: 'center' },
+  topBarNav: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  back: { width: 44, height: 44, borderRadius: radius.md, backgroundColor: colors.navigationSelected, alignItems: 'center', justifyContent: 'center' },
+  backNavy: { backgroundColor: colors.navy },
   topBarNavRight: { minWidth: 40, alignItems: 'flex-end' },
-  topBarCopy: { width: '100%' },
-  topBarBelow: { width: '100%', marginTop: 16 },
-  topKicker: { color: colors.brandGlow, fontFamily: font.semibold, fontSize: 13, letterSpacing: 0.2, marginBottom: 4 },
-  topTitle: { color: colors.white, fontFamily: font.extrabold, fontSize: 28, letterSpacing: -0.8, lineHeight: 32 },
+  topBarCopy: { flex: 1, minWidth: 0 },
+  topBarBelow: { width: '100%', marginTop: 8 },
+  topKicker: { color: colors.muted, fontFamily: font.semibold, fontSize: 12 },
+  topKickerNavy: { color: colors.brandGlow },
+  topTitle: { color: colors.navy, fontFamily: font.extrabold, fontSize: 22, letterSpacing: -0.4, lineHeight: 26 },
+  topTitleNavy: { color: colors.white },
   field: { marginBottom: 16 },
-  fieldChip: { marginBottom: 0 },
+  clearField: { width: 32, height: 32, alignItems: 'center', justifyContent: 'center' },
+  fieldChip: { minWidth: 0, maxWidth: '100%', marginBottom: 0 },
   label: { color: colors.muted, fontFamily: font.semibold, fontSize: 12, marginBottom: 8, letterSpacing: 0.2 },
   required: { color: colors.danger },
   fieldHint: { color: colors.muted, fontFamily: font.medium, fontSize: 12, marginTop: 8 },
-  fieldError: { color: colors.danger, fontFamily: font.semibold },
-  box: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 52, borderRadius: 16, paddingHorizontal: 16, borderWidth: 1.5, borderColor: 'transparent' },
-  boxCard: { backgroundColor: colors.white, borderColor: colors.lineSoft, ...shadowSoft },
-  boxFill: { backgroundColor: colors.fill },
-  boxPlain: { backgroundColor: colors.white, borderColor: colors.line },
+  fieldMessage: { minHeight: 40, flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 8, paddingHorizontal: 10, paddingVertical: 8, borderRadius: radius.sm, backgroundColor: colors.dangerSoft },
+  fieldMessageText: { flex: 1, color: colors.danger, fontFamily: font.semibold, fontSize: 13, lineHeight: 18 },
+  box: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 56, borderRadius: radius.sm, paddingHorizontal: 12, borderWidth: 0, borderBottomWidth: 2, borderBottomColor: colors.line },
+  boxCard: { backgroundColor: colors.white },
+  boxFill: { backgroundColor: colors.white },
+  boxPlain: { backgroundColor: colors.white },
   boxChip: {
     flexDirection: 'row',
     alignItems: 'center',
     alignSelf: 'flex-start',
     gap: 6,
-    minHeight: 36,
-    maxWidth: 220,
+    minHeight: 44,
+    minWidth: 0,
+    maxWidth: '100%',
     paddingHorizontal: 12,
     borderRadius: radius.pill,
     backgroundColor: colors.white,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.line,
   },
-  boxChipOn: { backgroundColor: colors.navy, borderColor: colors.navy },
+  boxChipOn: { backgroundColor: colors.navigationSelected, borderColor: colors.brandGlow },
+  boxChipError: { borderColor: colors.danger },
+  choiceTrigger: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 52, borderRadius: radius.md, paddingHorizontal: 14, borderWidth: 1, borderColor: colors.line },
+  choiceError: { borderColor: colors.danger },
   chipText: { flexShrink: 1, color: colors.body, fontFamily: font.semibold, fontSize: 13 },
-  chipTextOn: { color: colors.white, fontFamily: font.bold },
-  boxFocus: { borderColor: colors.navy, backgroundColor: colors.white },
-  boxError: { borderColor: colors.danger, backgroundColor: colors.dangerSoft },
+  chipTextOn: { color: colors.navy, fontFamily: font.bold },
+  boxFocus: { borderBottomColor: colors.navy, backgroundColor: colors.white },
+  boxError: { borderBottomColor: colors.danger, backgroundColor: colors.white },
   boxMulti: { alignItems: 'flex-start', paddingVertical: 12 },
   input: { flex: 1, color: colors.ink, fontFamily: font.medium, fontSize: 15, paddingVertical: 12, outlineStyle: 'none' } as never,
   inputMulti: { minHeight: 72, textAlignVertical: 'top', paddingVertical: 2 },
   choiceText: { flex: 1, color: colors.ink, fontFamily: font.semibold, fontSize: 16, lineHeight: 22 },
-  placeholder: { color: colors.faint, fontFamily: font.medium },
+  placeholder: { color: colors.muted, fontFamily: font.medium },
   disabled: { opacity: 0.5 },
   busy: { opacity: 0.85 },
   sheetRoot: { flex: 1, justifyContent: 'flex-end' },
   sheetRootDialog: { justifyContent: 'center', paddingHorizontal: 32 },
   sheetDialog: { borderRadius: 28, maxWidth: 640, paddingHorizontal: 20, paddingTop: 22 },
-  sheetTitleDialog: { fontSize: 22, paddingBottom: 14 },
+  sheetTitleDialog: { fontSize: 22 },
   backdrop: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: 'rgba(14, 20, 40, 0.45)' },
   sheet: { width: '100%', maxWidth: 720, alignSelf: 'center', backgroundColor: colors.white, borderTopLeftRadius: 28, borderTopRightRadius: 28, paddingHorizontal: 12, paddingTop: 10, ...shadowStrong },
   grabber: { alignSelf: 'center', width: 40, height: 5, borderRadius: 3, backgroundColor: colors.line, marginBottom: 12 },
-  sheetTitle: { color: colors.ink, fontFamily: font.display, fontSize: 20, paddingHorizontal: 12, paddingBottom: 10 },
+  sheetTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 12, paddingBottom: 10 },
+  sheetTitle: { flex: 1, color: colors.ink, fontFamily: font.display, fontSize: 20 },
+  sheetClose: { width: 44, height: 44, borderRadius: radius.md, backgroundColor: colors.navyMist, alignItems: 'center', justifyContent: 'center' },
   sheetList: { flexGrow: 0 },
   sheetBody: { flex: 1, minHeight: 0 },
+  sheetFooter: { flexShrink: 0, borderTopWidth: StyleSheet.hairlineWidth, borderColor: colors.line, paddingTop: 10 },
   choiceList: { flex: 1, minHeight: 0, gap: 8 },
+  multipleChoice: { gap: 4 },
   choiceListFill: { flex: 1 },
-  sheetItem: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 14, paddingHorizontal: 14, borderRadius: radius.md, marginBottom: 2 },
+  sheetItem: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 48, paddingVertical: 12, paddingHorizontal: 14, borderRadius: radius.md, marginBottom: 2 },
   sheetItemOn: { backgroundColor: colors.navySoft },
   sheetItemPressed: { backgroundColor: colors.fill },
   sheetCopy: { flex: 1 },
@@ -552,6 +675,8 @@ const styles = StyleSheet.create({
   sheetTextOn: { color: colors.navy, fontFamily: font.bold },
   sheetHint: { color: colors.muted, fontFamily: font.medium, fontSize: 12, marginTop: 2 },
   sheetCheck: { width: 22, height: 22, borderRadius: 11, backgroundColor: colors.navy, alignItems: 'center', justifyContent: 'center' },
+  sheetCheckbox: { borderRadius: 5 },
+  sheetCheckboxEmpty: { backgroundColor: colors.white, borderWidth: 1.5, borderColor: colors.fieldOutline },
   button: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, borderRadius: radius.lg, paddingHorizontal: 16 },
   button_sm: { minHeight: 40, borderRadius: radius.md, paddingHorizontal: 12 },
   button_md: { minHeight: 48 },
@@ -572,7 +697,7 @@ const styles = StyleSheet.create({
     width: '100%',
     paddingHorizontal: 16,
     paddingTop: 12,
-    backgroundColor: colors.white,
+    backgroundColor: colors.navyMist,
     borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: colors.line,
     ...shadowSoft,

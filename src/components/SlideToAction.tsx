@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
 import {
-  ActivityIndicator,
   Animated,
   Easing,
   PanResponder,
@@ -13,6 +12,7 @@ import {
 } from 'react-native'
 import { ChevronRight } from 'lucide-react-native'
 import { tap } from './answer'
+import { LoadingDots } from './LoadingDots'
 import { colors, font, motion } from '../theme'
 
 type Props = {
@@ -155,14 +155,8 @@ export function SlideToAction({
         </View>
       </Animated.View>
 
-      {loading ? (
-        <View pointerEvents="none" style={styles.loading}>
-          <Text style={styles.loadingText}>{loadingLabel}</Text>
-        </View>
-      ) : null}
-
       <Animated.View {...pan.panHandlers} style={[styles.thumb, { transform: [{ translateX: x }] }]}>
-        {loading ? <ActivityIndicator color={colors.navy} /> : <ChevronRight color={colors.navy} size={26} strokeWidth={2.5} />}
+        {loading ? <LoadingDots /> : <ChevronRight color={colors.navy} size={26} strokeWidth={2.5} />}
       </Animated.View>
     </View>
   )
@@ -200,8 +194,6 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     opacity: 0.95,
   },
-  loading: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center', paddingRight: THUMB },
-  loadingText: { color: colors.white, fontFamily: font.semibold, fontSize: 17, letterSpacing: -0.2 },
   thumb: {
     position: 'absolute',
     left: PAD,

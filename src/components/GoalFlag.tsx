@@ -24,7 +24,7 @@ export function GoalFlag({ rate, goal, align = 'end', withTarget = false }: Prop
   )
 }
 
-const ok = { flag: { backgroundColor: colors.okSoft }, text: { color: colors.ok } }
+const ok = { flag: { backgroundColor: colors.okSoft }, text: { color: colors.okStrong } }
 const warn = { flag: { backgroundColor: colors.warnSoft }, text: { color: colors.warn } }
 const danger = { flag: { backgroundColor: colors.dangerSoft }, text: { color: colors.danger } }
 

@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { AccessibilityInfo, Animated, Easing, Pressable, StyleSheet, View, type LayoutChangeEvent, type PressableProps, type StyleProp, type ViewStyle } from 'react-native'
 import { LinearGradient } from 'expo-linear-gradient'
 import { colors, motion } from '../theme'
 
 const easeOut = Easing.bezier(0.22, 1, 0.36, 1)
+const ReduceMotionContext = createContext<boolean | null>(null)
 
 export function FadeIn({
   children,
@@ -22,9 +23,11 @@ export function FadeIn({
   style?: StyleProp<ViewStyle>
   onLayout?: (event: LayoutChangeEvent) => void
 }) {
-  const opacity = useRef(new Animated.Value(0)).current
-  const shift = useRef(new Animated.Value(from)).current
+  const reduce = useReduceMotion()
+  const [opacity] = useState(() => new Animated.Value(0))
+  const [shift] = useState(() => new Animated.Value(from))
   useEffect(() => {
+    if (reduce || duration === 0) return
     opacity.setValue(0)
     shift.setValue(from)
     const animation = Animated.parallel([
@@ -33,26 +36,36 @@ export function FadeIn({
     ])
     animation.start()
     return () => animation.stop()
-  }, [axis, delay, duration, from, opacity, shift])
+  }, [delay, duration, from, opacity, reduce, shift])
   return (
-    <Animated.View onLayout={onLayout} style={[style, from ? { opacity, transform: [axis === 'x' ? { translateX: shift } : { translateY: shift }] } : { opacity }]}>
+    <Animated.View onLayout={onLayout} style={[style, !reduce && duration > 0 && (from ? { opacity, transform: [axis === 'x' ? { translateX: shift } : { translateY: shift }] } : { opacity })]}>
       {children}
     </Animated.View>
   )
 }
 
-export function useReduceMotion(): boolean {
-  const [reduce, setReduce] = useState(false)
+export function MotionPreferenceProvider({ children }: { children: ReactNode }) {
+  const [reduce, setReduce] = useState<boolean | null>(null)
   useEffect(() => {
     let alive = true
-    void AccessibilityInfo.isReduceMotionEnabled().then((value) => alive && setReduce(value))
+    void AccessibilityInfo.isReduceMotionEnabled()
+      .then((value) => { if (alive) setReduce(value) })
+      .catch(() => { if (alive) setReduce(true) })
     const sub = AccessibilityInfo.addEventListener('reduceMotionChanged', setReduce)
     return () => {
       alive = false
       sub.remove()
     }
   }, [])
-  return reduce
+  return <ReduceMotionContext.Provider value={reduce}>{children}</ReduceMotionContext.Provider>
+}
+
+export function useReduceMotion(): boolean {
+  return useMotionPreference() ?? true
+}
+
+export function useMotionPreference(): boolean | null {
+  return useContext(ReduceMotionContext)
 }
 
 export function stagger(index: number): number {
@@ -66,12 +79,15 @@ export function PressableScale({
   disabled,
   ...props
 }: Omit<PressableProps, 'style' | 'children'> & { children: ReactNode; style?: StyleProp<ViewStyle>; scaleTo?: number }) {
-  const scale = useRef(new Animated.Value(1)).current
-  const to = (value: number) => Animated.spring(scale, { toValue: value, speed: 40, bounciness: value === 1 ? 6 : 0, useNativeDriver: motion.native }).start()
+  const reduce = useReduceMotion()
+  const [scale] = useState(() => new Animated.Value(1))
+  const to = (value: number) => {
+    if (!reduce) Animated.spring(scale, { toValue: value, speed: 40, bounciness: value === 1 ? 6 : 0, useNativeDriver: motion.native }).start()
+  }
   const [outer, inner] = splitLayout(style)
   return (
-    <Pressable disabled={disabled} style={outer} onPressIn={() => to(scaleTo)} onPressOut={() => to(1)} {...props}>
-      <Animated.View style={[inner, outer.flex != null || outer.flexGrow != null ? styles.pressFill : null, { transform: [{ scale }] }]}>{children}</Animated.View>
+    <Pressable disabled={disabled} style={({ pressed }) => [outer, reduce && pressed && styles.pressed]} onPressIn={() => to(scaleTo)} onPressOut={() => to(1)} {...props}>
+      <Animated.View style={[inner, outer.flex != null || outer.flexGrow != null ? styles.pressFill : null, !reduce && { transform: [{ scale }] }]}>{children}</Animated.View>
     </Pressable>
   )
 }
@@ -126,19 +142,21 @@ export function Skeleton({
   tone?: 'light' | 'dark'
 }) {
   const [span, setSpan] = useState(0)
-  const sweep = useRef(new Animated.Value(0)).current
+  const [sweep] = useState(() => new Animated.Value(0))
+  const reduce = useReduceMotion()
   useEffect(() => {
-    const loop = Animated.loop(Animated.timing(sweep, { toValue: 1, duration: 1300, easing: Easing.inOut(Easing.ease), useNativeDriver: motion.native }))
+    if (reduce) return
+    const loop = Animated.loop(Animated.timing(sweep, { toValue: 1, duration: 1300, easing: Easing.inOut(Easing.ease), isInteraction: false, useNativeDriver: motion.native }))
     loop.start()
     return () => loop.stop()
-  }, [sweep])
+  }, [reduce, sweep])
   const translateX = sweep.interpolate({ inputRange: [0, 1], outputRange: [-span, span] })
   return (
     <View
-      onLayout={(event: LayoutChangeEvent) => setSpan(event.nativeEvent.layout.width)}
+      onLayout={reduce ? undefined : (event: LayoutChangeEvent) => setSpan(event.nativeEvent.layout.width)}
       style={[styles.skeleton, tone === 'dark' && styles.skeletonDark, { width, height, borderRadius: radius }, style]}
     >
-      {span ? (
+      {!reduce && span > 0 ? (
         <Animated.View style={[StyleSheet.absoluteFill, { transform: [{ translateX }] }]}>
           <LinearGradient
             colors={
@@ -207,19 +225,27 @@ export function SlidingSegment<T extends string>({
 }) {
   const [width, setWidth] = useState(0)
   const index = options.indexOf(value as T)
-  const position = useRef(new Animated.Value(Math.max(index, 0))).current
-  const visible = useRef(new Animated.Value(index >= 0 ? 1 : 0)).current
+  const reduce = useReduceMotion()
+  const [position] = useState(() => new Animated.Value(Math.max(index, 0)))
+  const [visible] = useState(() => new Animated.Value(index >= 0 ? 1 : 0))
   useEffect(() => {
-    Animated.parallel([
-      Animated.spring(position, { toValue: Math.max(index, 0), speed: 22, bounciness: 5, useNativeDriver: motion.native }),
-      Animated.timing(visible, { toValue: index >= 0 ? 1 : 0, duration: motion.fast, useNativeDriver: motion.native }),
-    ]).start()
-  }, [index, position, visible])
+    if (reduce) {
+      position.setValue(Math.max(index, 0))
+      visible.setValue(index >= 0 ? 1 : 0)
+      return
+    }
+    const transition = Animated.parallel([
+      Animated.timing(position, { toValue: Math.max(index, 0), duration: motion.base, easing: Easing.bezier(0.22, 1, 0.36, 1), useNativeDriver: motion.native }),
+      Animated.timing(visible, { toValue: index >= 0 ? 1 : 0, duration: motion.fast, easing: Easing.out(Easing.cubic), useNativeDriver: motion.native }),
+    ])
+    transition.start()
+    return () => transition.stop()
+  }, [index, position, reduce, visible])
   const inner = Math.max(width - 8, 0)
   const slot = options.length ? inner / options.length : 0
   const translateX = position.interpolate({ inputRange: [0, Math.max(options.length - 1, 1)], outputRange: [0, slot * Math.max(options.length - 1, 1)] })
   return (
-    <View onLayout={(event) => setWidth(event.nativeEvent.layout.width)} style={[styles.segments, disabled && styles.segmentsLocked]}>
+    <View accessibilityRole="tablist" onLayout={(event) => setWidth(event.nativeEvent.layout.width)} style={[styles.segments, disabled && styles.segmentsLocked]}>
       {slot ? (
         <Animated.View
           pointerEvents="none"
@@ -231,7 +257,7 @@ export function SlidingSegment<T extends string>({
         />
       ) : null}
       {options.map((option) => (
-        <Pressable key={option} disabled={disabled} style={[styles.segment, compact && styles.segmentCompact]} onPress={() => onChange(option)}>
+        <Pressable key={option} accessibilityRole="tab" accessibilityState={{ selected: option === value, disabled }} disabled={disabled} style={[styles.segment, compact && styles.segmentCompact]} onPress={() => onChange(option)}>
           {render(option, option === value)}
         </Pressable>
       ))}
@@ -240,19 +266,20 @@ export function SlidingSegment<T extends string>({
 }
 
 const styles = StyleSheet.create({
+  pressed: { opacity: 0.72 },
   pressFill: { flexGrow: 1 },
   skeleton: { backgroundColor: colors.lineSoft, overflow: 'hidden' },
   skeletonDark: { backgroundColor: colors.darkLift },
   track: { width: '100%', backgroundColor: colors.lineSoft, overflow: 'hidden' },
   fill: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: colors.navy },
-  segments: { flexDirection: 'row', backgroundColor: colors.fill, borderRadius: 14, padding: 4 },
+  segments: { flexDirection: 'row', backgroundColor: colors.lineSoft, borderRadius: 12, padding: 3 },
   segmentsLocked: { opacity: 0.7 },
   thumb: {
     position: 'absolute',
-    top: 4,
-    bottom: 4,
+    top: 3,
+    bottom: 3,
     left: 4,
-    borderRadius: 10,
+    borderRadius: 9,
     backgroundColor: colors.navy,
     shadowColor: colors.navy,
     shadowOpacity: 0.3,
@@ -260,7 +287,7 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 4 },
     elevation: 3,
   },
-  thumbCompact: { backgroundColor: colors.white, shadowOpacity: 0.12 },
+  thumbCompact: { backgroundColor: colors.white, shadowColor: colors.navy, shadowOpacity: 0.08, shadowRadius: 3, shadowOffset: { width: 0, height: 1 }, elevation: 1 },
   toggle: { width: 48, height: 28, borderRadius: 14, backgroundColor: colors.line, padding: 3, justifyContent: 'center' },
   toggleOn: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, borderRadius: 14, backgroundColor: colors.navy },
   toggleThumb: {
@@ -274,6 +301,6 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 1 },
     elevation: 2,
   },
-  segment: { flex: 1, minHeight: 36, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 6 },
-  segmentCompact: { minHeight: 34 },
+  segment: { flex: 1, minHeight: 44, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 8 },
+  segmentCompact: { minHeight: 48, paddingHorizontal: 8 },
 })

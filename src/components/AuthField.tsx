@@ -1,14 +1,16 @@
 import { useState, type ReactNode, type Ref } from 'react'
 import { Platform, StyleSheet, Text, TextInput, View, type TextInputInstance, type TextInputProps } from 'react-native'
 import type { LucideIcon } from 'lucide-react-native'
-import { colors, font, radius, shadowSoft } from '../theme'
+import { colors, font, radius } from '../theme'
 
 export function AuthField({
   label,
   labelAction,
   error,
+  hint,
   icon: Glyph,
   trailing,
+  variant = 'default',
   value,
   ref,
   onFocus,
@@ -20,50 +22,43 @@ export function AuthField({
   /** Ação à direita do rótulo (ex.: Esqueceu a senha?). */
   labelAction?: ReactNode
   error?: string
+  hint?: string
   icon?: LucideIcon
   trailing?: ReactNode
+  variant?: 'default' | 'login'
   ref?: Ref<TextInputInstance>
 }) {
   const [focused, setFocused] = useState(false)
   const invalid = Boolean(error)
+  const login = variant === 'login'
   const iconColor = invalid ? colors.danger : focused ? colors.navy : colors.muted
 
   return (
-    <View style={styles.field}>
-      <View style={styles.labelRow}>
-        <Text style={[styles.label, focused && styles.labelOn, invalid && styles.labelError]}>{label}</Text>
+    <View style={!login && styles.field}>
+      <View style={[styles.labelRow, login && styles.loginLabelRow]}>
+        <Text style={[styles.label, login && styles.loginLabel, focused && styles.labelOn, invalid && styles.labelError]}>{label}</Text>
         {labelAction}
       </View>
-      <View style={[styles.shell, focused && styles.shellOn, invalid && styles.shellError]}>
-        {Glyph ? <Glyph color={iconColor} size={18} strokeWidth={2.15} /> : null}
-        <TextInput
-          ref={ref}
-          accessibilityHint={error}
-          accessibilityLabel={label}
-          cursorColor={colors.navy}
-          placeholder={placeholder}
-          placeholderTextColor={colors.faint}
-          selectionColor={colors.navy}
-          style={styles.input}
-          value={value}
-          {...props}
-          onBlur={(event) => {
-            setFocused(false)
-            onBlur?.(event)
-          }}
-          onFocus={(event) => {
-            setFocused(true)
-            onFocus?.(event)
-          }}
-        />
+      <View style={[
+        styles.shell,
+        login && styles.loginShell,
+        focused && styles.shellOn,
+        login && focused && styles.loginShellOn,
+        invalid && styles.shellError,
+        login && invalid && styles.loginShellError,
+      ]}>
+        {Glyph && !login ? <Glyph color={iconColor} size={18} strokeWidth={2.15} /> : null}
+        <TextInput          ref={ref}          accessibilityHint={error || hint}          accessibilityLabel={label}          cursorColor={colors.navy}          placeholder={placeholder}          placeholderTextColor={colors.muted}          selectionColor={colors.navy}          style={[styles.input, login && styles.loginInput]}          underlineColorAndroid={login ? 'transparent' : undefined}          value={value}          {...props}          onBlur={(event) => {            setFocused(false)            onBlur?.(event)          }}          onFocus={(event) => {            setFocused(true)            onFocus?.(event)          }}        />
         {trailing}
       </View>
       {error ? (
         <Text accessibilityLiveRegion="polite" style={styles.errorText}>
           {error}
         </Text>
+      ) : hint ? (
+        <Text style={[styles.errorText, styles.hintText]}>{hint}</Text>
       ) : (
-        <View style={styles.errorSlot} />
+        !login && <View style={styles.errorSlot} />
       )}
     </View>
   )
@@ -88,27 +83,45 @@ const styles = StyleSheet.create({
   },
   labelOn: { color: colors.navy },
   labelError: { color: colors.danger },
+  loginLabelRow: { marginBottom: 6 },
+  loginLabel: { color: colors.navy, fontFamily: font.bold, fontSize: 15, marginLeft: 0 },
   shell: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
     minHeight: 56,
-    borderRadius: radius.lg,
-    paddingLeft: 16,
+    borderRadius: radius.sm,
+    paddingLeft: 12,
     paddingRight: 10,
-    backgroundColor: colors.white,
-    borderWidth: 1.5,
-    borderColor: colors.line,
-    ...shadowSoft,
+    backgroundColor: colors.navyMist,
+    borderWidth: 0,
+    borderBottomWidth: 2,
+    borderBottomColor: colors.line,
   },
   shellOn: {
-    borderColor: colors.navy,
-    backgroundColor: colors.white,
+    borderBottomColor: colors.navy,
+    backgroundColor: colors.navyMist,
   },
+  loginShell: {
+    minHeight: 56,
+    borderRadius: radius.sm,
+    borderWidth: 0,
+    borderBottomWidth: 2,
+    borderBottomColor: colors.line,
+    backgroundColor: colors.navyMist,
+    gap: 0,
+    paddingLeft: 12,
+    paddingRight: 10,
+    shadowOpacity: 0,
+    elevation: 0,
+  },
+  loginInput: { minHeight: 52, minWidth: 0, paddingVertical: 10, paddingRight: 0, fontSize: 16 },
+  loginShellOn: { borderBottomColor: colors.navy, backgroundColor: colors.navyMist },
   shellError: {
-    backgroundColor: colors.dangerSoft,
-    borderColor: colors.danger,
+    backgroundColor: colors.navyMist,
+    borderBottomColor: colors.danger,
   },
+  loginShellError: { borderBottomColor: colors.danger, backgroundColor: colors.navyMist },
   input: {
     flex: 1,
     color: colors.ink,
@@ -127,5 +140,6 @@ const styles = StyleSheet.create({
     marginTop: 8,
     marginLeft: 4,
   },
+  hintText: { color: colors.muted },
   errorSlot: { height: 24 },
 })

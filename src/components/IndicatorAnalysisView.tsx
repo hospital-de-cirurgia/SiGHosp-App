@@ -1,6 +1,6 @@
 import { memo, useMemo, useState } from 'react'
-import { StyleSheet, Text, View } from 'react-native'
-import { Building2, Flag } from 'lucide-react-native'
+import { Pressable, StyleSheet, Text, View } from 'react-native'
+import { Building2, ChevronDown, ChevronRight, Flag } from 'lucide-react-native'
 import Svg, { Circle, Line, Path, Text as SvgText } from 'react-native-svg'
 import {
   formatRate,
@@ -9,16 +9,17 @@ import {
   type AnalysisGoal,
   type IndicatorAnalysisData,
   type MonthTally,
+  type Tally,
 } from '../api/dashboards'
 import { formatRange } from './DateRange'
-import { AnalysisBodySkeleton } from './DashboardLoading'
 import { GoalFlag } from './GoalFlag'
 import { KpiHero } from './KpiHero'
 import { RankBars } from './RankBars'
-import { Choice } from './ui'
+import { MultipleChoice } from './ui'
 import { colors, font, radius, shadowSoft } from '../theme'
+import { useLayout } from '../layout'
 
-export type AnalysisFilter = { sector: string; goal: string }
+export type AnalysisFilter = { sectors: string[]; goals: string[] }
 
 type Props = {
   data: IndicatorAnalysisData
@@ -28,32 +29,32 @@ type Props = {
 }
 
 export function IndicatorAnalysisView({ data, busy, filter, onFilter }: Props) {
+  const { innerWidth, fontScale } = useLayout()
+  const sideBySide = innerWidth >= 800 * Math.max(1, fontScale)
+  const [expandedIndicator, setExpandedIndicator] = useState('')
   const sectors = Array.isArray(data.sectors) ? data.sectors : []
   const goals = Array.isArray(data.goals) ? data.goals : []
   const goalOpts = Array.isArray(data.goal_options) ? data.goal_options : []
   const bySector = Array.isArray(data.by_sector) ? data.by_sector : []
   const history = Array.isArray(data.history) ? data.history : []
   const sectorOptions = useMemo(
-    () => [{ value: '', label: 'Todos os setores' }, ...sectors.map((sector) => ({ value: String(sector.id), label: sector.name }))],
+    () => sectors.map((sector) => ({ value: String(sector.id), label: sector.name })),
     [sectors],
   )
   const goalOptions = useMemo(
-    () => [{ value: '', label: 'Todas as metas' }, ...goalOpts.map((goal) => ({ value: goal.key, label: goal.short }))],
+    () => goalOpts.map((goal) => ({ value: goal.key, label: goal.short })),
     [goalOpts],
   )
   const scopedGoals = useMemo(
-    () => (filter.goal ? goals.filter((goal) => goal.key === filter.goal) : goals),
-    [goals, filter.goal],
+    () => (filter.goals.length ? goals.filter((goal) => filter.goals.includes(goal.key)) : goals),
+    [goals, filter.goals],
   )
-  const focusedGoal = filter.goal ? (scopedGoals[0] ?? null) : goals.length === 1 ? goals[0] : null
-  const heroSummary =
-    filter.goal && focusedGoal
-      ? { yes: focusedGoal.yes, no: focusedGoal.no, na: focusedGoal.na, rate: focusedGoal.rate }
-      : data.summary
-  const sectorSource = filter.goal && focusedGoal ? (Array.isArray(focusedGoal.sectors) ? focusedGoal.sectors : []) : bySector
+  const focusedGoal = filter.goals.length === 1 ? (scopedGoals[0] ?? null) : !filter.goals.length && goals.length === 1 ? goals[0] : null
+  const heroSummary = filter.goals.length ? sumGoalTallies(scopedGoals) : data.summary
+  const sectorSource = filter.goals.length ? sumGoalSectors(scopedGoals) : bySector
   const trend = useMemo(
-    () => (filter.goal ? buildTrend(scopedGoals) : overallTrend(history)),
-    [history, filter.goal, scopedGoals],
+    () => (filter.goals.length ? buildTrend(scopedGoals) : overallTrend(history)),
+    [history, filter.goals, scopedGoals],
   )
   const sectorRows = sectorSource
     .filter((sector) => sector.yes + sector.no > 0 && sector.rate != null)
@@ -65,7 +66,7 @@ export function IndicatorAnalysisView({ data, busy, filter, onFilter }: Props) {
       base: sector.yes + sector.no,
     }))
   const metaRows = scopedGoals
-    .filter((goal) => goal.yes + goal.no > 0 && goal.rate != null)
+    .filter((goal) => goal.kind !== 'risk' && goal.yes + goal.no > 0 && goal.rate != null)
     .map((goal) => ({
       key: goal.key,
       label: goalTitle(goal),
@@ -79,12 +80,10 @@ export function IndicatorAnalysisView({ data, busy, filter, onFilter }: Props) {
   return (
     <View>
       <View style={styles.filters}>
-        <Choice icon={Building2} options={sectorOptions} placeholder="Todos os setores" title="Qual setor?" value={filter.sector} variant="chip" onChange={(sector) => onFilter({ ...filter, sector })} />
+        <MultipleChoice icon={Building2} options={sectorOptions} placeholder="Todos os setores" title="Qual setor?" values={filter.sectors} variant="chip" onChange={(sectors) => onFilter({ ...filter, sectors })} />
       </View>
 
-      {busy ? (
-        <AnalysisBodySkeleton />
-      ) : (
+      {(
         <>
           <KpiHero
             evaluations={data.evaluations}
@@ -93,8 +92,8 @@ export function IndicatorAnalysisView({ data, busy, filter, onFilter }: Props) {
             title="Conformidade"
           />
 
-          <View style={styles.split}>
-            <View style={styles.card}>
+          <View style={[styles.split, sideBySide && styles.splitWide]}>
+            <View style={[styles.card, sideBySide && styles.splitCard]}>
               <View style={styles.cardHead}>
                 <Text style={styles.cardTitle}>Conformidade por mês</Text>
                 {focusedGoal ? <GoalFlag goal={focusedGoal} rate={focusedGoal.rate} withTarget /> : null}
@@ -102,7 +101,7 @@ export function IndicatorAnalysisView({ data, busy, filter, onFilter }: Props) {
               {trend ? <ConformityTrend points={trend.points} /> : <Text style={styles.empty}>Nenhuma conformidade mensal no período.</Text>}
             </View>
 
-            <View style={styles.card}>
+            <View style={[styles.card, sideBySide && styles.splitCard]}>
               <View style={styles.cardHead}>
                 <Text style={styles.cardTitle}>Conformidade por setor</Text>
                 {focusedGoal ? <GoalFlag goal={focusedGoal} rate={focusedGoal.rate} withTarget /> : null}
@@ -115,7 +114,7 @@ export function IndicatorAnalysisView({ data, busy, filter, onFilter }: Props) {
             </View>
           </View>
 
-          {metaRows.length > 0 && !filter.goal ? (
+          {metaRows.length > 0 && !filter.goals.length ? (
             <View style={styles.card}>
               <Text style={styles.cardTitle}>Conformidade por meta</Text>
               <RankBars color={colors.navy} rows={metaRows} />
@@ -125,36 +124,65 @@ export function IndicatorAnalysisView({ data, busy, filter, onFilter }: Props) {
           <View style={[styles.card, styles.tableCard]}>
             <View style={styles.tableToolbar}>
               <View style={styles.tableToolbarCopy}>
-                <Text style={styles.tableToolbarTitle}>Detalhe por meta</Text>
+                <Text style={styles.tableToolbarTitle}>Detalhamento dos indicadores</Text>
                 {focusedGoal ? <GoalFlag goal={focusedGoal} rate={focusedGoal.rate} withTarget /> : null}
               </View>
-              <Choice
+              <MultipleChoice
                 icon={Flag}
                 options={goalOptions}
-                placeholder="Todas as metas"
-                title="Qual meta?"
-                value={filter.goal}
+                placeholder="Metas e riscos"
+                title="Qual indicador?"
+                values={filter.goals}
                 variant="chip"
-                onChange={(goal) => onFilter({ ...filter, goal })}
+                onChange={(goals) => {
+                  setExpandedIndicator(goals.length === 1 ? goals[0] : '')
+                  onFilter({ ...filter, goals })
+                }}
               />
             </View>
             {scopedGoals.length === 0 ? (
-              <Text style={[styles.empty, styles.tableEmpty]}>Nenhuma meta com resposta no período.</Text>
+              <Text style={[styles.empty, styles.tableEmpty]}>Nenhum indicador disponível no período.</Text>
             ) : (
               <View>
                 <View style={[styles.tableRow, styles.tableHead]}>
-                  <Text numberOfLines={2} style={[styles.tableMeta, styles.tableHeadText]}>Meta</Text>
+                  <Text numberOfLines={2} style={[styles.tableMeta, styles.tableHeadText]}>Indicador</Text>
                   <Text numberOfLines={1} style={[styles.tableNum, styles.tableHeadText]}>C</Text>
                   <Text numberOfLines={1} style={[styles.tableNum, styles.tableHeadText]}>NC</Text>
                   <Text numberOfLines={1} style={[styles.tableNum, styles.tableHeadText]}>N/A</Text>
                   <Text numberOfLines={1} style={[styles.tableNum, styles.tableHeadText]}>Tot.</Text>
                   <Text numberOfLines={2} style={[styles.tablePct, styles.tableHeadText]}>%</Text>
                 </View>
-                {scopedGoals.map((goal, index) => (
-                  <TableRow key={goal.key} goal={goal} zebra={index % 2 === 1} />
-                ))}
+                {scopedGoals.map((goal, index) => {
+                  const expanded = expandedIndicator === goal.key
+                  const questions = goal.question_details ?? []
+                  const zebra = index % 2 === 1
+                  return (
+                    <View key={goal.key}>
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityState={{ expanded }}
+                        style={({ pressed }) => pressed && styles.groupPressed}
+                        onPress={() => setExpandedIndicator((current) => current === goal.key ? '' : goal.key)}
+                      >
+                        <TableRow goal={goal} expanded={expanded} zebra={zebra} />
+                      </Pressable>
+                      {expanded ? (
+                        <View style={styles.questionGroup}>
+                          {questions.length === 0 ? (
+                            <Text style={[styles.empty, styles.tableEmpty]}>Nenhuma pergunta disponível para este indicador.</Text>
+                          ) : questions.map((question) => (
+                            <View key={question.id} style={styles.questionRow}>
+                              <Text style={styles.questionText}>{question.text}</Text>
+                              <QuestionMetrics tally={question} />
+                            </View>
+                          ))}
+                        </View>
+                      ) : null}
+                    </View>
+                  )
+                })}
                 {scopedGoals.length > 1 ? (
-                  <TableRow goal={{ key: 'total', short: 'Total', name: 'Total', in_overall: true, yes: total.yes, no: total.no, na: total.na, rate: total.rate, months: [], sectors: [] }} total />
+                  <TableRow goal={{ ...total, short: 'Total geral' }} total />
                 ) : null}
               </View>
             )}
@@ -179,6 +207,28 @@ function overallTrend(history: MonthTally[] | undefined): { points: TrendPoint[]
   const points = history.map((item) => ({ month: item.month, rate: item.rate }))
   if (!points.some((point) => point.rate != null)) return null
   return { points }
+}
+
+function sumGoalTallies(goals: AnalysisGoal[]): Tally {
+  const tally = goals.reduce((sum, goal) => ({ yes: sum.yes + goal.yes, no: sum.no + goal.no, na: sum.na + goal.na }), { yes: 0, no: 0, na: 0 })
+  const base = tally.yes + tally.no
+  return { ...tally, rate: base ? Math.round((tally.yes * 1000) / base) / 10 : null }
+}
+
+function sumGoalSectors(goals: AnalysisGoal[]) {
+  const sectors = new Map<string, { id: number | null; name: string; yes: number; no: number; na: number }>()
+  goals.forEach((goal) => goal.sectors.forEach((sector) => {
+    const key = String(sector.id ?? 'none')
+    const current = sectors.get(key) ?? { id: sector.id, name: sector.name, yes: 0, no: 0, na: 0 }
+    current.yes += sector.yes
+    current.no += sector.no
+    current.na += sector.na
+    sectors.set(key, current)
+  }))
+  return [...sectors.values()].map((sector) => {
+    const base = sector.yes + sector.no
+    return { ...sector, rate: base ? Math.round((sector.yes * 1000) / base) / 10 : null }
+  })
 }
 
 function buildTrend(goals: AnalysisGoal[]): { points: TrendPoint[] } | null {
@@ -332,14 +382,41 @@ function ConformityTrend({ points }: { points: TrendPoint[] }) {
   )
 }
 
-const TableRow = memo(function TableRow({ goal, zebra = false, total = false }: { goal: AnalysisGoal; zebra?: boolean; total?: boolean }) {
+function QuestionMetrics({ tally }: { tally: Tally }) {
+  const metrics = [
+    { label: 'C', value: tally.yes.toLocaleString('pt-BR') },
+    { label: 'NC', value: tally.no.toLocaleString('pt-BR') },
+    { label: 'N/A', value: tally.na.toLocaleString('pt-BR') },
+    { label: 'Total', value: (tally.yes + tally.no + tally.na).toLocaleString('pt-BR') },
+    { label: '%', value: formatRate(tally.rate) },
+  ]
+  return (
+    <View style={styles.questionMetrics}>
+      {metrics.map(({ label, value }) => (
+        <View key={label} style={styles.questionMetric}>
+          <Text style={styles.questionMetricLabel}>{label}</Text>
+          <Text adjustsFontSizeToFit minimumFontScale={0.75} numberOfLines={1} style={styles.questionMetricValue}>{value}</Text>
+        </View>
+      ))}
+    </View>
+  )
+}
+
+const TableRow = memo(function TableRow({ goal, zebra = false, total = false, expanded }: {
+  goal: Tally & { short: string }
+  zebra?: boolean
+  total?: boolean
+  expanded?: boolean
+}) {
   const answers = goal.yes + goal.no + goal.na
   const cell = [styles.tableNum, total && styles.tableTotalText]
+  const Chevron = expanded ? ChevronDown : ChevronRight
   return (
     <View style={[styles.tableRow, zebra && styles.tableZebra, total && styles.tableTotal]}>
-      <Text numberOfLines={2} style={[styles.tableMeta, total && styles.tableTotalText]}>
-        {total ? 'Total' : goal.short}
-      </Text>
+      <View style={styles.tableLabel}>
+        {expanded !== undefined ? <Chevron color={colors.navy} size={14} /> : null}
+        <Text style={[styles.tableLabelText, total && styles.tableTotalText]}>{goal.short}</Text>
+      </View>
       <Text adjustsFontSizeToFit minimumFontScale={0.75} numberOfLines={1} style={cell}>{goal.yes.toLocaleString('pt-BR')}</Text>
       <Text adjustsFontSizeToFit minimumFontScale={0.75} numberOfLines={1} style={cell}>{goal.no.toLocaleString('pt-BR')}</Text>
       <Text adjustsFontSizeToFit minimumFontScale={0.75} numberOfLines={1} style={cell}>{goal.na.toLocaleString('pt-BR')}</Text>
@@ -354,6 +431,8 @@ const TABULAR = { fontVariant: ['tabular-nums' as const] }
 const styles = StyleSheet.create({
   filters: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 16 },
   split: { gap: 12, marginTop: 16 },
+  splitWide: { flexDirection: 'row', alignItems: 'flex-start' },
+  splitCard: { flex: 1, minWidth: 0 },
   card: {
     backgroundColor: colors.white,
     borderRadius: radius.lg,
@@ -379,12 +458,22 @@ const styles = StyleSheet.create({
   },
   tableToolbarCopy: { flex: 1, minWidth: 0, gap: 6 },
   tableToolbarTitle: { color: colors.ink, fontFamily: font.bold, fontSize: 15, lineHeight: 20 },
+  groupPressed: { opacity: 0.65 },
+  questionGroup: { backgroundColor: colors.navyMist, paddingHorizontal: 12 },
+  questionRow: { paddingVertical: 12, gap: 8, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.line },
+  questionText: { color: colors.ink, fontFamily: font.semibold, fontSize: 14, lineHeight: 20 },
+  questionMetrics: { flexDirection: 'row', gap: 6 },
+  questionMetric: { flex: 1, minWidth: 0 },
+  questionMetricLabel: { color: colors.muted, fontFamily: font.semibold, fontSize: 11 },
+  questionMetricValue: { color: colors.ink, fontFamily: font.bold, fontSize: 13, ...TABULAR },
   tableEmpty: { padding: 16 },
   tableRow: { flexDirection: 'row', alignItems: 'center', minHeight: 44, backgroundColor: colors.white },
   tableHead: { minHeight: 36, backgroundColor: colors.navy },
   tableZebra: { backgroundColor: colors.page },
   tableTotal: { backgroundColor: colors.navyMist, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.line },
   tableMeta: { flex: 1.5, minWidth: 0, color: colors.ink, fontFamily: font.semibold, fontSize: 12, lineHeight: 16, paddingHorizontal: 10, paddingVertical: 8 },
+  tableLabel: { flex: 1.5, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 8, paddingVertical: 8 },
+  tableLabelText: { flex: 1, minWidth: 0, color: colors.ink, fontFamily: font.semibold, fontSize: 12, lineHeight: 16 },
   tableNum: { flex: 1, minWidth: 0, textAlign: 'right', color: colors.ink, fontFamily: font.medium, fontSize: 11, lineHeight: 14, paddingRight: 6, ...TABULAR },
   tablePct: { flex: 1, minWidth: 0, textAlign: 'right', color: colors.ink, fontFamily: font.bold, fontSize: 11, lineHeight: 14, paddingRight: 8, ...TABULAR },
   tableHeadText: { color: colors.white, fontFamily: font.bold, fontSize: 10, lineHeight: 13 },

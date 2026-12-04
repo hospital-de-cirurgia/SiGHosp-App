@@ -1,58 +1,63 @@
 import { useCallback, useRef, useState } from 'react'
-import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useFocusEffect, useNavigation } from '@react-navigation/native'
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack'
-import { ChevronRight, Layers, LayoutDashboard } from 'lucide-react-native'
-import type { DashboardSummary } from '../api/dashboards'
+import { ChevronRight, LayoutDashboard } from 'lucide-react-native'
+import { dashboardDisplayName, type DashboardSummary } from '../api/dashboards'
 import { errorText } from '../api/client'
 import { plural } from '../api/types'
 import { useAuth } from '../auth/AuthProvider'
-import { AppChrome, AppChromeBody } from '../components/AppChrome'
+import { AppChromeBody } from '../components/AppChrome'
 import { DashboardHeader } from '../components/DashboardHeader'
-import { GeralSkeleton } from '../components/DashboardLoading'
-import { PressableScale, Skeleton } from '../components/motion'
+import { DashboardCardIcon } from '../components/DashboardCardIcon'
+import { PullRefreshControl } from '../components/PullRefreshIndicator'
+import { PressableScale } from '../components/motion'
 import { AlertBox, EmptyState, useStatusBar } from '../components/ui'
-import { cellWidth, contentFrame, useLayout } from '../layout'
+import { cellWidth, useLayout } from '../layout'
 import { DASHBOARDS_KEY, ensureDashboards, peekEntry, reloadDashboards } from '../modules/entry'
 import type { DashboardsStack } from '../navigation/types'
 import { colors, font, radius, shadowSoft } from '../theme'
+import { LoadingDots } from '../components/LoadingDots'
 
 type Nav = NativeStackNavigationProp<DashboardsStack, 'DashboardsHome'>
+const GRID_GAP = 16
+
+function dashboardDescription(dashboard: DashboardSummary): string {
+  const name = dashboard.name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleUpperCase('pt-BR')
+  if (name.includes('NSP') || name.includes('NUCLEO DE SEGURANCA DO PACIENTE')) {
+    return 'Acompanhe ações e indicadores para fortalecer a segurança do paciente e reduzir riscos no cuidado.'
+  }
+  if (name.includes('SCIH')) {
+    return 'Monitore práticas e indicadores de prevenção e controle das infecções relacionadas à assistência à saúde.'
+  }
+  return dashboard.description || 'Acompanhe indicadores e auditorias para apoiar a qualidade do cuidado.'
+}
 
 export function DashboardsHomeScreen() {
   const insets = useSafeAreaInsets()
   const navigation = useNavigation<Nav>()
   const layout = useLayout()
-  const { leaveModule, modules, selectedModule } = useAuth()
-  const moduleName = modules.find((item) => item.id === selectedModule)?.name ?? 'Dashboards'
-  const cols = layout.isTablet ? 2 : 1
-  const cardWidth = cellWidth(layout.innerWidth, cols, 12)
+  const { leaveModule } = useAuth()
+  const cardWidth = cellWidth(layout.innerWidth, layout.listColumns, GRID_GAP)
   const cachedList = peekEntry<DashboardSummary[]>(DASHBOARDS_KEY)
   const [dashboards, setDashboards] = useState<DashboardSummary[]>(cachedList ?? [])
-  const [phase, setPhase] = useState<'enter' | 'ready'>(cachedList && cachedList.length !== 1 ? 'ready' : 'enter')
   const [loading, setLoading] = useState(!cachedList)
   const [refreshing, setRefreshing] = useState(false)
   const [error, setError] = useState('')
   const loaded = useRef(Boolean(cachedList && cachedList.length !== 1))
-  useStatusBar(phase === 'enter' ? 'light' : 'dark')
+  useStatusBar('light')
 
   const load = useCallback(async (mode: 'focus' | 'refresh' = 'focus') => {
     if (mode === 'refresh') setRefreshing(true)
     else if (!loaded.current) setLoading(true)
     try {
       const list = mode === 'refresh' ? await reloadDashboards() : await ensureDashboards()
-      if (!loaded.current && list.length === 1) {
-        navigation.replace('Dashboard', { id: list[0].id, name: list[0].name, direct: true })
-        return
-      }
       setDashboards(list)
       setError('')
       loaded.current = true
-      setPhase('ready')
     } catch (caught) {
       setError(errorText(caught))
-      setPhase('ready')
     } finally {
       setLoading(false)
       setRefreshing(false)
@@ -65,34 +70,25 @@ export function DashboardsHomeScreen() {
     }, [load]),
   )
 
-  if (phase === 'enter') {
-    return <DashboardArrival onSwitchModule={() => void leaveModule()} />
-  }
-
   return (
-    <ScrollView
-      style={styles.page}
-      contentContainerStyle={{ paddingBottom: insets.bottom + 40 }}
-      refreshControl={<RefreshControl refreshing={refreshing} tintColor={colors.navy} colors={[colors.navy]} onRefresh={() => void load('refresh')} />}
-      showsVerticalScrollIndicator={false}
-    >
-      <AppChrome
-        status={loading ? '' : plural(dashboards.length, 'painel disponível', 'painéis disponíveis')}
-        title={moduleName}
-        right={
-          <PressableScale
-            accessibilityHint="Volta para a lista de módulos"
-            accessibilityLabel="Trocar módulo"
-            accessibilityRole="button"
-            hitSlop={4}
-            style={styles.switchBtn}
-            onPress={() => void leaveModule()}
-          >
-            <Layers color={colors.navy} size={18} strokeWidth={2.2} />
-          </PressableScale>
-        }
+    <View style={styles.page}>
+      <DashboardHeader
+        subtitle={loading ? 'Carregando painéis…' : plural(dashboards.length, 'painel disponível', 'painéis disponíveis')}
+        title="Dashboards"
+        busy={loading || refreshing}
+        showBack={false}
+        tabs={[]}
+        tabKey=""
+        onSwitchModule={() => void leaveModule()}
+        onTab={() => undefined}
       />
-      <AppChromeBody>
+      <View style={styles.sheet}>
+        <ScrollView
+          contentContainerStyle={{ flexGrow: 1, paddingBottom: insets.bottom + 40 }}
+          refreshControl={<PullRefreshControl refreshing={refreshing} onRefresh={() => void load('refresh')} />}
+          showsVerticalScrollIndicator={false}
+        >
+        <AppChromeBody>
         {error ? (
           <View style={styles.alert}>
             <AlertBox tone="error" message={error} />
@@ -103,16 +99,8 @@ export function DashboardsHomeScreen() {
         ) : null}
 
         {loading ? (
-          <View style={styles.grid}>
-            {[0, 1].map((index) => (
-              <View key={index} style={[styles.card, { width: cardWidth }]}>
-                <Skeleton height={40} radius={12} width={40} />
-                <View style={styles.cardCopy}>
-                  <Skeleton height={16} width="80%" />
-                  <Skeleton height={12} style={styles.skelGap} width="40%" />
-                </View>
-              </View>
-            ))}
+          <View style={styles.loadingState}>
+            <LoadingDots label="Carregando dashboards" size="regular" />
           </View>
         ) : dashboards.length === 0 && !error ? (
           <EmptyState
@@ -125,80 +113,67 @@ export function DashboardsHomeScreen() {
             {dashboards.map((dashboard) => (
                 <PressableScale
                   key={dashboard.id}
-                  accessibilityLabel={`${dashboard.name}, ${plural(dashboard.tabs.length, 'aba', 'abas')}`}
+                  accessibilityLabel={`Abrir ${dashboardDisplayName(dashboard.name)}, ${plural(dashboard.tabs.length, 'aba', 'abas')}`}
                   accessibilityRole="button"
+                  accessibilityHint="Abre os indicadores deste painel"
                   scaleTo={0.98}
                   style={[styles.card, { width: cardWidth }]}
-                  onPress={() => navigation.navigate('Dashboard', { id: dashboard.id, name: dashboard.name })}
+                  onPress={() => navigation.navigate('Dashboard', { id: dashboard.id, name: dashboardDisplayName(dashboard.name) })}
                 >
-                  <View style={styles.avatar}>
-                    <LayoutDashboard color={colors.navy} size={20} strokeWidth={2} />
+                  <View style={styles.cardTop}>
+                    <View style={styles.avatar}>
+                      <DashboardCardIcon dashboardName={dashboard.name} />
+                    </View>
+                    <View style={styles.countPill}>
+                      <Text style={styles.cardCount}>{plural(dashboard.tabs.length, 'aba', 'abas')}</Text>
+                    </View>
                   </View>
                   <View style={styles.cardCopy}>
                     <Text numberOfLines={2} style={styles.cardTitle}>
-                      {dashboard.name}
+                      {dashboardDisplayName(dashboard.name)}
                     </Text>
-                    <Text numberOfLines={1} style={styles.cardMeta}>
-                      {(dashboard.tabs ?? []).map((tab) => tab.name).join(' · ') || 'Sem abas'}
-                    </Text>
+                    <Text numberOfLines={2} style={styles.cardMeta}>{dashboardDescription(dashboard)}</Text>
                   </View>
-                  <ChevronRight color={colors.faint} size={18} strokeWidth={2.2} />
+                  <View style={styles.cardFooter}>
+                    <Text style={styles.openText}>Ver indicadores</Text>
+                    <View style={styles.openIcon}><ChevronRight color={colors.white} size={16} strokeWidth={2.5} /></View>
+                  </View>
                 </PressableScale>
             ))}
           </View>
         )}
-      </AppChromeBody>
-    </ScrollView>
-  )
-}
-
-function DashboardArrival({ onSwitchModule }: { onSwitchModule: () => void }) {
-  const layout = useLayout()
-  return (
-    <View style={styles.page}>
-      <DashboardHeader busy={false} showBack={false} subtitle="" tabKey="" tabs={[]} onRefresh={() => undefined} onSwitchModule={onSwitchModule} onTab={() => undefined} />
-      <ScrollView contentContainerStyle={styles.arrival} showsVerticalScrollIndicator={false}>
-        <View style={contentFrame(layout)}>
-          <GeralSkeleton />
-        </View>
-      </ScrollView>
+        </AppChromeBody>
+        </ScrollView>
+      </View>
     </View>
   )
 }
 
 const styles = StyleSheet.create({
   page: { flex: 1, backgroundColor: colors.page },
-  arrival: { paddingTop: 16, paddingBottom: 48 },
-  switchBtn: {
-    width: 44,
-    height: 44,
-    borderRadius: 14,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: colors.fill,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.line,
-  },
+  sheet: { flexGrow: 1, minHeight: '100%', marginTop: -20, paddingTop: 18, backgroundColor: colors.page, borderTopLeftRadius: 24, borderTopRightRadius: 24, overflow: 'hidden' },
   alert: { gap: 8, marginBottom: 12 },
   retry: { alignSelf: 'flex-start', paddingVertical: 6, paddingHorizontal: 2 },
   retryText: { color: colors.navy, fontFamily: font.bold, fontSize: 13 },
-  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12, marginTop: 4 },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: GRID_GAP, marginTop: 20 },
+  loadingState: { alignItems: 'center', justifyContent: 'center', minHeight: 112, marginTop: 12 },
   card: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    minHeight: 76,
-    backgroundColor: colors.white,
-    borderRadius: radius.lg,
-    paddingVertical: 14,
-    paddingHorizontal: 14,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.line,
     ...shadowSoft,
+    backgroundColor: colors.white,
+    borderWidth: 1,
+    borderColor: colors.lineSoft,
+    borderRadius: 20,
+    gap: 12,
+    padding: 16,
   },
-  avatar: { width: 40, height: 40, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.navySoft },
-  cardCopy: { flex: 1, minWidth: 0 },
-  cardTitle: { color: colors.ink, fontFamily: font.bold, fontSize: 15, lineHeight: 20 },
-  cardMeta: { color: colors.muted, fontFamily: font.medium, fontSize: 12, marginTop: 3 },
-  skelGap: { marginTop: 8 },
+  cardTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  countPill: { paddingHorizontal: 10, paddingVertical: 6, borderRadius: radius.pill, backgroundColor: colors.navySoft },
+  cardCount: { color: colors.navy, fontFamily: font.semibold, fontSize: 12 },
+  avatar: { width: 44, height: 44, borderRadius: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.navySoft },
+  cardCopy: { minHeight: 78 },
+  cardTitle: { color: colors.ink, fontFamily: font.bold, fontSize: 19, lineHeight: 24 },
+  cardMeta: { color: colors.muted, fontFamily: font.regular, fontSize: 13, lineHeight: 18, marginTop: 5 },
+  cardFooter: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', borderTopWidth: 1, borderTopColor: colors.lineSoft, paddingTop: 10 },
+  openText: { color: colors.navy, fontFamily: font.bold, fontSize: 14 },
+  openIcon: { width: 28, height: 28, borderRadius: 14, backgroundColor: colors.navy, alignItems: 'center', justifyContent: 'center' },
 })

@@ -1,27 +1,35 @@
 import { useCallback, useRef, useState } from 'react'
-import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { useFocusEffect, useNavigation } from '@react-navigation/native'
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack'
-import { CalendarDays, ChevronRight, FilePenLine, FileText, Star } from 'lucide-react-native'
+import { FileText } from 'lucide-react-native'
 import { prefetchEvaluation } from '../api/evaluationCache'
-import { api, errorText } from '../api/client'
-import { type Evaluation } from '../api/types'
+import { errorText } from '../api/client'
+import { toggleEvaluationConfirmation, toggleEvaluationStar } from '../api/evaluationMutations'
+import { upper, type Evaluation } from '../api/types'
 import { useAuth } from '../auth/AuthProvider'
 import { can, PERMS } from '../auth/permissions'
 import { HomeEvaluationCard } from '../components/HomeEvaluationCard'
+import { EvaluationStatCards, type EvaluationStatKey } from '../components/EvaluationStatCards'
 import { HomeHeader, HomeHeaderSpacer, type HomeStatTarget, type HomeSummary } from '../components/HomeHeader'
+import { PullRefreshControl, PullRefreshIndicator } from '../components/PullRefreshIndicator'
 import { PressableScale, Skeleton } from '../components/motion'
-import { AlertBox, EmptyState, useStatusBar } from '../components/ui'
+import { AlertBox, EmptyState, PrimaryButton, useStatusBar } from '../components/ui'
+import { EvaluationSavedNotice } from '../components/EvaluationSavedNotice'
 import { cellWidth, useLayout } from '../layout'
 import { ensureOverview, OVERVIEW_KEY, peekEntry, reloadOverview } from '../modules/entry'
 import type { HomeStack } from '../navigation/types'
-import { FAB_CLEARANCE } from '../components/FloatingAction'
-import { colors, font, radius, shadowSoft } from '../theme'
+import { useModuleDockPadding } from '../navigation/moduleDock'
+import { colors, font, radius } from '../theme'
 
 type Overview = {
   recent: Evaluation[]
   last_draft: Evaluation | null
   summary: HomeSummary & { saved?: number; forms_active?: number; starred?: number }
+}
+
+function isOverview(overview: Overview | null | undefined): overview is Overview {
+  return Array.isArray(overview?.recent) && Boolean(overview?.summary)
 }
 
 function toSummary(overview: Overview): HomeSummary {
@@ -37,16 +45,20 @@ export function HomeScreen() {
   const { leaveModule, modules, selectedModule, user } = useAuth()
   const moduleName = modules.find((item) => item.id === selectedModule)?.name ?? 'Formulários'
   const canManage = can(user, PERMS.evaluationsManage)
+  const paddingBottom = useModuleDockPadding()
   const navigation = useNavigation<NativeStackNavigationProp<HomeStack>>()
   const cardWidth = cellWidth(layout.innerWidth, layout.listColumns, layout.listGap)
   const multiCol = layout.listColumns > 1
-  const cachedOverview = peekEntry<Overview>(OVERVIEW_KEY)
+  const cached = peekEntry<Overview>(OVERVIEW_KEY)
+  const cachedOverview = isOverview(cached) ? cached : null
   const [recent, setRecent] = useState<Evaluation[]>(cachedOverview?.recent ?? [])
+  const [lastDraft, setLastDraft] = useState<Evaluation | null>(cachedOverview?.last_draft ?? null)
   const [summary, setSummary] = useState<HomeSummary | null>(cachedOverview ? toSummary(cachedOverview) : null)
   const [loading, setLoading] = useState(!cachedOverview)
   const [refreshing, setRefreshing] = useState(false)
   const [error, setError] = useState('')
   const loaded = useRef(Boolean(cachedOverview))
+  const shortcutSequence = useRef(0)
   useStatusBar('light')
 
   const load = useCallback(async (mode: 'focus' | 'refresh' = 'focus') => {
@@ -54,7 +66,9 @@ export function HomeScreen() {
     else if (!loaded.current) setLoading(true)
     try {
       const overview = mode === 'refresh' ? await reloadOverview<Overview>() : await ensureOverview<Overview>()
+      if (!isOverview(overview)) throw new Error('A API retornou um resumo inválido para a tela inicial.')
       setRecent(overview.recent)
+      setLastDraft(overview.last_draft ?? null)
       setSummary(toSummary(overview))
       setError('')
       loaded.current = true
@@ -64,7 +78,7 @@ export function HomeScreen() {
       setLoading(false)
       setRefreshing(false)
     }
-  }, [])
+  }, [setLastDraft, setRecent])
 
   useFocusEffect(
     useCallback(() => {
@@ -72,20 +86,28 @@ export function HomeScreen() {
     }, [load]),
   )
 
-  function openList() {
-    navigation.getParent()?.navigate('Avaliacoes')
+  function openList(period: 'today' | 'all' = 'all', lens: 'all' | 'starred' = 'all') {
+    navigation.getParent()?.navigate('Avaliacoes', {
+      screen: 'EvaluationsList',
+      params: { lens, entry: { period, key: ++shortcutSequence.current } },
+    })
   }
 
   function openStat(target: HomeStatTarget) {
     if (target === 'Avaliacoes') {
-      navigation.getParent()?.navigate('Avaliacoes')
+      openList('today')
       return
     }
     if (target === 'Estrelas') {
-      navigation.getParent()?.navigate('Avaliacoes', { screen: 'EvaluationsList', params: { lens: 'starred' } })
+      openList('all', 'starred')
       return
     }
     navigation.getParent()?.navigate('Salvos', { screen: 'EvaluationsList', params: { slice: 'draft' } })
+  }
+
+  function openEvaluation(id: number) {
+    prefetchEvaluation(id)
+    navigation.navigate('EvaluationEditor', { id })
   }
 
   async function toggleStar(item: Evaluation) {
@@ -93,8 +115,8 @@ export function HomeScreen() {
     setRecent((current) => current.map((row) => (row.id === item.id ? { ...row, starred: next } : row)))
     setSummary((current) => (current ? { ...current, starred: Math.max(0, (current.starred ?? 0) + (next ? 1 : -1)) } : current))
     try {
-      const body = await api<{ data: Evaluation }>(`/api/v1/formularios/evaluations/${item.id}/star`, { method: 'POST' })
-      setRecent((current) => current.map((row) => (row.id === item.id ? { ...row, ...body.data } : row)))
+      const updated = await toggleEvaluationStar(item.id)
+      setRecent((current) => current.map((row) => (row.id === item.id ? { ...row, ...updated } : row)))
     } catch (caught) {
       setRecent((current) => current.map((row) => (row.id === item.id ? { ...row, starred: item.starred } : row)))
       setSummary((current) => (current ? { ...current, starred: Math.max(0, (current.starred ?? 0) + (next ? -1 : 1)) } : current))
@@ -107,8 +129,8 @@ export function HomeScreen() {
     const next = !item.confirmed
     setRecent((current) => current.map((row) => (row.id === item.id ? { ...row, confirmed: next } : row)))
     try {
-      const body = await api<{ data: Evaluation }>(`/api/v1/formularios/evaluations/${item.id}/confirm`, { method: 'POST' })
-      setRecent((current) => current.map((row) => (row.id === item.id ? { ...row, ...body.data } : row)))
+      const updated = await toggleEvaluationConfirmation(item.id)
+      setRecent((current) => current.map((row) => (row.id === item.id ? { ...row, ...updated } : row)))
     } catch (caught) {
       setRecent((current) => current.map((row) => (row.id === item.id ? { ...row, confirmed: item.confirmed } : row)))
       setError(errorText(caught))
@@ -117,15 +139,17 @@ export function HomeScreen() {
 
   return (
     <View style={styles.page}>
+      <EvaluationSavedNotice />
       <HomeHeader detail={moduleName} onSwitchModule={() => void leaveModule()} />
 
       <HomeHeaderSpacer>
-        <ScrollView
-          contentContainerStyle={styles.scroll}
-          showsVerticalScrollIndicator={false}
-          style={styles.scroller}
-          refreshControl={<RefreshControl refreshing={refreshing} tintColor={colors.navy} colors={[colors.navy]} onRefresh={() => void load('refresh')} />}
-        >
+        <View style={styles.scrollFrame}>
+          <ScrollView
+            contentContainerStyle={[styles.scroll, { paddingBottom }]}
+            showsVerticalScrollIndicator={false}
+            style={styles.scroller}
+            refreshControl={<PullRefreshControl refreshing={refreshing} onRefresh={() => void load('refresh')} />}
+          >
           {error ? (
             <View style={styles.alert}>
               <AlertBox tone="error" message={error} />
@@ -133,18 +157,26 @@ export function HomeScreen() {
                 accessibilityLabel="Tentar carregar novamente"
                 accessibilityRole="button"
                 style={({ pressed }) => [styles.retry, pressed && styles.retryPressed]}
-                onPress={() => void load('focus')}
+                onPress={() => void load('refresh')}
               >
                 <Text style={styles.retryText}>Tentar de novo</Text>
               </Pressable>
             </View>
           ) : null}
 
-          <View style={styles.shortcuts}>
-            <HomeShortcut icon={CalendarDays} label="Hoje" value={summary?.today} onPress={() => openStat('Avaliacoes')} />
-            <HomeShortcut icon={FilePenLine} label="Rascunhos" value={summary?.drafts} onPress={() => openStat('Rascunhos')} />
-            <HomeShortcut icon={Star} label="Estrelas" value={summary?.starred ?? (summary ? 0 : undefined)} onPress={() => openStat('Estrelas')} />
-          </View>
+          {canManage && lastDraft ? (
+            <View style={styles.resumeCard}>
+              <Text style={styles.resumeEyebrow}>Rascunho em andamento</Text>
+              <Text accessibilityRole="header" style={styles.resumeTitle}>{upper(lastDraft.form?.name) || 'Avaliação em rascunho'}</Text>
+              {lastDraft.sector?.name ? <Text style={styles.resumeDetail}>{lastDraft.sector.name}</Text> : null}
+              <PrimaryButton style={styles.resumeAction} title="Continuar rascunho" tone="inverse" onPress={() => openEvaluation(lastDraft.id)} />
+            </View>
+          ) : null}
+
+          <EvaluationStatCards
+            counts={{ today: summary?.today, drafts: summary?.drafts, starred: summary?.starred ?? (summary ? 0 : null) }}
+            onSelect={(key: EvaluationStatKey) => openStat(key === 'today' ? 'Avaliacoes' : key === 'drafts' ? 'Rascunhos' : 'Estrelas')}
+          />
 
           <View style={styles.sectionHead}>
             <Text accessibilityRole="header" style={styles.sectionTitle}>
@@ -155,10 +187,9 @@ export function HomeScreen() {
               accessibilityRole="button"
               hitSlop={8}
               style={({ pressed }) => [styles.linkHit, pressed && styles.linkPressed]}
-              onPress={openList}
+              onPress={() => openList()}
             >
-              <Text style={styles.sectionLink}>Ver todas</Text>
-              <ChevronRight color={colors.navy} size={15} strokeWidth={2.4} />
+              <Text style={styles.sectionLink}>Ver avaliações</Text>
             </Pressable>
           </View>
 
@@ -182,67 +213,38 @@ export function HomeScreen() {
             </View>
           ) : recent.length === 0 && !error ? (
             <View style={styles.empty}>
-              <EmptyState icon={FileText} message="Nenhuma avaliação ainda" hint="Toque em Avaliar para registrar a primeira." />
+              <EmptyState icon={FileText} message="Nenhuma avaliação ainda" hint={canManage ? 'Toque em Nova avaliação para registrar a primeira.' : undefined} />
             </View>
           ) : (
             <View style={[styles.stack, multiCol && styles.stackGrid]}>
-              {recent.map((item, index) => (
+              {recent.map((item) => (
                 <View key={item.id} style={multiCol ? { width: cardWidth } : undefined}>
                   <HomeEvaluationCard
                     enter={false}
                     item={item}
                     swipeEnabled={canManage}
                     onConfirm={canManage ? () => void toggleConfirm(item) : undefined}
-                    onPress={() => {
-                      prefetchEvaluation(item.id)
-                      navigation.navigate('EvaluationEditor', { id: item.id })
-                    }}
+                    onPress={() => openEvaluation(item.id)}
                     onStar={canManage ? () => void toggleStar(item) : undefined}
                   />
                 </View>
               ))}
             </View>
           )}
-        </ScrollView>
+          </ScrollView>
+          <PullRefreshIndicator safeArea={false} top={8} visible={refreshing} />
+        </View>
       </HomeHeaderSpacer>
 
     </View>
   )
 }
 
-function HomeShortcut({ icon: Glyph, label, value, onPress }: { icon: typeof CalendarDays; label: string; value?: number; onPress: () => void }) {
-  const stacked = !useLayout().isTablet
-  const shown = value == null ? '–' : String(value)
-  return (
-    <View style={styles.shortcutSlot}>
-      <PressableScale
-        accessibilityHint={`Abre ${label}`}
-        accessibilityLabel={value == null ? `${label}, carregando` : `${label}: ${shown}`}
-        accessibilityRole="button"
-        scaleTo={0.98}
-        style={[styles.shortcut, stacked && styles.shortcutStacked]}
-        onPress={onPress}
-      >
-        <View style={styles.shortcutIcon}>
-          <Glyph color={colors.navy} size={18} strokeWidth={2.15} />
-        </View>
-        <View style={[styles.shortcutCopy, stacked && styles.shortcutCopyStacked]}>
-          <Text numberOfLines={1} style={[styles.shortcutValue, stacked && styles.shortcutValueStacked]}>
-            {shown}
-          </Text>
-          <Text numberOfLines={1} style={[styles.shortcutLabel, stacked && styles.shortcutLabelStacked]}>
-            {label}
-          </Text>
-        </View>
-      </PressableScale>
-    </View>
-  )
-}
-
 const styles = StyleSheet.create({
   page: { flex: 1, backgroundColor: colors.navy },
+  scrollFrame: { flex: 1, position: 'relative' },
   scroller: { flex: 1 },
-  scroll: { flexGrow: 1, paddingBottom: 140 + FAB_CLEARANCE },
+  scroll: { flexGrow: 1 },
   alert: { marginBottom: 12, gap: 8 },
   retry: { alignSelf: 'flex-start', minHeight: 44, justifyContent: 'center', paddingHorizontal: 4 },
   retryPressed: { opacity: 0.7 },
@@ -280,37 +282,11 @@ const styles = StyleSheet.create({
     lineHeight: 20,
   },
 
-  shortcuts: { flexDirection: 'row', alignItems: 'stretch', gap: 10, marginBottom: 18 },
-  shortcutSlot: { flex: 1, minWidth: 0 },
-  shortcut: {
-    width: '100%',
-    minHeight: 76,
-    backgroundColor: colors.white,
-    borderRadius: radius.lg,
-    paddingVertical: 14,
-    paddingHorizontal: 12,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.line,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    ...shadowSoft,
-  },
-  shortcutStacked: {
-    flexDirection: 'column',
-    justifyContent: 'center',
-    alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: 6,
-    minHeight: 108,
-  },
-  shortcutIcon: { width: 40, height: 40, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.navySoft },
-  shortcutCopy: { flex: 1, minWidth: 0 },
-  shortcutCopyStacked: { flex: 0, alignItems: 'center' },
-  shortcutValue: { color: colors.ink, fontFamily: font.extrabold, fontSize: 20, lineHeight: 24, fontVariant: ['tabular-nums'], letterSpacing: -0.3 },
-  shortcutValueStacked: { fontSize: 18, lineHeight: 22, textAlign: 'center' },
-  shortcutLabel: { color: colors.muted, fontFamily: font.medium, fontSize: 12, lineHeight: 16, marginTop: 1 },
-  shortcutLabelStacked: { textAlign: 'center', marginTop: 0 },
+  resumeCard: { backgroundColor: colors.navyDeep, borderRadius: radius.lg, padding: 16, gap: 4, marginBottom: 12 },
+  resumeEyebrow: { color: colors.brandGlow, fontFamily: font.semibold, fontSize: 13, lineHeight: 17 },
+  resumeTitle: { color: colors.white, fontFamily: font.extrabold, fontSize: 17, lineHeight: 22 },
+  resumeDetail: { color: colors.onDarkMuted, fontFamily: font.medium, fontSize: 13, lineHeight: 17 },
+  resumeAction: { alignSelf: 'flex-start', marginTop: 6 },
   stack: { gap: 12 },
   stackGrid: { flexDirection: 'row', flexWrap: 'wrap' },
   empty: {
@@ -319,7 +295,6 @@ const styles = StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.line,
     overflow: 'hidden',
-    ...shadowSoft,
   },
   skeletonCard: {
     flexDirection: 'row',
@@ -332,7 +307,6 @@ const styles = StyleSheet.create({
     borderColor: colors.line,
     paddingVertical: 14,
     paddingHorizontal: 14,
-    ...shadowSoft,
   },
   skeletonCopy: { flex: 1 },
   skeletonGap: { marginTop: 8 },

@@ -46,19 +46,33 @@ export const MODULE_DASHBOARDS = 'dashboards'
 
 export type Sector = { id: number; name: string; active: boolean }
 
-export type QuestionOption = { id: number; label: string; position: number }
+export type IndicatorTone = 'yes' | 'no' | 'na'
+export type FormPresentation = 'standard' | 'safety_checklist'
+export type QuestionGroupType = 'standard' | 'risk'
+export type QuestionBehavior = 'risk_gate'
+
+export type QuestionOption = { id: number; label: string; position: number; indicator_tone?: IndicatorTone | null }
 
 export type Question = {
   id: number
   text: string
+  icon_url?: string | null
   group_name?: string | null
   group_name_slim?: string | null
+  group_type?: QuestionGroupType
+  behavior?: QuestionBehavior | null
   input_type: InputType
   required: boolean
   position: number
+  generates_indicator?: boolean | null
   /** false = desativada (soft delete); some da avaliação, fica no editor. */
   active?: boolean
   options?: QuestionOption[]
+}
+
+export function configuredIndicatorTone(question: Question, value: string): IndicatorTone | null {
+  if (question.generates_indicator !== true || !value) return null
+  return question.options?.find((option) => option.label === value)?.indicator_tone ?? null
 }
 
 /** Rótulo curto do grupo (ex.: Meta 1). */
@@ -244,6 +258,7 @@ export type FormVisibilityRule = {
 export type FormModel = {
   id: number
   name: string
+  presentation?: FormPresentation
   active: boolean
   identification?: Partial<Identification> | null
   identification_fields?: IdentificationFieldDef[]
@@ -271,7 +286,10 @@ export type IdentificationValue = {
   value: string | null
 }
 
+export type ConformitySummary = { yes: number; no: number; na: number; rate: number | null }
+
 export type Evaluation = {
+  conformity?: ConformitySummary | null
   id: number
   patient_name: string | null
   attendance_number: string | null
@@ -306,7 +324,7 @@ export function groupKeyOf(name: string | null | undefined): string {
 }
 
 /** Junta o mesmo grupo numa seção só; observação fica no fim. */
-export function withNotesLast<T extends Pick<Question, 'group_name' | 'input_type' | 'text'>>(questions: T[]): T[] {
+function withNotesLast<T extends Pick<Question, 'group_name' | 'input_type' | 'text'>>(questions: T[]): T[] {
   const order: string[] = []
   const blocks = new Map<string, T[]>()
   for (const question of questions) {
@@ -326,6 +344,13 @@ export function withNotesLast<T extends Pick<Question, 'group_name' | 'input_typ
   })
 }
 
+export function orderFormQuestions<T extends Pick<Question, 'group_name' | 'input_type' | 'text'>>(
+  presentation: FormPresentation | null | undefined,
+  questions: T[],
+): T[] {
+  return presentation === 'safety_checklist' ? withNotesLast(questions) : questions
+}
+
 export function questionList(
   form: FormModel | null | undefined,
   options?: { includeInactive?: boolean },
@@ -339,7 +364,7 @@ export function questionList(
   if (!options?.includeInactive) {
     list = list.filter((question) => question.active !== false)
   }
-  return withNotesLast([...list].sort((a, b) => a.position - b.position || a.id - b.id))
+  return orderFormQuestions(form?.presentation, [...list].sort((a, b) => a.position - b.position || a.id - b.id))
 }
 
 export function choiceType(type: string): boolean {

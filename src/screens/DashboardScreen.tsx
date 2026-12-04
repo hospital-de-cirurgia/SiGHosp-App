@@ -1,11 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { FlatList, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { FlatList, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { ReportPreview, type ReportPreviewProps } from '../components/ReportPreview'
+import { alaPdfSource } from '../api/dashboards'
 import type { NativeStackScreenProps } from '@react-navigation/native-stack'
 import { BarChart3, CalendarDays } from 'lucide-react-native'
-import { exportAlaPdf, isGoalsBySector, isIndicatorAnalysis, isQuestionsAudit, isSectorHistory, type DashboardSummary, type TabData } from '../api/dashboards'
+import { dashboardDisplayName, dashboardIconKey, exportAlaPdf, isGoalsBySector, isIndicatorAnalysis, isQuestionsAudit, isScihHygiene, isSectorHistory, type DashboardSummary, type TabData } from '../api/dashboards'
 import { QuestionsAuditView } from '../components/QuestionsAuditView'
-import { AnalysisSkeleton, AuditSkeleton, GeralSkeleton, HistorySkeleton, LoadingBar } from '../components/DashboardLoading'
+import { PullRefreshControl } from '../components/PullRefreshIndicator'
+import { AnalysisSkeleton, AuditSkeleton, DashboardUpdating, GeralSkeleton, HistorySkeleton } from '../components/DashboardLoading'
 import { IndicatorAnalysisView, type AnalysisFilter } from '../components/IndicatorAnalysisView'
+import { ScihHygieneView } from '../components/ScihHygieneView'
 import { SectorHistoryView, sectorHistoryCopy, type SectorHistoryFilter } from '../components/SectorHistoryView'
 import { GoalChartCard } from '../components/GoalChartCard'
 import { KpiHero } from '../components/KpiHero'
@@ -19,7 +23,7 @@ import { AlertBox, EmptyState } from '../components/ui'
 import { contentFrame, useLayout } from '../layout'
 import type { DashboardsStack } from '../navigation/types'
 import { dashboardEntryKey, peekEntry } from '../modules/entry'
-import { colors, font, radius, shadowSoft } from '../theme'
+import { colors, font, radius } from '../theme'
 type Props = NativeStackScreenProps<DashboardsStack, 'Dashboard'>
 type Period = 'month' | '7d' | '30d' | 'lastMonth' | 'custom'
 const PERIODS: { key: Exclude<Period, 'custom'>; label: string }[] = [
@@ -29,8 +33,12 @@ const PERIODS: { key: Exclude<Period, 'custom'>; label: string }[] = [
   { key: 'lastMonth', label: 'Mês anterior' },
 ]
 const MONTH_PERIODS = PERIODS.filter((item) => item.key === 'month' || item.key === 'lastMonth')
-const SUPPORTED = ['goals_by_sector', 'sector_history', 'questions_audit', 'indicator_analysis']
+const SUPPORTED = ['goals_by_sector', 'sector_history', 'questions_audit', 'indicator_analysis', 'scih_hygiene']
 const GRID_GAP = 12
+
+function appendSectorIds(query: URLSearchParams, ids: string[]) {
+  ids.forEach((id) => query.append('sector_ids[]', id))
+}
 
 function rangeFor(period: Period, custom: Range | null): Range {
   const now = new Date()
@@ -61,10 +69,12 @@ function rangeFor(period: Period, custom: Range | null): Range {
 }
 
 export function DashboardScreen({ navigation, route }: Props) {
+  const [reportPreview, setReportPreview] = useState<Omit<ReportPreviewProps, 'onClose'> | null>(null)
   const { id } = route.params
   const { leaveModule } = useAuth()
   const isRoot = route.params.direct === true || !navigation.canGoBack()
   const layout = useLayout()
+  const wideHistory = layout.innerWidth >= 680 * Math.max(1, layout.fontScale)
   const seeded = peekEntry<DashboardSummary>(dashboardEntryKey(id))
   const [dashboard, setDashboard] = useState<DashboardSummary | null>(seeded)
   const [tabKey, setTabKey] = useState(seeded?.tabs[0]?.key ?? '')
@@ -73,11 +83,11 @@ export function DashboardScreen({ navigation, route }: Props) {
   const [calendar, setCalendar] = useState(false)
   const [data, setData] = useState<TabData | null>(null)
   const [historyFilter, setHistoryFilter] = useState<SectorHistoryFilter>({
-    sector: '',
-    goal: '',
+    sectors: [],
+    goals: [],
   })
-  const [auditSector, setAuditSector] = useState('')
-  const [analysisFilter, setAnalysisFilter] = useState<AnalysisFilter>({ sector: '', goal: '' })
+  const [auditSectors, setAuditSectors] = useState<string[]>([])
+  const [analysisFilter, setAnalysisFilter] = useState<AnalysisFilter>({ sectors: [], goals: [] })
   const [loading, setLoading] = useState(true)
   const [switching, setSwitching] = useState(false)
   const [refreshing, setRefreshing] = useState(false)
@@ -94,6 +104,7 @@ export function DashboardScreen({ navigation, route }: Props) {
   const monthly = tab?.type === 'sector_history'
   const auditTab = tab?.type === 'questions_audit'
   const analysisTab = tab?.type === 'indicator_analysis'
+  const hygieneTab = tab?.type === 'scih_hygiene'
   const periods = monthly ? MONTH_PERIODS : PERIODS
   const reduceMotion = useReduceMotion()
 
@@ -142,9 +153,8 @@ export function DashboardScreen({ navigation, route }: Props) {
         from: range.from.toISOString(),
         to: range.to.toISOString(),
       })
-      if (monthly && historyFilter.sector) query.set('sector_id', historyFilter.sector)
-      if (auditTab && auditSector) query.set('sector_id', auditSector)
-      if (analysisTab && analysisFilter.sector) query.set('sector_id', analysisFilter.sector)
+      const sectorIds = monthly ? historyFilter.sectors : auditTab ? auditSectors : (analysisTab || hygieneTab) ? analysisFilter.sectors : []
+      appendSectorIds(query, sectorIds)
       const qs = query.toString()
       const cacheKey = `${tabKey}?${qs}`
       const seq = ++requestSeq.current
@@ -161,8 +171,10 @@ export function DashboardScreen({ navigation, route }: Props) {
       if (mode === 'refresh') {
         cache.current.delete(cacheKey)
         inflight.current.delete(cacheKey)
+        setSwitching(false)
         setRefreshing(true)
       } else {
+        setRefreshing(false)
         setSwitching(true)
       }
 
@@ -182,7 +194,7 @@ export function DashboardScreen({ navigation, route }: Props) {
         }
       }
     },
-    [analysisFilter.sector, analysisTab, auditSector, auditTab, ensureTab, historyFilter.sector, monthly, range, tabKey],
+    [analysisFilter.sectors, analysisTab, auditSectors, auditTab, ensureTab, historyFilter.sectors, hygieneTab, monthly, range, tabKey],
   )
 
   useEffect(() => {
@@ -197,31 +209,42 @@ export function DashboardScreen({ navigation, route }: Props) {
 
   const exportPdf = useCallback(async () => {
     if (!tabKey || exporting) return
+    if (Platform.OS === 'android') {
+      setReportPreview({
+        source: alaPdfSource(id, tabKey, {
+          from: range.from.toISOString(), to: range.to.toISOString(), sectorIds: historyFilter.sectors, goals: historyFilter.goals,
+        }),
+        title: `Relatório · ${dashboard?.tabs.find((tab) => tab.key === tabKey)?.name ?? 'Alas'}`,
+        period: formatRange(range),
+      })
+      return
+    }
     setExporting(true)
     setExportError('')
     try {
       await exportAlaPdf(id, tabKey, {
         from: range.from.toISOString(),
         to: range.to.toISOString(),
-        sectorId: historyFilter.sector || undefined,
+        sectorIds: historyFilter.sectors,
+        goals: historyFilter.goals,
       })
     } catch (caught) {
       setExportError(errorText(caught))
     } finally {
       setExporting(false)
     }
-  }, [exporting, historyFilter.sector, id, range.from, range.to, tabKey])
+  }, [dashboard, exporting, historyFilter.goals, historyFilter.sectors, id, range, tabKey])
 
   useEffect(() => {
     setExportError('')
-  }, [historyFilter.sector, period, tabKey])
+  }, [historyFilter.goals, historyFilter.sectors, period, tabKey])
 
   const selectTab = useCallback((key: string) => {
     const next = dashboard?.tabs.find((item) => item.key === key)
     const enteringMonthly = next?.type === 'sector_history'
     const nextPeriod = enteringMonthly && (period === '7d' || period === '30d') ? 'month' : period
     if (enteringMonthly) {
-      setHistoryFilter((current) => (current.sector === '' && current.goal === '' ? current : { sector: '', goal: '' }))
+      setHistoryFilter((current) => (!current.sectors.length && !current.goals.length ? current : { sectors: [], goals: [] }))
       if (nextPeriod !== period) setPeriod(nextPeriod)
     }
     const nextRange = nextPeriod === period ? range : rangeFor(nextPeriod, custom)
@@ -229,8 +252,8 @@ export function DashboardScreen({ navigation, route }: Props) {
       from: nextRange.from.toISOString(),
       to: nextRange.to.toISOString(),
     })
-    if (next?.type === 'questions_audit' && auditSector) query.set('sector_id', auditSector)
-    if (next?.type === 'indicator_analysis' && analysisFilter.sector) query.set('sector_id', analysisFilter.sector)
+    if (next?.type === 'questions_audit') appendSectorIds(query, auditSectors)
+    if (next?.type === 'indicator_analysis' || next?.type === 'scih_hygiene') appendSectorIds(query, analysisFilter.sectors)
     const cached = cache.current.get(`${key}?${query.toString()}`)
     setTabKey(key)
     if (cached) {
@@ -240,44 +263,44 @@ export function DashboardScreen({ navigation, route }: Props) {
       return
     }
     setSwitching(true)
-  }, [analysisFilter.sector, auditSector, custom, dashboard, period, range])
+  }, [analysisFilter.sectors, auditSectors, custom, dashboard, period, range])
 
   const current = data && data.tab.key === tabKey ? data : null
   const geral = current && isGoalsBySector(current) ? current : null
   const history = current && isSectorHistory(current) ? current : null
   const audit = current && isQuestionsAudit(current) ? current : null
   const analysis = current && isIndicatorAnalysis(current) ? current : null
+  const hygiene = current && isScihHygiene(current) ? current : null
   const goals = useMemo(() => (geral?.goals ?? []).filter((goal) => goal.sectors.length > 0), [geral])
   const showGoals = goals.length > 0 && (geral?.evaluations ?? 0) > 0
   const supported = !tab || SUPPORTED.includes(tab.type)
+  const historyMonths = dashboardIconKey(dashboard?.name ?? '') === 'nsp' && (tabKey === 'alas' || tabKey === 'ccg-cc') ? 2 : undefined
 
   return (
     <View style={styles.page}>
       <DashboardHeader
         busy={refreshing}
         showBack={!isRoot}
-        title={dashboard?.name}
+        title={dashboard ? dashboardDisplayName(dashboard.name) : route.params.name}
         subtitle={updatedAt ? `Atualizado às ${updatedAt.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}` : ''}
         tabKey={tabKey}
         tabs={dashboard?.tabs ?? []}
         onBack={isRoot ? undefined : () => navigation.goBack()}
-        onRefresh={refresh}
         onSwitchModule={() => void leaveModule()}
         onTab={selectTab}
       />
       <View style={styles.filterBar}>
         <View style={contentFrame(layout)}>
+          <Text accessibilityLiveRegion="polite" style={styles.periodLabel}>Período · {formatRange(range)}</Text>
           <ScrollView horizontal contentContainerStyle={styles.track} showsHorizontalScrollIndicator={false} style={styles.chipScroll}>
             {periods.map((item) => (
               <Chip key={item.key} active={period === item.key} label={item.label} onPress={() => setPeriod(item.key)} />
             ))}
-            <Chip icon active={period === 'custom'} label={period === 'custom' && custom ? formatRange(custom) : 'Outro'} onPress={() => setCalendar(true)} />
+            <Chip icon active={period === 'custom'} label="Outro" onPress={() => setCalendar(true)} />
           </ScrollView>
         </View>
       </View>
       <View style={[contentFrame(layout), styles.body, styles.fill]}>
-        <LoadingBar active={refreshing && current != null} />
-
           {error ? (
             <View style={styles.alert}>
               <AlertBox tone="error" message={error} />
@@ -286,10 +309,11 @@ export function DashboardScreen({ navigation, route }: Props) {
               </Pressable>
             </View>
           ) : null}
+          {switching && !refreshing && current ? <DashboardUpdating /> : null}
 
           {audit ? (
-            <QuestionsAuditView busy={switching} data={audit} refreshing={refreshing} sector={auditSector} onRefresh={refresh} onSector={setAuditSector} />
-          ) : geral && !switching ? (
+            <QuestionsAuditView busy={switching} data={audit} refreshing={refreshing} sectors={auditSectors} onRefresh={refresh} onSectors={setAuditSectors} />
+          ) : geral ? (
             <FlatList
               contentContainerStyle={styles.scroll}
               data={showGoals ? goals : []}
@@ -314,14 +338,14 @@ export function DashboardScreen({ navigation, route }: Props) {
                   ) : null}
                 </View>
               }
-              refreshControl={<RefreshControl refreshing={refreshing} tintColor={colors.navy} colors={[colors.navy]} onRefresh={refresh} />}
+              refreshControl={<PullRefreshControl refreshing={refreshing} onRefresh={refresh} />}
               renderItem={({ item, index }) => <GoalChartCard goal={item} reduceMotion={reduceMotion || index > 0} />}
               style={styles.fill}
             />
           ) : (
           <ScrollView
             contentContainerStyle={styles.scroll}
-            refreshControl={<RefreshControl refreshing={refreshing} tintColor={colors.navy} colors={[colors.navy]} onRefresh={refresh} />}
+            refreshControl={<PullRefreshControl refreshing={refreshing} onRefresh={refresh} />}
             showsVerticalScrollIndicator={false}
             style={styles.fill}
           >
@@ -332,21 +356,24 @@ export function DashboardScreen({ navigation, route }: Props) {
               busy={switching}
               copy={sectorHistoryCopy(tabKey)}
               data={history}
+              historyMonths={historyMonths}
               exportError={exportError}
               exporting={exporting}
               filter={historyFilter}
-              wide={layout.isTablet}
+              wide={wideHistory}
               onExport={() => void exportPdf()}
               onFilter={setHistoryFilter}
             />
           ) : analysis ? (
             <IndicatorAnalysisView busy={switching} data={analysis} filter={analysisFilter} onFilter={setAnalysisFilter} />
+          ) : hygiene ? (
+            <ScihHygieneView busy={switching} data={hygiene} filter={analysisFilter} onFilter={setAnalysisFilter} />
           ) : error ? null : auditTab ? (
             <AuditSkeleton />
-          ) : analysisTab ? (
+          ) : analysisTab || hygieneTab ? (
             <AnalysisSkeleton />
           ) : monthly ? (
-            <HistorySkeleton wide={layout.isTablet} />
+            <HistorySkeleton wide={wideHistory} />
           ) : (
             <GeralSkeleton />
           )}
@@ -354,6 +381,7 @@ export function DashboardScreen({ navigation, route }: Props) {
           )}
       </View>
 
+      {reportPreview ? <ReportPreview {...reportPreview} onClose={() => setReportPreview(null)} /> : null}
       <DateRangeSheet
         open={calendar}
         value={custom}
@@ -384,15 +412,16 @@ function Chip({ label, active, onPress, icon }: { label: string; active: boolean
 const styles = StyleSheet.create({
   page: { flex: 1, backgroundColor: colors.page },
   scroll: { paddingBottom: 48 },
-  filterBar: { backgroundColor: colors.page, paddingTop: 12, paddingBottom: 8 },
-  body: { paddingTop: 4 },
+  filterBar: { marginTop: -20, paddingTop: 18, paddingBottom: 10, backgroundColor: colors.page, borderTopLeftRadius: radius.xl, borderTopRightRadius: radius.xl, overflow: 'hidden' },
+  periodLabel: { color: colors.ink, fontFamily: font.semibold, fontSize: 13, marginBottom: 8 },
+  body: { paddingTop: 10, position: 'relative' },
   fill: { flex: 1 },
   chipScroll: { alignSelf: 'stretch' },
   track: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
-    padding: 4,
+    gap: 6,
+    padding: 3,
     borderRadius: radius.pill,
     backgroundColor: colors.fill,
   },
@@ -400,13 +429,13 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    minHeight: 32,
-    paddingHorizontal: 12,
+    minHeight: 44,
+    paddingHorizontal: 14,
     borderRadius: radius.pill,
   },
-  chipOn: { backgroundColor: colors.white, ...shadowSoft },
+  chipOn: { backgroundColor: colors.navigationSelected },
   chipText: { color: colors.muted, fontFamily: font.semibold, fontSize: 13 },
-  chipTextOn: { color: colors.ink, fontFamily: font.bold },
+  chipTextOn: { color: colors.navy, fontFamily: font.bold },
   alert: { gap: 8, marginBottom: 12 },
   retry: { alignSelf: 'flex-start', paddingVertical: 6, paddingHorizontal: 2 },
   retryText: { color: colors.navy, fontFamily: font.bold, fontSize: 13 },

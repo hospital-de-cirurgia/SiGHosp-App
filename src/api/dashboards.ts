@@ -12,6 +12,20 @@ export type DashboardSummary = {
   tabs: DashboardTabRef[]
 }
 
+export function dashboardDisplayName(name: string): string {
+  const normalized = name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleUpperCase('pt-BR')
+  if (normalized.includes('NSP') || normalized.includes('NUCLEO DE SEGURANCA DO PACIENTE')) return 'NSP — Segurança do Paciente'
+  if (normalized.includes('SCIH')) return 'SCIH — Prevenção de Infecções'
+  return name
+}
+
+export function dashboardIconKey(name: string): 'nsp' | 'scih' | null {
+  const normalized = name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleUpperCase('pt-BR')
+  if (normalized.includes('NSP') || normalized.includes('NUCLEO DE SEGURANCA DO PACIENTE')) return 'nsp'
+  if (normalized.includes('SCIH')) return 'scih'
+  return null
+}
+
 export type Tally = { yes: number; no: number; na: number; rate: number | null }
 
 export type GoalSector = Tally & { id: number | null; name: string; evaluations: number }
@@ -44,7 +58,7 @@ export type SectorHistoryData = {
   months: number
   sectors: { id: number; name: string }[]
   goals: GoalRef[]
-  filters: { sector_id: number | null; goal: string | null }
+  filters: { sector_id: number | null; sector_ids?: number[]; goal: string | null }
   evaluations: number
   current: MonthTally
   history: MonthTally[]
@@ -59,8 +73,9 @@ export type QuestionsAuditData = {
   form_id: number | null
   evaluations: number
   summary: Tally
-  filters?: { sector_id: number | null }
+  filters?: { sector_id: number | null; sector_ids?: number[] }
   sectors: GoalSector[]
+  sector_options?: { id: number; name: string }[]
   questions: AuditQuestion[]
 }
 
@@ -70,7 +85,14 @@ export type AnalysisGoalMonth = Tally & { month: string }
 
 export type AnalysisSector = Tally & { id: number | null; name: string }
 
-export type AnalysisGoal = Tally & GoalRef & { months: AnalysisGoalMonth[]; sectors: AnalysisSector[] }
+export type AnalysisQuestion = Tally & { id: number; text: string }
+
+export type AnalysisGoal = Tally & GoalRef & {
+  kind?: 'goal' | 'risk'
+  question_details?: AnalysisQuestion[]
+  months: AnalysisGoalMonth[]
+  sectors: AnalysisSector[]
+}
 
 export type IndicatorAnalysisData = {
   tab: DashboardTabRef
@@ -79,7 +101,7 @@ export type IndicatorAnalysisData = {
   summary: Tally
   /** Série geral (mesma conta da aba Geral) dos últimos meses. */
   history?: MonthTally[]
-  filters: { sector_id: number | null; goal: string | null }
+  filters: { sector_id: number | null; sector_ids?: number[]; goal: string | null }
   sectors: { id: number; name: string }[]
   by_sector: (Tally & { id: number | null; name: string })[]
   by_month: AnalysisMonth[]
@@ -87,7 +109,42 @@ export type IndicatorAnalysisData = {
   goals: AnalysisGoal[]
 }
 
-export type TabData = GoalsBySectorData | SectorHistoryData | QuestionsAuditData | IndicatorAnalysisData
+export type HygieneDistribution = { label: string; count: number }
+
+export type HygieneActionGroup = HygieneDistribution & { indications: HygieneDistribution[] }
+
+export type HygieneAuditRecord = {
+  id: number
+  date: string
+  sector: string
+  category: string
+  indication: string
+  shift: string
+  author: string
+  action: string
+  observation: string
+}
+
+export type ScihHygieneData = {
+  tab: DashboardTabRef
+  period: { from: string; to: string }
+  evaluations: number
+  filters: { sector_id: number | null; sector_ids?: number[] }
+  sectors: { id: number; name: string }[]
+  monthly: { month: string; evaluations: number; adherence?: Tally }[]
+  adherence: Tally
+  by_sector: (Tally & { id: number | null; name: string })[]
+  categories: HygieneDistribution[]
+  shifts: HygieneDistribution[]
+  accessories: HygieneDistribution[]
+  technique: Tally
+  indications: HygieneDistribution[]
+  actions: HygieneActionGroup[]
+  records: HygieneAuditRecord[]
+  mapping: Record<string, string | null>
+}
+
+export type TabData = GoalsBySectorData | SectorHistoryData | QuestionsAuditData | IndicatorAnalysisData | ScihHygieneData
 
 export function isGoalsBySector(data: TabData): data is GoalsBySectorData {
   return data.tab.type === 'goals_by_sector'
@@ -103,6 +160,10 @@ export function isQuestionsAudit(data: TabData): data is QuestionsAuditData {
 
 export function isIndicatorAnalysis(data: TabData): data is IndicatorAnalysisData {
   return data.tab.type === 'indicator_analysis'
+}
+
+export function isScihHygiene(data: TabData): data is ScihHygieneData {
+  return data.tab.type === 'scih_hygiene'
 }
 
 const MONTHS = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez']
@@ -134,7 +195,7 @@ const GOAL_COLORS: Record<string, GoalColor> = {
   '2': { bar: '#f2c014', text: '#141a2e', ink: '#8a6a00' },
   '3': { bar: '#2f4f8f', text: '#ffffff', ink: '#2f4f8f' },
   '4': { bar: '#13204a', text: '#ffffff', ink: '#13204a' },
-  '5': { bar: '#1f8a5b', text: '#ffffff', ink: '#1f8a5b' },
+  '5': { bar: '#1f8a5b', text: '#ffffff', ink: '#17704a' },
   '6.1': { bar: '#f7b267', text: '#141a2e', ink: '#9a5300' },
   '6.2': { bar: '#e8590c', text: '#ffffff', ink: '#c2410c' },
 }
@@ -272,6 +333,21 @@ async function exportAlaPdfNative(
       }
     }
 
+    if (Platform.OS === 'android') {
+      try {
+        const IntentLauncher = require('expo-intent-launcher') as typeof import('expo-intent-launcher')
+        const contentUri = await native.FileSystem.getContentUriAsync(finalUri)
+        await IntentLauncher.startActivityAsync('android.intent.action.VIEW', {
+          data: contentUri,
+          type: 'application/pdf',
+          flags: 1, // Grant the viewer read access to this file.
+        })
+        return true
+      } catch {
+        // Devices without a PDF viewer can still share or save the report.
+      }
+    }
+
     if (!(await native.Sharing.isAvailableAsync())) return false
     await native.Sharing.shareAsync(finalUri, {
       mimeType: 'application/pdf',
@@ -284,39 +360,75 @@ async function exportAlaPdfNative(
   }
 }
 
-/** Baixa o PDF da aba Alas: share nativo quando existir; senão abre no navegador (fachada). */
-export async function exportAlaPdf(
+/** Abre o PDF no visualizador disponível, com compartilhamento como alternativa. */
+export function alaPdfSource(
   dashboardId: number,
   tabKey: string,
-  params: { from: string; to: string; sectorId?: string },
-): Promise<void> {
+  params: { from: string; to: string; sectorIds?: string[]; goals?: string[] },
+): { uri: string; headers: Record<string, string>; cache: false } {
   const query = new URLSearchParams({ from: params.from, to: params.to })
-  if (params.sectorId) query.set('sector_id', params.sectorId)
+  params.sectorIds?.forEach((id) => query.append('sector_ids[]', id))
+  params.goals?.forEach((key) => query.append('goals[]', key))
   const path = `/api/v1/dashboards/${dashboardId}/tabs/${encodeURIComponent(tabKey)}/pdf?${query.toString()}`
   const url = `${apiBase()}${path}`
   const token = getToken()
   const headers: Record<string, string> = { Accept: 'application/pdf' }
   if (token) headers.Authorization = `Bearer ${token}`
   if (apiBase().includes('ngrok')) headers['ngrok-skip-browser-warning'] = 'true'
+  return { uri: url, headers, cache: false }
+}
+
+export async function exportAlaPdf(
+  dashboardId: number,
+  tabKey: string,
+  params: { from: string; to: string; sectorIds?: string[]; goals?: string[] },
+): Promise<void> {
+  const { uri: url, headers } = alaPdfSource(dashboardId, tabKey, params)
+  const token = getToken()
 
   if (Platform.OS === 'web') {
+    // Open during the tap so browsers do not block the preview after the fetch.
+    const preview = window.open('about:blank', '_blank')
+    if (preview) {
+      preview.opener = null
+      preview.document.title = 'Gerando PDF…'
+      preview.document.body.textContent = 'Gerando relatório…'
+    }
     let response: Response
     try {
       response = await fetch(url, { headers })
     } catch {
+      preview?.close()
       throw new ApiError('Não foi possível falar com a API.', 0)
     }
     if (!response.ok) {
+      preview?.close()
       throw new ApiError('Não foi possível gerar o PDF.', response.status)
     }
-    const blob = await response.blob()
+    let blob: Blob
+    try {
+      blob = new Blob([await response.arrayBuffer()], { type: 'application/pdf' })
+    } catch {
+      preview?.close()
+      throw new ApiError('Não foi possível carregar o PDF.', 0)
+    }
     const filename = filenameFromDisposition(response.headers.get('Content-Disposition'), 'alas.pdf')
     const objectUrl = URL.createObjectURL(blob)
+    if (preview && !preview.closed) {
+      preview.location.replace(objectUrl)
+      const cleanup = window.setInterval(() => {
+        if (preview.closed) {
+          URL.revokeObjectURL(objectUrl)
+          window.clearInterval(cleanup)
+        }
+      }, 1000)
+      return
+    }
     const link = document.createElement('a')
     link.href = objectUrl
     link.download = filename
     link.click()
-    URL.revokeObjectURL(objectUrl)
+    window.setTimeout(() => URL.revokeObjectURL(objectUrl), 60_000)
     return
   }
 

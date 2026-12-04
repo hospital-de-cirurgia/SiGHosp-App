@@ -18,6 +18,7 @@ type Props = {
 
 export function FormPicker({ open, forms, value, loading = false, recentIds = [], onClose, onChange }: Props) {
   const [query, setQuery] = useState('')
+  const [searchFocused, setSearchFocused] = useState(false)
   const insets = useSafeAreaInsets()
   const { height } = useWindowDimensions()
 
@@ -99,28 +100,30 @@ export function FormPicker({ open, forms, value, loading = false, recentIds = []
         <View style={[styles.sheet, { height: sheetHeight, paddingBottom: Math.max(insets.bottom, 16) }]}>
           <View style={styles.grabber} />
           <View style={styles.head}>
-            <Text style={styles.title}>Tipo de formulário</Text>
-            <PressableScale accessibilityLabel="Fechar" hitSlop={8} style={styles.close} onPress={onClose}>
+            <Text accessibilityRole="header" style={styles.title}>Escolher formulário</Text>
+            <PressableScale accessibilityRole="button" accessibilityLabel="Fechar" style={styles.close} onPress={onClose}>
               <X color={colors.muted} size={18} strokeWidth={2.25} />
             </PressableScale>
           </View>
-          <View style={[styles.search, loading && styles.searchDisabled]}>
+          <View style={[styles.search, searchFocused && styles.searchFocus, loading && styles.searchDisabled]}>
             <Search color={colors.faint} size={18} strokeWidth={2} />
             {loading ? (
               <Skeleton height={14} style={styles.searchSkeleton} width="55%" />
             ) : (
               <TextInput
-                autoFocus
+                accessibilityLabel="Buscar formulários por nome ou setor"
                 placeholder="Buscar por nome ou setor"
-                placeholderTextColor={colors.faint}
+                placeholderTextColor={colors.muted}
                 style={styles.searchInput}
                 value={query}
+                onBlur={() => setSearchFocused(false)}
                 onChangeText={setQuery}
+                onFocus={() => setSearchFocused(true)}
               />
             )}
             {query && !loading ? (
-              <Pressable accessibilityLabel="Limpar busca" hitSlop={8} onPress={() => setQuery('')}>
-                <X color={colors.faint} size={16} strokeWidth={2} />
+              <Pressable accessibilityRole="button" accessibilityLabel="Limpar busca" style={({ pressed }) => [styles.clearSearch, pressed && styles.rowOn]} onPress={() => setQuery('')}>
+                <X color={colors.muted} size={18} strokeWidth={2} />
               </Pressable>
             ) : null}
           </View>
@@ -172,9 +175,9 @@ function rowKey(row: PickerRow): string {
 
 const FormRow = memo(function FormRow({ form, selected, onPick }: { form: FormModel; selected: boolean; onPick: (formId: number) => void }) {
   return (
-    <PressableScale scaleTo={0.985} style={[styles.row, selected && styles.rowOn]} onPress={() => onPick(form.id)}>
+    <PressableScale accessibilityRole="button" accessibilityLabel={form.name} accessibilityState={{ selected }} scaleTo={0.985} style={[styles.row, selected && styles.rowOn]} onPress={() => onPick(form.id)}>
       <View style={styles.rowCopy}>
-        <Text numberOfLines={2} style={[styles.rowTitle, selected && styles.rowTitleOn]}>
+        <Text style={[styles.rowTitle, selected && styles.rowTitleOn]}>
           {upper(form.name)}
         </Text>
         {form.questions_count != null ? (
@@ -209,19 +212,23 @@ const styles = StyleSheet.create({
   grabber: { alignSelf: 'center', width: 42, height: 4, borderRadius: 999, backgroundColor: colors.line, marginBottom: 10 },
   head: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, paddingBottom: 10 },
   title: { flex: 1, color: colors.ink, fontFamily: font.display, fontSize: 20 },
-  close: { width: 36, height: 36, borderRadius: 12, backgroundColor: colors.fill, alignItems: 'center', justifyContent: 'center' },
+  close: { width: 48, height: 48, borderRadius: 12, backgroundColor: colors.fill, alignItems: 'center', justifyContent: 'center' },
+  clearSearch: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center', borderRadius: radius.sm },
   search: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
     marginHorizontal: 8,
     marginBottom: 10,
-    minHeight: 48,
-    borderRadius: radius.lg,
-    backgroundColor: colors.fill,
-    paddingHorizontal: 14,
+    minHeight: 52,
+    borderRadius: radius.sm,
+    borderBottomWidth: 2,
+    borderBottomColor: colors.line,
+    backgroundColor: colors.navyMist,
+    paddingHorizontal: 12,
   },
-  searchInput: { flex: 1, color: colors.ink, fontFamily: font.medium, fontSize: 15, paddingVertical: 10 },
+  searchFocus: { borderBottomColor: colors.navy },
+  searchInput: { flex: 1, minWidth: 0, color: colors.ink, fontFamily: font.regular, fontSize: 16, paddingVertical: 12 },
   searchSkeleton: { flex: 1 },
   searchDisabled: { opacity: 0.85 },
   list: { flex: 1, minHeight: 0, paddingHorizontal: 4 },
@@ -238,13 +245,12 @@ const styles = StyleSheet.create({
   },
   loadingCopy: { flex: 1, gap: 8 },
   sectionHead: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 12, marginTop: 6, marginBottom: 8 },
-  sectionTitle: { color: colors.navy, fontFamily: font.bold, fontSize: 12, letterSpacing: 0.4, textTransform: 'uppercase' },
+  sectionTitle: { color: colors.navy, fontFamily: font.semibold, fontSize: 14, lineHeight: 20 },
   group: {
     color: colors.muted,
     fontFamily: font.bold,
-    fontSize: 11,
-    letterSpacing: 1.2,
-    textTransform: 'uppercase',
+    fontSize: 13,
+    lineHeight: 19,
     marginTop: 14,
     marginBottom: 8,
     marginHorizontal: 12,
@@ -253,7 +259,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
-    minHeight: 52,
+    minHeight: 64,
     borderRadius: radius.lg,
     paddingHorizontal: 14,
     paddingVertical: 10,
@@ -261,9 +267,9 @@ const styles = StyleSheet.create({
   },
   rowOn: { backgroundColor: colors.navyMist },
   rowCopy: { flex: 1, gap: 2 },
-  rowTitle: { color: colors.ink, fontFamily: font.bold, fontSize: 13, letterSpacing: 0.2, lineHeight: 18 },
+  rowTitle: { color: colors.ink, fontFamily: font.semibold, fontSize: 16, lineHeight: 23 },
   rowTitleOn: { color: colors.navy },
-  rowMeta: { color: colors.muted, fontFamily: font.medium, fontSize: 11 },
+  rowMeta: { color: colors.muted, fontFamily: font.regular, fontSize: 13, lineHeight: 18 },
   check: { width: 28, height: 28, borderRadius: 14, backgroundColor: colors.navy, alignItems: 'center', justifyContent: 'center' },
   empty: { color: colors.muted, fontFamily: font.medium, fontSize: 14, textAlign: 'center', paddingVertical: 28 },
 })

@@ -14,11 +14,12 @@ export type HomeStack = {
 export type FormsStack = {
   FormsList: undefined
   FormEditor: { id?: number }
+  EvaluationEditor: EvaluationParams
 }
 
 export type EvaluationsStack = {
   /** `lens` filtra Avaliações. Salvos é só rascunho. */
-  EvaluationsList: undefined | { slice?: 'draft'; lens?: 'all' | 'confirmed' | 'starred' }
+  EvaluationsList: undefined | { slice?: 'draft'; lens?: 'all' | 'confirmed' | 'starred'; entry?: { period: 'today' | 'all'; key: number } }
   EvaluationEditor: EvaluationParams
 }
 

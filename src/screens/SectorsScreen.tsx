@@ -102,7 +102,7 @@ export function SectorsScreen() {
                 <Text style={styles.createTitle}>Novo setor</Text>
                 <View style={styles.createRow}>
                   <View style={styles.createField}>
-                    <Field icon={Building2} maxLength={255} placeholder="Ex: UTI Adulto" returnKeyType="done" value={name} variant="fill" onChangeText={setName} onSubmitEditing={() => void create()} />
+                    <Field icon={Building2} label="Nome do setor" maxLength={255} placeholder="Ex.: UTI Adulto" returnKeyType="done" value={name} variant="fill" onChangeText={setName} onSubmitEditing={() => void create()} />
                   </View>
                   <PrimaryButton disabled={pending || !name.trim()} icon={Plus} label="Cadastrar setor" style={styles.add} title="" onPress={() => void create()} />
                 </View>
@@ -110,7 +110,7 @@ export function SectorsScreen() {
             ) : null}
 
             <FadeIn delay={100} style={styles.search}>
-              <Field icon={Search} placeholder="Buscar setor" value={query} onChangeText={setQuery} />
+              <Field accessibilityLabel="Buscar setor" icon={Search} placeholder="Buscar setor" value={query} onChangeText={setQuery} />
             </FadeIn>
 
             {loading ? (

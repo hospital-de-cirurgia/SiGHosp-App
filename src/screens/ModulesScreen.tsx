@@ -13,6 +13,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useFocusEffect, useNavigation } from '@react-navigation/native'
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack'
 import { StatusBar } from 'expo-status-bar'
+import { BrandBackdrop } from '../components/BrandBackdrop'
 import { Bell, ChevronRight, Layers } from 'lucide-react-native'
 import { errorText } from '../api/client'
 import { initials, type AppModule } from '../api/types'
@@ -24,7 +25,7 @@ import { moduleLook } from '../modules/catalog'
 import { prefetchModule } from '../modules/entry'
 import { cachedPulses, loadPulses, type ModulePulse } from '../modules/pulse'
 import type { ModulesStack } from '../navigation/types'
-import { colors, font, shadowSoft } from '../theme'
+import { colors, font, listSurface, radius } from '../theme'
 
 const TOUCH = 44
 const GAP = 12
@@ -103,13 +104,14 @@ export function ModulesScreen() {
       <StatusBar style="light" />
 
       <View style={[styles.hero, { paddingTop: insets.top + 14 }]}>
+        <BrandBackdrop />
         <View style={contentFrame(layout)}>
           <View style={styles.heroTop}>
             <Image
               accessibilityLabel="SIGHosp"
               accessibilityRole="image"
               resizeMode="contain"
-              source={require('../../assets/sighosp.png')}
+              source={require('../../assets/sighosp-login-logo.png')}
               style={[styles.logo, layout.isTablet && styles.logoTablet]}
             />
             <View style={styles.heroActions}>
@@ -254,8 +256,9 @@ const styles = StyleSheet.create({
   page: { flex: 1, backgroundColor: colors.navy },
 
   hero: {
-    backgroundColor: colors.navy,
+    backgroundColor: colors.navyDeep,
     paddingBottom: 40,
+    overflow: 'hidden',
   },
   heroTop: {
     flexDirection: 'row',
@@ -263,8 +266,8 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     marginBottom: 20,
   },
-  logo: { width: 148, height: 34 },
-  logoTablet: { width: 222, height: 51 },
+  logo: { width: 164, height: 38 },
+  logoTablet: { width: 246, height: 57 },
   heroActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   iconBtn: {
     width: TOUCH,
@@ -351,16 +354,12 @@ const styles = StyleSheet.create({
   },
 
   card: {
+    ...listSurface,
     minHeight: 168,
-    backgroundColor: colors.white,
-    borderRadius: 24,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.lineSoft,
+    borderRadius: radius.xl,
     paddingTop: 16,
     paddingBottom: 16,
     paddingHorizontal: 16,
-    ...shadowSoft,
-    shadowOpacity: 0.04,
   },
   cardHead: {
     flexDirection: 'row',

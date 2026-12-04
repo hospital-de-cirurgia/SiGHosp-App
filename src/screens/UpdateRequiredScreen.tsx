@@ -4,6 +4,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { StatusBar } from 'expo-status-bar'
 import { Download } from 'lucide-react-native'
 import { AlertBox, PrimaryButton } from '../components/ui'
+import { LoadingDots } from '../components/LoadingDots'
 import { NetworkBackground } from '../components/NetworkBackground'
 import { contentFrame, useLayout } from '../layout'
 import { downloadApk, installApk } from '../updates/installApk'
@@ -95,10 +96,23 @@ export function UpdateRequiredScreen({ policy }: { policy: ReleasePolicy }) {
           <Text style={styles.body}>{policy.message}</Text>
           {phase === 'downloading' ? (
             <View style={styles.progressBlock}>
-              <View style={styles.track}>
-                <View style={[styles.fill, { width: `${percent ?? 8}%` }]} />
-              </View>
-              <Text style={styles.progressText}>{percent == null ? 'Baixando…' : `Baixando… ${percent}%`}</Text>
+              {percent == null ? (
+                <View style={styles.downloadWait}>
+                  <LoadingDots label="Baixando atualização" size="regular" />
+                </View>
+              ) : (
+                <View
+                  accessible
+                  accessibilityLabel="Baixando atualização"
+                  accessibilityRole="progressbar"
+                  accessibilityValue={{ min: 0, max: 100, now: percent }}
+                >
+                  <View style={styles.track}>
+                    <View style={[styles.fill, { width: `${percent}%` }]} />
+                  </View>
+                  <Text style={styles.progressText}>{`Baixando… ${percent}%`}</Text>
+                </View>
+              )}
             </View>
           ) : null}
           {error ? (
@@ -109,7 +123,8 @@ export function UpdateRequiredScreen({ policy }: { policy: ReleasePolicy }) {
           {policy.url ? (
             <PrimaryButton
               icon={Download}
-              loading={busy}
+              disabled={busy}
+              loading={phase === 'installing'}
               size="lg"
               title={phase === 'installing' ? 'Abrindo instalação…' : buttonTitle}
               tone="solid"
@@ -167,6 +182,7 @@ const styles = StyleSheet.create({
     marginBottom: 20,
   },
   progressBlock: { marginBottom: 16 },
+  downloadWait: { alignItems: 'center' },
   track: {
     height: 8,
     borderRadius: radius.pill,

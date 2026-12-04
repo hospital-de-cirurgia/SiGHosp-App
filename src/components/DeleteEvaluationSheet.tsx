@@ -1,5 +1,6 @@
 import { StyleSheet, Text, View } from 'react-native'
 import { Trash2 } from 'lucide-react-native'
+import { upper } from '../api/types'
 import { useLayout } from '../layout'
 import { colors, font, radius } from '../theme'
 import { PrimaryButton, Sheet } from './ui'
@@ -22,7 +23,7 @@ export function DeleteEvaluationSheet({
   onConfirm: () => void
 }) {
   const tablet = useLayout().isTablet
-  const form = formName?.trim()
+  const form = upper(formName)
   const lines = (details ?? []).filter((line) => line.label.trim())
   const columns = tablet && lines.length > 1
   return (
@@ -55,7 +56,7 @@ export function DeleteEvaluationSheet({
         </View>
       ) : null}
 
-      <Text style={styles.copy}>Ela sai da lista e dos totais. Não dá para recuperar.</Text>
+      <Text style={styles.copy}>Esta ação remove a avaliação da lista e dos totais. Não será possível recuperá-la.</Text>
       <PrimaryButton
         disabled={busy}
         loading={busy}

@@ -1,5 +1,5 @@
 import { memo, useMemo } from 'react'
-import { FlatList, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { FlatList, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { Building2, ClipboardCheck } from 'lucide-react-native'
 import { type AuditQuestion, type QuestionsAuditData } from '../api/dashboards'
 import { formatRange } from './DateRange'
@@ -7,7 +7,8 @@ import { ConformityDonut } from './ConformityDonut'
 import { KpiHero } from './KpiHero'
 import { RankBars } from './RankBars'
 import { AuditBodySkeleton } from './DashboardLoading'
-import { Choice, EmptyState } from './ui'
+import { PullRefreshControl } from './PullRefreshIndicator'
+import { EmptyState, MultipleChoice } from './ui'
 import { useLayout } from '../layout'
 import { colors, font, radius, shadowSoft } from '../theme'
 
@@ -18,15 +19,15 @@ const TABULAR = { fontVariant: ['tabular-nums'] as const }
 type Props = {
   data: QuestionsAuditData
   busy?: boolean
-  sector: string
-  onSector: (value: string) => void
+  sectors: string[]
+  onSectors: (value: string[]) => void
   refreshing?: boolean
   onRefresh?: () => void
 }
 
-export function QuestionsAuditView({ data, busy, sector, onSector, refreshing = false, onRefresh }: Props) {
+export function QuestionsAuditView({ data, busy, sectors: selectedSectors, onSectors, refreshing = false, onRefresh }: Props) {
   const layout = useLayout()
-  const columns = layout.innerWidth >= 560 ? 2 : 1
+  const columns = layout.listColumns
   const sectors = Array.isArray(data.sectors) ? data.sectors : []
   const questions = (Array.isArray(data.questions) ? data.questions : []).filter((item) => item.yes + item.no + item.na > 0)
   const units = useMemo(
@@ -46,15 +47,14 @@ export function QuestionsAuditView({ data, busy, sector, onSector, refreshing = 
   )
   const sectorOptions = useMemo(
     () => [
-      { value: '', label: 'Todos os setores' },
-      ...sectors.filter((item) => item.id != null).map((item) => ({ value: String(item.id), label: item.name })),
+      ...(data.sector_options ?? sectors).filter((item) => item.id != null).map((item) => ({ value: String(item.id), label: item.name })),
     ],
-    [sectors],
+    [data.sector_options, sectors],
   )
   const empty = data.evaluations === 0 && questions.length === 0
 
   const refresh = onRefresh ? (
-    <RefreshControl refreshing={refreshing} tintColor={colors.navy} colors={[colors.navy]} onRefresh={onRefresh} />
+    <PullRefreshControl refreshing={refreshing} onRefresh={onRefresh} />
   ) : undefined
 
   const header = (
@@ -79,8 +79,8 @@ export function QuestionsAuditView({ data, busy, sector, onSector, refreshing = 
 
   return (
     <View style={styles.root}>
-      <Choice icon={Building2} options={sectorOptions} placeholder="Todos os setores" title="Qual setor?" value={sector} variant="chip" onChange={onSector} />
-      {busy ? (
+      <MultipleChoice icon={Building2} options={sectorOptions} placeholder="Todos os setores" title="Qual setor?" values={selectedSectors} variant="chip" onChange={onSectors} />
+      {busy && data.evaluations === 0 ? (
         <ScrollView contentContainerStyle={styles.scroll} refreshControl={refresh} style={styles.fill}>
           <AuditBodySkeleton />
         </ScrollView>

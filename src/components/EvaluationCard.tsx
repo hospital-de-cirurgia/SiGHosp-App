@@ -2,7 +2,7 @@ import { StyleSheet, Text, View } from 'react-native'
 import { ChevronRight, ClipboardCheck } from 'lucide-react-native'
 import { evaluationSubtitle, evaluationTitle, identificationOf, shortDate, upper, type Evaluation } from '../api/types'
 import { FadeIn, PressableScale } from './motion'
-import { colors, font } from '../theme'
+import { colors, font, listSurface } from '../theme'
 
 function when(value: string | null | undefined): string {
   if (!value) return '—'
@@ -82,13 +82,10 @@ export function EvaluationCard({
 
 const styles = StyleSheet.create({
   card: {
+    ...listSurface,
     flexDirection: 'row',
     alignItems: 'flex-start',
     gap: 12,
-    backgroundColor: colors.white,
-    borderRadius: 14,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.line,
     paddingVertical: 14,
     paddingLeft: 14,
     paddingRight: 12,
@@ -112,7 +109,7 @@ const styles = StyleSheet.create({
   railDraft: { backgroundColor: colors.warn },
   copy: { flex: 1, minWidth: 0 },
   top: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  title: { flex: 1, color: colors.ink, fontFamily: font.semibold, fontSize: 15, letterSpacing: -0.2 },
+  title: { flex: 1, color: colors.ink, fontFamily: font.bold, fontSize: 15, letterSpacing: -0.2 },
   titleDense: { fontSize: 14 },
   date: { color: colors.muted, fontFamily: font.medium, fontSize: 12 },
   subtitle: { color: colors.body, fontFamily: font.medium, fontSize: 13, marginTop: 2, marginRight: 18 },
