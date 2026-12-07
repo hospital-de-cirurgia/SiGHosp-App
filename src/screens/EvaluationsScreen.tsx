@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { FlatList, LayoutAnimation, PanResponder, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
-import { LoadingDots } from '../components/LoadingDots'
+import { UpdatingStatus } from '../components/LoadingDots'
 import { EvaluationSavedNotice } from '../components/EvaluationSavedNotice'
 import { useFocusEffect, useNavigation, useRoute } from '@react-navigation/native'
 import type { RouteProp } from '@react-navigation/native'
@@ -687,7 +687,7 @@ function EvaluationsList({
           ListFooterComponent={
             loadingMore ? (
               <View style={styles.footerLoad}>
-                <LoadingDots label="Carregando mais avaliações" size="regular" />
+                <UpdatingStatus label="Carregando mais avaliações" />
               </View>
             ) : undefined
           }

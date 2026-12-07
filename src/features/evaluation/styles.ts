@@ -1,6 +1,7 @@
 import { StyleSheet } from 'react-native'
 import { colors, font, radius, shadowSoft } from '../../theme'
 
+export const EVALUATION_CONTENT_MAX = 880
 export const PROGRESS_RING_SIZE = 52
 export const PROGRESS_RING_RADIUS = 21
 export const PROGRESS_RING_CIRCUMFERENCE = 2 * Math.PI * PROGRESS_RING_RADIUS
@@ -15,8 +16,8 @@ export const styles = StyleSheet.create({
   keyboardSpace: { paddingBottom: 120 },
   skeletonField: { marginTop: 14 },
   skeletonSmallGap: { marginTop: 8 },
-  step: { width: '100%', maxWidth: 880, alignSelf: 'center', paddingHorizontal: 20, paddingTop: 18, paddingBottom: 28 },
-  questions: { width: '100%', maxWidth: 880, alignSelf: 'center', paddingHorizontal: 16, paddingTop: 12, paddingBottom: 32 },
+  step: { width: '100%', maxWidth: EVALUATION_CONTENT_MAX, alignSelf: 'center', paddingHorizontal: 20, paddingTop: 18, paddingBottom: 28 },
+  questions: { width: '100%', maxWidth: EVALUATION_CONTENT_MAX, alignSelf: 'center', paddingHorizontal: 16, paddingTop: 12, paddingBottom: 32 },
   setupLabel: { color: colors.ink, fontFamily: font.bold, fontSize: 16, lineHeight: 21, marginBottom: 8 },
   formPick: {
     flexDirection: 'row',
@@ -57,7 +58,10 @@ export const styles = StyleSheet.create({
   moreToggleText: { color: colors.navy, fontFamily: font.bold, fontSize: 13 },
   noFields: { flexDirection: 'row', alignItems: 'flex-start', gap: 8, backgroundColor: colors.fill, borderRadius: radius.lg, padding: 14, marginTop: 16 },
   noFieldsText: { flex: 1, color: colors.body, fontFamily: font.medium, fontSize: 13, lineHeight: 19 },
-  progressWrap: { width: '100%', maxWidth: 880, alignSelf: 'center', paddingHorizontal: 16, paddingTop: 12, zIndex: 2 },
+  progressDock: { flexShrink: 0, backgroundColor: colors.page },
+  progressWrapCompact: { paddingTop: 8 },
+  responseProgressCardCompact: { paddingVertical: 10, gap: 8 },
+  progressWrap: { width: '100%', maxWidth: EVALUATION_CONTENT_MAX, alignSelf: 'center', paddingHorizontal: 16, paddingTop: 12, paddingBottom: 8 },
   responseProgressCard: { backgroundColor: colors.white, borderWidth: 1, borderColor: colors.line, borderRadius: radius.lg, padding: 12, gap: 12 },
   progressStrip: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 12, minHeight: PROGRESS_RING_SIZE },
   progressMeta: { flex: 1, minWidth: 100, gap: 2 },
@@ -117,10 +121,11 @@ export const styles = StyleSheet.create({
     fontSize: 13,
     fontVariant: ['tabular-nums'],
   },
-  listWrap: { flex: 1, width: '100%', maxWidth: 880, alignSelf: 'center' },
+  listWrap: { flex: 1, width: '100%', maxWidth: EVALUATION_CONTENT_MAX, alignSelf: 'center' },
   list: { paddingHorizontal: 16, paddingTop: 8, paddingBottom: 28 },
   listKeyboard: { paddingHorizontal: 16, paddingTop: 8, paddingBottom: 120 },
   listFooter: { marginTop: 16 },
+  inlineActions: { paddingTop: 16, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.line },
   viewToolbar: { gap: 12, paddingTop: 12, paddingBottom: 16 },
   viewToolbarHeading: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', justifyContent: 'space-between', gap: 8 },
   viewHint: { color: colors.muted, fontFamily: font.regular, fontSize: 13, lineHeight: 18 },
@@ -330,6 +335,13 @@ export const styles = StyleSheet.create({
   intentText: { color: colors.body, fontFamily: font.medium, fontSize: 14, lineHeight: 21, marginBottom: 18, paddingHorizontal: 12 },
   fullButton: { width: '100%' },
   footerActions: { gap: 10 },
+  footerActionsWide: { flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 12 },
+  footerSecondaryGroup: { flexShrink: 1, minWidth: 0 },
+  footerPrimaryTablet: { borderRadius: radius.md, shadowOpacity: 0, elevation: 0 },
+  footerSecondaryTablet: { borderRadius: radius.md, backgroundColor: colors.white, borderWidth: 1, borderColor: colors.line },
+  footerPrimaryWide: { minWidth: 180, maxWidth: 280, flexShrink: 1 },
+  footerCompactSecondary: { flexShrink: 1, minWidth: 0 },
+  tabletContinue: { maxWidth: 320, alignSelf: 'flex-end' },
   footerActionsRow: { flexDirection: 'row', alignItems: 'stretch', gap: 8 },
   footerSecondary: { flex: 1, minWidth: 0 },
   moreActionStatus: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 16, marginBottom: 12, borderRadius: radius.md, backgroundColor: colors.navyMist },

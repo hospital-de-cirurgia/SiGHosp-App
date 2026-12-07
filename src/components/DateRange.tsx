@@ -1,10 +1,17 @@
-import { useEffect, useMemo, useState } from 'react'
-import { Pressable, StyleSheet, Text, View } from 'react-native'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { ChevronLeft, ChevronRight } from 'lucide-react-native'
 import { PrimaryButton, Sheet } from './ui'
-import { colors, font } from '../theme'
+import { afterUi } from './motion'
+import { colors, font, radius } from '../theme'
 
 export type Range = { from: Date; to: Date }
+
+export type DatePreset = {
+  key: string
+  label: string
+  range: Range
+}
 
 const WEEKDAYS = ['D', 'S', 'T', 'Q', 'Q', 'S', 'S']
 
@@ -35,18 +42,46 @@ export function formatRange(range: Range): string {
   return `${formatDay(range.from)} – ${formatDay(range.to)}`
 }
 
-export function DateRangeSheet({ open, value, onClose, onApply, single = false }: { open: boolean; value: Range | null; onClose: () => void; onApply: (range: Range) => void; single?: boolean }) {
+function dayCount(from: Date, to: Date): number {
+  return Math.round((startOfDay(to).getTime() - startOfDay(from).getTime()) / 86_400_000) + 1
+}
+
+export function DateRangeSheet({
+  open,
+  value,
+  onClose,
+  onApply,
+  single = false,
+  presets,
+  activePreset,
+  onPreset,
+}: {
+  open: boolean
+  value: Range | null
+  onClose: () => void
+  onApply: (range: Range) => void
+  single?: boolean
+  presets?: DatePreset[]
+  activePreset?: string | null
+  onPreset?: (key: string) => void
+}) {
   const today = startOfDay(new Date())
   const [month, setMonth] = useState(() => new Date(today.getFullYear(), today.getMonth(), 1))
   const [from, setFrom] = useState<Date | null>(value?.from ?? null)
   const [to, setTo] = useState<Date | null>(value?.to ?? null)
+  const [pickedPreset, setPickedPreset] = useState<string | null>(activePreset ?? null)
+  const pending = useRef<Range | null>(null)
+  const pendingPreset = useRef<string | null>(null)
 
   useEffect(() => {
     if (!open) return
+    pending.current = null
+    pendingPreset.current = null
     const base = value?.from ?? today
     setMonth(new Date(base.getFullYear(), base.getMonth(), 1))
     setFrom(value ? startOfDay(value.from) : null)
     setTo(value ? startOfDay(value.to) : null)
+    setPickedPreset(activePreset ?? null)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open])
 
@@ -60,8 +95,14 @@ export function DateRangeSheet({ open, value, onClose, onApply, single = false }
   }, [month])
 
   function pick(day: Date) {
-    if (single) { setFrom(day); setTo(day); return }
+    if (single) {
+      setFrom(day)
+      setTo(day)
+      setPickedPreset(null)
+      return
+    }
     if (day > today) return
+    setPickedPreset(null)
     if (!from || (from && to)) {
       setFrom(day)
       setTo(null)
@@ -75,13 +116,64 @@ export function DateRangeSheet({ open, value, onClose, onApply, single = false }
     setTo(day)
   }
 
-  const label = from ? (to ? formatRange({ from, to }) : `${formatDay(from)} – selecione o fim`) : 'Toque no dia inicial'
+  function choosePreset(preset: DatePreset) {
+    setPickedPreset(preset.key)
+    setFrom(startOfDay(preset.range.from))
+    setTo(startOfDay(preset.range.to))
+    setMonth(new Date(preset.range.to.getFullYear(), preset.range.to.getMonth(), 1))
+    pendingPreset.current = preset.key
+    pending.current = null
+    onClose()
+  }
+
+  const complete = Boolean(from && (single || to))
+  const label = from
+    ? (to || single ? formatRange({ from, to: to ?? from }) : `${formatDay(from)} – selecione o fim`)
+    : 'Toque no dia inicial'
+  const span = from && (to || single) ? dayCount(from, to ?? from) : null
   const nextDisabled = !single && month.getFullYear() === today.getFullYear() && month.getMonth() === today.getMonth()
+  const showPresets = !single && Boolean(presets?.length)
 
   return (
-    <Sheet open={open} title={single ? 'Selecionar data' : 'Período personalizado'} onClose={onClose}>
+    <Sheet
+      open={open}
+      title={single ? 'Selecionar data' : 'Período'}
+      onClose={onClose}
+      onClosed={() => {
+        const key = pendingPreset.current
+        const next = pending.current
+        pendingPreset.current = null
+        pending.current = null
+        if (key) afterUi(() => onPreset?.(key))
+        else if (next) afterUi(() => onApply(next))
+      }}
+    >
       <View style={styles.wrap}>
-        <Text style={styles.summary}>{single ? (from ? from.toLocaleDateString('pt-BR') : 'Selecione uma data') : label}</Text>
+        {showPresets ? (
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.presets}>
+            {presets!.map((preset) => {
+              const active = pickedPreset === preset.key
+              return (
+                <Pressable
+                  key={preset.key}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: active }}
+                  style={({ pressed }) => [styles.preset, active && styles.presetOn, pressed && styles.pressed]}
+                  onPress={() => choosePreset(preset)}
+                >
+                  <Text style={[styles.presetLabel, active && styles.presetLabelOn]}>{preset.label}</Text>
+                </Pressable>
+              )
+            })}
+          </ScrollView>
+        ) : null}
+
+        <Text style={styles.hint}>
+          {complete && span != null
+            ? `${label} · ${span} ${span === 1 ? 'dia' : 'dias'}`
+            : label}
+        </Text>
+
         <View style={styles.monthRow}>
           <Pressable accessibilityLabel="Mês anterior" hitSlop={8} style={styles.nav} onPress={() => setMonth(new Date(month.getFullYear(), month.getMonth() - 1, 1))}>
             <ChevronLeft color={colors.navy} size={18} strokeWidth={2.25} />
@@ -97,6 +189,7 @@ export function DateRangeSheet({ open, value, onClose, onApply, single = false }
             <ChevronRight color={colors.navy} size={18} strokeWidth={2.25} />
           </Pressable>
         </View>
+
         <View style={styles.grid}>
           {WEEKDAYS.map((day, index) => (
             <Text key={`${day}-${index}`} style={styles.weekday}>
@@ -108,7 +201,7 @@ export function DateRangeSheet({ open, value, onClose, onApply, single = false }
             const end = to ?? from
             const isStart = from ? sameDay(day, from) : false
             const isEnd = end ? sameDay(day, end) : false
-            const inside = from && end ? day > from && day < end : false
+            const inside = from && end && to ? day > from && day < end : false
             const future = !single && day > today
             const isToday = sameDay(day, today)
             return (
@@ -129,14 +222,23 @@ export function DateRangeSheet({ open, value, onClose, onApply, single = false }
             )
           })}
         </View>
+
         <PrimaryButton
           disabled={!from}
           size="lg"
           style={styles.apply}
-          title={single ? 'Aplicar data' : 'Aplicar período'}
+          title={
+            single
+              ? 'Aplicar data'
+              : span != null
+                ? `Aplicar · ${span} ${span === 1 ? 'dia' : 'dias'}`
+                : 'Aplicar período'
+          }
           onPress={() => {
             if (!from) return
-            onApply({ from: startOfDay(from), to: endOfDay(to ?? from) })
+            pendingPreset.current = null
+            pending.current = { from: startOfDay(from), to: endOfDay(to ?? from) }
+            onClose()
           }}
         />
       </View>
@@ -146,7 +248,17 @@ export function DateRangeSheet({ open, value, onClose, onApply, single = false }
 
 const styles = StyleSheet.create({
   wrap: { paddingHorizontal: 8, paddingBottom: 4 },
-  summary: { color: colors.navy, fontFamily: font.bold, fontSize: 14, backgroundColor: colors.navySoft, alignSelf: 'flex-start', paddingHorizontal: 12, paddingVertical: 6, borderRadius: 999, overflow: 'hidden', marginBottom: 14, marginLeft: 4 },
+  presets: { gap: 6, paddingBottom: 12, paddingHorizontal: 2 },
+  preset: {
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: radius.pill,
+    backgroundColor: colors.fill,
+  },
+  presetOn: { backgroundColor: colors.navy },
+  presetLabel: { color: colors.body, fontFamily: font.semibold, fontSize: 13 },
+  presetLabelOn: { color: colors.white, fontFamily: font.bold },
+  hint: { color: colors.muted, fontFamily: font.medium, fontSize: 12.5, marginBottom: 10, marginLeft: 2 },
   monthRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 },
   nav: { width: 36, height: 36, borderRadius: 12, backgroundColor: colors.fill, alignItems: 'center', justifyContent: 'center' },
   off: { opacity: 0.3 },
@@ -166,4 +278,5 @@ const styles = StyleSheet.create({
   today: { color: colors.navy, fontFamily: font.extrabold },
   future: { color: colors.line },
   apply: { marginTop: 16 },
+  pressed: { opacity: 0.85 },
 })

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useFocusEffect } from '@react-navigation/native'
 import { setStatusBarStyle } from 'expo-status-bar'
 import {
@@ -18,13 +18,16 @@ import {
   type ViewStyle,
 } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { AlertCircle, Check, CheckCircle2, ChevronDown, ChevronLeft, Inbox, Search, X, type LucideIcon } from 'lucide-react-native'
-import { FadeIn, PressableScale, Skeleton, stagger } from './motion'
+import { AlertCircle, Check, CheckCircle2, ChevronDown, ChevronLeft, Inbox, Plus, Search, X, type LucideIcon } from 'lucide-react-native'
+import { afterUi, FadeIn, PressableScale, Skeleton, stagger } from './motion'
 import { LoadingDots } from './LoadingDots'
 import { useLayout } from '../layout'
 import { colors, font, motion, radius, shadowSoft, shadowStrong } from '../theme'
 
 export type Icon = LucideIcon
+
+/** Tela no painel-cartão do tablet: status bar fica sobre a faixa navy de fora; o TopBar navy do detalhe continua azul. */
+export const InPaneContext = createContext(false)
 
 export function useStatusBar(style: 'light' | 'dark') {
   useFocusEffect(
@@ -71,20 +74,22 @@ export function ScreenHeading({ title, kicker, hint, action }: { title: string; 
   )
 }
 
-export function TopBar({ title, kicker, onBack, right, children, variant = 'light' }: {
+export function TopBar({ title, kicker, onBack, right, children, variant = 'light', contentMaxWidth }: {
   title: string
   kicker?: string
   onBack: () => void
   right?: ReactNode
   children?: ReactNode
   variant?: 'light' | 'navy'
+  contentMaxWidth?: number
 }) {
   const insets = useSafeAreaInsets()
+  const inPane = useContext(InPaneContext)
   const navy = variant === 'navy'
-  useStatusBar(navy ? 'light' : 'dark')
+  useStatusBar(navy || inPane ? 'light' : 'dark')
   return (
-    <View style={[styles.topBar, navy && styles.topBarNavy, { paddingTop: insets.top + 8 }]}>
-      <View style={styles.topBarInner}>
+    <View style={[styles.topBar, navy && styles.topBarNavy, inPane && navy && styles.topBarNavyInPane, { paddingTop: insets.top + 8 }]}>
+      <View style={[styles.topBarInner, contentMaxWidth ? { maxWidth: contentMaxWidth } : null]}>
         <View style={styles.topBarNav}>
           <PressableScale accessibilityLabel="Voltar" accessibilityRole="button" hitSlop={4} onPress={onBack} style={[styles.back, navy && styles.backNavy]}>
             <ChevronLeft color={navy ? colors.white : colors.navy} size={20} strokeWidth={2.25} />
@@ -274,6 +279,17 @@ export function MultipleChoice({ options, values, title, disabled, onChange, var
   const close = () => setOpen(false)
   const chip = variant === 'chip'
   const chipSummary = count ? (count === 1 ? selectedLabels[0] : `${count} selecionadas`) : (placeholder ?? summary)
+  const sheet = (
+    <Sheet open={open} scroll={false} title={title} onClose={close}>
+      <ChoiceList
+        multiple
+        options={options}
+        selectedValues={values}
+        onPick={(next) => onChange(values.includes(next) ? values.filter((value) => value !== next) : [...values, next])}
+      />
+      <PrimaryButton title="Concluir seleção" onPress={close} />
+    </Sheet>
+  )
 
   return (
     <View style={chip ? styles.fieldChip : styles.multipleChoice}>
@@ -291,14 +307,98 @@ export function MultipleChoice({ options, values, title, disabled, onChange, var
         <ChevronDown color={count ? colors.navy : colors.muted} size={chip ? 14 : 18} strokeWidth={2.15} />
       </PressableScale>
       {count > 0 ? <Text numberOfLines={2} style={styles.fieldHint}>{selectedLabels.join(' · ')}</Text> : null}
-      <Sheet open={open} scroll={false} title={title} onClose={close}>
+      {sheet}
+    </View>
+  )
+}
+
+/**
+ * Filtro de dashboard (filter chip): vazio fica tracejado com "+ Rótulo"; ativo mostra o valor e um ×
+ * que limpa só esse filtro. A seleção é aplicada em lote no "Aplicar", depois que a folha fecha.
+ */
+export function FilterChip({ label, title, options, values, icon: Glyph, disabled, onChange }: {
+  label: string
+  title: string
+  options: Option[]
+  values: string[]
+  icon?: Icon
+  disabled?: boolean
+  onChange: (values: string[]) => void
+}) {
+  const [open, setOpen] = useState(false)
+  const [draft, setDraft] = useState(values)
+  const pending = useRef<string[] | null>(null)
+  const selected = options.filter((option) => values.includes(option.value)).map((option) => option.label)
+  const count = selected.length
+  const active = count > 0
+  const unchanged = draft.length === values.length && draft.every((value) => values.includes(value))
+  const show = () => {
+    setDraft(values)
+    pending.current = null
+    setOpen(true)
+  }
+  return (
+    <View style={[styles.filterChip, active ? styles.filterChipOn : styles.filterChipEmpty, disabled && styles.disabled]}>
+      <PressableScale
+        accessibilityHint="Abre as opções do filtro"
+        accessibilityLabel={`${label}: ${active ? selected.join(', ') : 'todos'}`}
+        accessibilityRole="button"
+        accessibilityState={{ disabled, expanded: open }}
+        disabled={disabled}
+        hitSlop={CHIP_HIT_SLOP}
+        scaleTo={0.96}
+        style={[styles.filterChipMain, active && styles.filterChipMainOn]}
+        onPress={show}
+      >
+        {active && Glyph ? <Glyph color={colors.navy} size={15} strokeWidth={2.2} /> : null}
+        {active ? null : <Plus color={colors.muted} size={15} strokeWidth={2.4} />}
+        <Text style={[styles.filterChipLabel, active && styles.filterChipLabelOn]}>{label}</Text>
+        {active ? (
+          <Text numberOfLines={1} style={styles.filterChipValue}>
+            {count === 1 ? selected[0] : `${selected[0]} +${count - 1}`}
+          </Text>
+        ) : null}
+      </PressableScale>
+      {active ? (
+        <Pressable
+          accessibilityLabel={`Limpar filtro ${label}`}
+          accessibilityRole="button"
+          disabled={disabled}
+          hitSlop={8}
+          style={({ pressed }) => [styles.filterChipClear, pressed && styles.filterChipClearPressed]}
+          onPress={() => afterUi(() => onChange([]))}
+        >
+          <X color={colors.navy} size={13} strokeWidth={2.8} />
+        </Pressable>
+      ) : null}
+      <Sheet
+        open={open}
+        scroll={false}
+        title={title}
+        onClose={() => setOpen(false)}
+        onClosed={() => {
+          const next = pending.current
+          pending.current = null
+          if (next !== null) afterUi(() => onChange(next))
+        }}
+      >
         <ChoiceList
           multiple
           options={options}
-          selectedValues={values}
-          onPick={(next) => onChange(values.includes(next) ? values.filter((value) => value !== next) : [...values, next])}
+          selectedValues={draft}
+          onPick={(next) => setDraft((current) => (current.includes(next) ? current.filter((value) => value !== next) : [...current, next]))}
         />
-        <PrimaryButton title="Concluir seleção" onPress={close} />
+        <View style={styles.filterSheetActions}>
+          <PrimaryButton disabled={!draft.length} style={styles.filterSheetClear} title="Limpar" tone="soft" onPress={() => setDraft([])} />
+          <PrimaryButton
+            style={styles.filterSheetApply}
+            title={draft.length ? 'Aplicar' : 'Mostrar todos'}
+            onPress={() => {
+              pending.current = unchanged ? null : [...draft]
+              setOpen(false)
+            }}
+          />
+        </View>
       </Sheet>
     </View>
   )
@@ -353,16 +453,20 @@ function ChoiceList({ options, selectedValues, onPick, multiple = false }: {
   )
 }
 
-export function Sheet({ open, title, onClose, children, footer, scroll = true }: {
+export function Sheet({ open, title, onClose, onClosed, children, footer, scroll = true }: {
   open: boolean
   title: string
   onClose: () => void
+  /** Chamado quando a animação de saída termina; use para aplicar mudanças pesadas sem travar o fechamento. */
+  onClosed?: () => void
   children: ReactNode
   footer?: ReactNode
   scroll?: boolean
 }) {
   const [mounted, setMounted] = useState(open)
   const progress = useRef(new Animated.Value(0)).current
+  const closedRef = useRef(onClosed)
+  closedRef.current = onClosed
   const { height } = useWindowDimensions()
   const layout = useLayout()
   const insets = useSafeAreaInsets()
@@ -373,7 +477,10 @@ export function Sheet({ open, title, onClose, children, footer, scroll = true }:
       setMounted(true)
       Animated.spring(progress, { toValue: 1, speed: 16, bounciness: 3, useNativeDriver: motion.native }).start()
     } else if (mounted) {
-      Animated.timing(progress, { toValue: 0, duration: motion.fast + 40, easing: Easing.in(Easing.cubic), useNativeDriver: motion.native }).start(() => setMounted(false))
+      Animated.timing(progress, { toValue: 0, duration: motion.fast + 40, easing: Easing.in(Easing.cubic), useNativeDriver: motion.native }).start(() => {
+        setMounted(false)
+        closedRef.current?.()
+      })
     }
   }, [mounted, open, progress])
 
@@ -599,6 +706,7 @@ const styles = StyleSheet.create({
   hint: { color: colors.muted, fontFamily: font.medium, marginTop: 6, fontSize: 14, lineHeight: 20 },
   topBar: { width: '100%', backgroundColor: colors.surfaceRaised, paddingHorizontal: 16, paddingBottom: 10, borderBottomWidth: 1, borderBottomColor: colors.line },
   topBarNavy: { backgroundColor: colors.navyDeep, borderBottomColor: colors.navyDeep, paddingBottom: 14 },
+  topBarNavyInPane: { borderBottomWidth: 0, paddingBottom: 12 },
   topBarInner: { width: '100%', maxWidth: 720, alignSelf: 'center' },
   topBarNav: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   back: { width: 44, height: 44, borderRadius: radius.md, backgroundColor: colors.navigationSelected, alignItems: 'center', justifyContent: 'center' },
@@ -642,6 +750,19 @@ const styles = StyleSheet.create({
   choiceError: { borderColor: colors.danger },
   chipText: { flexShrink: 1, color: colors.body, fontFamily: font.semibold, fontSize: 13 },
   chipTextOn: { color: colors.navy, fontFamily: font.bold },
+  filterChip: { flexDirection: 'row', alignItems: 'center', maxWidth: '100%', minHeight: 36, borderRadius: radius.pill, borderWidth: 1.5 },
+  filterChipEmpty: { borderStyle: 'dashed', borderColor: colors.faint, backgroundColor: colors.white },
+  filterChipOn: { borderColor: colors.navy, backgroundColor: colors.navySoft },
+  filterChipMain: { flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 1, minHeight: 36, paddingHorizontal: 12 },
+  filterChipMainOn: { paddingRight: 6 },
+  filterChipLabel: { color: colors.body, fontFamily: font.semibold, fontSize: 13.5 },
+  filterChipLabelOn: { color: colors.muted },
+  filterChipValue: { flexShrink: 1, color: colors.navy, fontFamily: font.bold, fontSize: 13.5 },
+  filterChipClear: { width: 26, height: 26, borderRadius: 13, marginRight: 5, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.white },
+  filterChipClearPressed: { opacity: 0.6 },
+  filterSheetActions: { flexDirection: 'row', gap: 10, paddingTop: 10 },
+  filterSheetClear: { flex: 1 },
+  filterSheetApply: { flex: 2 },
   boxFocus: { borderBottomColor: colors.navy, backgroundColor: colors.white },
   boxError: { borderBottomColor: colors.danger, backgroundColor: colors.white },
   boxMulti: { alignItems: 'flex-start', paddingVertical: 12 },

@@ -108,36 +108,41 @@ export function rowsOf(groups: Group[], collapsed: Record<string, boolean>, stor
   const byGroup = new Map<string, number>()
   let section = 0
   let riskLeadDone = false
+  // Um único grupo nomeado (ex.: higiene das mãos) só repete o título do formulário
+  // e o “X de Y” do resumo — sem chrome de seção; risco sempre mantém o cabeçalho/portão.
+  const named = groups.filter((group) => group.name)
+  const suppressSectionChrome = named.length === 1 && !isRiskGroup(named[0]!.groupType)
   groups.forEach((group, groupIndex) => {
     const first = groupIndex === 0
-    const closed = Boolean(group.name && collapsed[group.key])
-    byGroup.set(group.key, rows.length)
-    if (group.name) {
+    const view = suppressSectionChrome ? { ...group, name: null as string | null } : group
+    const closed = Boolean(view.name && collapsed[view.key])
+    byGroup.set(view.key, rows.length)
+    if (view.name) {
       section += 1
-      const riskLead = isRiskGroup(group.groupType) && !riskLeadDone
+      const riskLead = isRiskGroup(view.groupType) && !riskLeadDone
       if (riskLead) riskLeadDone = true
-      rows.push({ type: 'head', key: `h-${group.key}`, group, section, first, closed, riskLead })
+      rows.push({ type: 'head', key: `h-${view.key}`, group: view, section, first, closed, riskLead })
     }
     if (closed) return
-    const visible = riskItemsOpen(group.items, store)
+    const visible = riskItemsOpen(view.items, store)
     // Portão de risco vive no cabeçalho do grupo — não repete como pergunta.
-    const gate = riskGate(group.items)
+    const gate = riskGate(view.items)
     if (gate) byQuestion.set(gate.id, rows.length - 1)
-    const embeddedRiskItems = gate && isRiskGroup(group.groupType)
+    const embeddedRiskItems = gate && isRiskGroup(view.groupType)
       ? visible.filter((question) => question.id !== gate.id)
       : []
     for (const question of embeddedRiskItems) byQuestion.set(question.id, rows.length - 1)
     const listed = visible.filter((question) => question.id !== gate?.id && !embeddedRiskItems.includes(question))
-    const standalone = !safetyChecklist && !group.name
+    const standalone = !safetyChecklist && !view.name
     listed.forEach((question, itemIndex) => {
       byQuestion.set(question.id, rows.length)
       rows.push({
         type: 'question',
         key: `q-${question.id}`,
-        group,
+        group: view,
         question,
         itemIndex: standalone ? 0 : itemIndex,
-        top: standalone || (!group.name && itemIndex === 0),
+        top: standalone || (!view.name && itemIndex === 0),
         bottom: standalone || itemIndex === listed.length - 1,
         first: first && (!standalone || itemIndex === 0),
       })

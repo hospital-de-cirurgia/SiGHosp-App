@@ -254,10 +254,8 @@ export function FormEditorScreen({ route, navigation }: Props) {
   const editing = typeof formId === 'number'
   const { user } = useAuth()
   const canManageForms = can(user, PERMS.formsManage)
-  const canViewForms = can(user, PERMS.formsView) || canManageForms
   const [formReady, setFormReady] = useState(!editing)
-  // Manage edita qualquer; view + form carregado = vinculado (lista/API já filtram form_user).
-  const canEditForm = canManageForms || (editing && canViewForms && formReady)
+  const canEditForm = canManageForms
   const [tab, setTab] = useState<EditorTab>(editing ? 'perguntas' : 'modelo')
   const [name, setName] = useState('')
   const [presentation, setPresentation] = useState<FormPresentation>('standard')
@@ -636,7 +634,7 @@ export function FormEditorScreen({ route, navigation }: Props) {
       setNotice('')
       setError(
         editing
-          ? 'Você não tem este formulário vinculado. Peça o vínculo ou a permissão Gerenciar formulários.'
+          ? 'Editar exige a permissão Gerenciar formulários.'
           : 'Só quem gerencia formulários pode criar um modelo novo.',
       )
       return
@@ -704,7 +702,7 @@ export function FormEditorScreen({ route, navigation }: Props) {
           tone="error"
           message={
             editing
-              ? 'Este formulário não está vinculado à sua conta. Peça o vínculo ou a permissão Gerenciar formulários para salvar.'
+              ? 'Este formulário está disponível apenas para consulta.'
               : 'Criar formulário exige a permissão Gerenciar formulários.'
           }
         />
@@ -742,6 +740,44 @@ export function FormEditorScreen({ route, navigation }: Props) {
     },
     [activeCount, count, expandedKey, groupBandKeys, groupNames, moveQuestion, reordering, riskParentKey, setQuestionActive, setQuestionGroup, setQuestionGroupType, showIndicator, toggleQuestion, update],
   )
+
+  if (!canEditForm) {
+    return (
+      <View style={layout.page}>
+        <TopBar variant="navy" title="Consultar formulário" onBack={() => navigation.goBack()} />
+        <FlatList
+          data={formReady && !loading && editing ? questions : []}
+          keyExtractor={questionKey}
+          contentContainerStyle={styles.content}
+          ListHeaderComponent={(
+            <View style={styles.stack}>
+              {error ? <AlertBox tone="error" message={error} /> : null}
+              {loading ? <Skeleton height={52} radius={16} /> : null}
+              {formReady && editing ? (
+                <View style={styles.block}>
+                  <Text accessibilityRole="header" style={styles.blockTitle}>{name}</Text>
+                  <Text style={styles.blockHint}>Somente consulta · {active ? 'Ativo' : 'Inativo'}</Text>
+                  <Text style={styles.blockHint}>Identificação: {idSummary}.</Text>
+                </View>
+              ) : null}
+              {!editing ? <AlertBox tone="error" message="Criar formulário exige a permissão Gerenciar formulários." /> : null}
+            </View>
+          )}
+          renderItem={({ item, index }) => (
+            <View style={styles.block}>
+              <Text accessibilityRole="header" style={styles.blockTitle}>{index + 1}. {item.text}</Text>
+              <Text style={styles.blockHint}>
+                {typeLabel(item.input_type)} · {item.required ? 'Obrigatória' : 'Opcional'}{!item.active ? ' · Desativada' : ''}
+              </Text>
+              {item.options.filter((option) => option.trim()).map((option, optionIndex) => (
+                <Text key={optionIndex} style={styles.blockHint}>{option}</Text>
+              ))}
+            </View>
+          )}
+        />
+      </View>
+    )
+  }
 
   return (
     <View style={layout.page}>

@@ -1,6 +1,6 @@
 import { memo, useMemo } from 'react'
 import { FlatList, ScrollView, StyleSheet, Text, View } from 'react-native'
-import { Building2, ClipboardCheck } from 'lucide-react-native'
+import { ClipboardCheck } from 'lucide-react-native'
 import { type AuditQuestion, type QuestionsAuditData } from '../api/dashboards'
 import { formatRange } from './DateRange'
 import { ConformityDonut } from './ConformityDonut'
@@ -8,7 +8,7 @@ import { KpiHero } from './KpiHero'
 import { RankBars } from './RankBars'
 import { AuditBodySkeleton } from './DashboardLoading'
 import { PullRefreshControl } from './PullRefreshIndicator'
-import { EmptyState, MultipleChoice } from './ui'
+import { EmptyState } from './ui'
 import { useLayout } from '../layout'
 import { colors, font, radius, shadowSoft } from '../theme'
 
@@ -19,13 +19,11 @@ const TABULAR = { fontVariant: ['tabular-nums'] as const }
 type Props = {
   data: QuestionsAuditData
   busy?: boolean
-  sectors: string[]
-  onSectors: (value: string[]) => void
   refreshing?: boolean
   onRefresh?: () => void
 }
 
-export function QuestionsAuditView({ data, busy, sectors: selectedSectors, onSectors, refreshing = false, onRefresh }: Props) {
+export function QuestionsAuditView({ data, busy, refreshing = false, onRefresh }: Props) {
   const layout = useLayout()
   const columns = layout.listColumns
   const sectors = Array.isArray(data.sectors) ? data.sectors : []
@@ -44,12 +42,6 @@ export function QuestionsAuditView({ data, busy, sectors: selectedSectors, onSec
           color: rateColor(item.rate),
         })),
     [sectors],
-  )
-  const sectorOptions = useMemo(
-    () => [
-      ...(data.sector_options ?? sectors).filter((item) => item.id != null).map((item) => ({ value: String(item.id), label: item.name })),
-    ],
-    [data.sector_options, sectors],
   )
   const empty = data.evaluations === 0 && questions.length === 0
 
@@ -79,7 +71,6 @@ export function QuestionsAuditView({ data, busy, sectors: selectedSectors, onSec
 
   return (
     <View style={styles.root}>
-      <MultipleChoice icon={Building2} options={sectorOptions} placeholder="Todos os setores" title="Qual setor?" values={selectedSectors} variant="chip" onChange={onSectors} />
       {busy && data.evaluations === 0 ? (
         <ScrollView contentContainerStyle={styles.scroll} refreshControl={refresh} style={styles.fill}>
           <AuditBodySkeleton />

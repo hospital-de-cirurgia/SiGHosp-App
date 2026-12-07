@@ -26,7 +26,9 @@ export function apiBase(): string {
     return 'http://127.0.0.1:8000'
   }
   if (fromEnv) return fromEnv
-  return Platform.OS === 'android' ? 'http://10.0.2.2:8000' : 'http://127.0.0.1:8000'
+  // Android: preferir 127.0.0.1 com `adb reverse tcp:8000 tcp:8000`
+  // (em alguns emuladores 10.0.2.2 falha). Dispositivo físico: use EXPO_PUBLIC_API_URL.
+  return 'http://127.0.0.1:8000'
 }
 
 export class ApiError extends Error {

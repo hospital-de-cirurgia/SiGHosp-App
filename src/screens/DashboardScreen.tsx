@@ -1,13 +1,25 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { startTransition, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { FlatList, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { ReportPreview, type ReportPreviewProps } from '../components/ReportPreview'
 import { alaPdfSource } from '../api/dashboards'
 import type { NativeStackScreenProps } from '@react-navigation/native-stack'
-import { BarChart3, CalendarDays } from 'lucide-react-native'
+import { BarChart3, Building2, Flag } from 'lucide-react-native'
+import { DashboardFilterToolbar, DashboardPeriodBar } from '../components/DashboardFilters'
 import { dashboardDisplayName, dashboardIconKey, exportAlaPdf, isGoalsBySector, isIndicatorAnalysis, isQuestionsAudit, isScihHygiene, isSectorHistory, type DashboardSummary, type TabData } from '../api/dashboards'
 import { QuestionsAuditView } from '../components/QuestionsAuditView'
 import { PullRefreshControl } from '../components/PullRefreshIndicator'
-import { AnalysisSkeleton, AuditSkeleton, DashboardUpdating, GeralSkeleton, HistorySkeleton } from '../components/DashboardLoading'
+import {
+  AnalysisBodySkeleton,
+  AnalysisSkeleton,
+  AuditBodySkeleton,
+  AuditSkeleton,
+  DashboardUpdating,
+  GeralSkeleton,
+  HistoryBodySkeleton,
+  HistorySkeleton,
+  HygieneBodySkeleton,
+  HygieneSkeleton,
+} from '../components/DashboardLoading'
 import { IndicatorAnalysisView, type AnalysisFilter } from '../components/IndicatorAnalysisView'
 import { ScihHygieneView } from '../components/ScihHygieneView'
 import { SectorHistoryView, sectorHistoryCopy, type SectorHistoryFilter } from '../components/SectorHistoryView'
@@ -17,10 +29,10 @@ import { KpiHero } from '../components/KpiHero'
 import { errorText, readData } from '../api/client'
 import { plural } from '../api/types'
 import { useAuth } from '../auth/AuthProvider'
-import { DateRangeSheet, endOfDay, formatRange, startOfDay, type Range } from '../components/DateRange'
-import { PressableScale, useReduceMotion } from '../components/motion'
+import { endOfDay, formatRange, startOfDay, type Range } from '../components/DateRange'
+import { afterUi, useReduceMotion } from '../components/motion'
 import { DashboardHeader } from '../components/DashboardHeader'
-import { AlertBox, EmptyState } from '../components/ui'
+import { AlertBox, EmptyState, FilterChip } from '../components/ui'
 import { contentFrame, useLayout } from '../layout'
 import type { DashboardsStack } from '../navigation/types'
 import { dashboardEntryKey, peekEntry } from '../modules/entry'
@@ -81,7 +93,6 @@ export function DashboardScreen({ navigation, route }: Props) {
   const [tabKey, setTabKey] = useState(seeded?.tabs[0]?.key ?? '')
   const [period, setPeriod] = useState<Period>('month')
   const [custom, setCustom] = useState<Range | null>(null)
-  const [calendar, setCalendar] = useState(false)
   const [data, setData] = useState<TabData | null>(null)
   const [historyFilter, setHistoryFilter] = useState<SectorHistoryFilter>({
     sectors: [],
@@ -91,6 +102,7 @@ export function DashboardScreen({ navigation, route }: Props) {
   const [analysisFilter, setAnalysisFilter] = useState<AnalysisFilter>({ sectors: [], goals: [] })
   const [loading, setLoading] = useState(true)
   const [switching, setSwitching] = useState(false)
+  const [quietUpdate, setQuietUpdate] = useState(false)
   const [refreshing, setRefreshing] = useState(false)
   const [error, setError] = useState('')
   const [exporting, setExporting] = useState(false)
@@ -99,6 +111,8 @@ export function DashboardScreen({ navigation, route }: Props) {
   const cache = useRef(new Map<string, TabData>())
   const inflight = useRef(new Map<string, Promise<TabData>>())
   const requestSeq = useRef(0)
+  const dataRef = useRef<TabData | null>(null)
+  dataRef.current = data
 
   const range = useMemo(() => rangeFor(period, custom), [custom, period])
   const tab = dashboard?.tabs.find((item) => item.key === tabKey) ?? null
@@ -162,35 +176,48 @@ export function DashboardScreen({ navigation, route }: Props) {
 
       // Abertura / troca de aba: só memória. Rede só na 1ª vez ou no refresh manual.
       if (mode === 'auto' && cache.current.has(cacheKey)) {
-        setData(cache.current.get(cacheKey) as TabData)
-        setLoading(false)
-        setSwitching(false)
-        setRefreshing(false)
+        startTransition(() => {
+          setData(cache.current.get(cacheKey) as TabData)
+          setLoading(false)
+          setSwitching(false)
+          setQuietUpdate(false)
+          setRefreshing(false)
+        })
         return
       }
 
+      const keepContent = dataRef.current?.tab.key === tabKey
       if (mode === 'refresh') {
         cache.current.delete(cacheKey)
         inflight.current.delete(cacheKey)
         setSwitching(false)
+        setQuietUpdate(false)
         setRefreshing(true)
       } else {
         setRefreshing(false)
-        setSwitching(true)
+        // Mesma aba: mantém o conteúdo e só mostra “Atualizando…” (evita sumir e voltar).
+        setSwitching(!keepContent)
+        setQuietUpdate(keepContent)
       }
 
       try {
         const next = await ensureTab(tabKey, qs, mode === 'refresh')
         if (seq !== requestSeq.current) return
-        setData(next)
-        setUpdatedAt(new Date())
-        setError('')
-      } catch (caught) {
-        if (seq === requestSeq.current) setError(errorText(caught))
-      } finally {
-        if (seq === requestSeq.current) {
+        startTransition(() => {
+          setData(next)
+          setUpdatedAt(new Date())
+          setError('')
           setLoading(false)
           setSwitching(false)
+          setQuietUpdate(false)
+          setRefreshing(false)
+        })
+      } catch (caught) {
+        if (seq === requestSeq.current) {
+          setError(errorText(caught))
+          setLoading(false)
+          setSwitching(false)
+          setQuietUpdate(false)
           setRefreshing(false)
         }
       }
@@ -275,6 +302,40 @@ export function DashboardScreen({ navigation, route }: Props) {
   const showGoals = goals.length > 0 && (geral?.evaluations ?? 0) > 0
   const supported = !tab || SUPPORTED.includes(tab.type)
   const historyMonths = dashboardIconKey(dashboard?.name ?? '') === 'nsp' && (tabKey === 'alas' || tabKey === 'ccg-cc') ? 2 : undefined
+  const historyCopy = sectorHistoryCopy(tabKey)
+  const hygieneSectors = useMemo(
+    () => (hygiene?.sectors ?? []).map((sector) => ({ value: String(sector.id), label: sector.name })),
+    [hygiene],
+  )
+  const historySectors = useMemo(
+    () => (history?.sectors ?? []).map((sector) => ({ value: String(sector.id), label: sector.name })),
+    [history],
+  )
+  const historyGoals = useMemo(
+    () => (history?.by_goal ?? []).map((goal) => ({ value: goal.key, label: goal.name })),
+    [history],
+  )
+  const analysisSectors = useMemo(
+    () => (analysis?.sectors ?? []).map((sector) => ({ value: String(sector.id), label: sector.name })),
+    [analysis],
+  )
+  const analysisGoals = useMemo(
+    () => (analysis?.goal_options ?? []).map((goal) => ({ value: goal.key, label: goal.short })),
+    [analysis],
+  )
+  const auditSectorOptions = useMemo(() => {
+    const source = audit?.sector_options ?? audit?.sectors ?? []
+    return source.filter((item) => item.id != null).map((item) => ({ value: String(item.id), label: item.name }))
+  }, [audit])
+  const filterActive = history
+    ? historyFilter.sectors.length > 0 || historyFilter.goals.length > 0
+    : audit
+      ? auditSectors.length > 0
+      : analysis
+        ? analysisFilter.sectors.length > 0 || analysisFilter.goals.length > 0
+        : hygiene
+          ? analysisFilter.sectors.length > 0
+          : false
 
   return (
     <View style={styles.page}>
@@ -291,13 +352,103 @@ export function DashboardScreen({ navigation, route }: Props) {
       />
       <View style={styles.filterBar}>
         <View style={contentFrame(layout)}>
-          <Text accessibilityLiveRegion="polite" style={styles.periodLabel}>Período · {formatRange(range)}</Text>
-          <ScrollView horizontal contentContainerStyle={styles.track} showsHorizontalScrollIndicator={false} style={styles.chipScroll}>
-            {periods.map((item) => (
-              <Chip key={item.key} active={period === item.key} label={item.label} onPress={() => setPeriod(item.key)} />
-            ))}
-            <Chip icon active={period === 'custom'} label="Outro" onPress={() => setCalendar(true)} />
-          </ScrollView>
+          <DashboardFilterToolbar
+            active={filterActive}
+            period={(
+              <DashboardPeriodBar
+                custom={custom}
+                options={periods}
+                range={range}
+                value={period}
+                onCustom={(next) => {
+                  setCustom(next)
+                  setPeriod('custom')
+                }}
+                onSelect={setPeriod}
+              />
+            )}
+            actions={
+              history && !switching ? (
+                <ExportPdfChip exporting={exporting} label={historyCopy.pdfLabel} onPress={() => void exportPdf()} />
+              ) : geral && !switching ? (
+                <ExportPdfChip exporting={exporting} label="Baixar PDF da aba Geral" onPress={() => void exportPdf()} />
+              ) : null
+            }
+            onClear={
+              history
+                ? () => afterUi(() => setHistoryFilter({ sectors: [], goals: [] }))
+                : audit
+                  ? () => afterUi(() => setAuditSectors([]))
+                  : analysis
+                    ? () => afterUi(() => setAnalysisFilter({ sectors: [], goals: [] }))
+                    : hygiene
+                      ? () => afterUi(() => setAnalysisFilter({ ...analysisFilter, sectors: [] }))
+                      : undefined
+            }
+          >
+            {hygiene ? (
+              <FilterChip
+                icon={Building2}
+                label="Ala"
+                options={hygieneSectors}
+                title="Filtrar por ala"
+                values={analysisFilter.sectors}
+                onChange={(sectors) => setAnalysisFilter({ ...analysisFilter, sectors })}
+              />
+            ) : null}
+            {history ? (
+              <>
+                <FilterChip
+                  icon={Building2}
+                  label={historyCopy.sectorLabel}
+                  options={historySectors}
+                  title={historyCopy.sectorTitle}
+                  values={historyFilter.sectors}
+                  onChange={(sectors) => setHistoryFilter({ sectors, goals: [] })}
+                />
+                <FilterChip
+                  icon={Flag}
+                  label="Meta"
+                  options={historyGoals}
+                  title="Qual meta?"
+                  values={historyFilter.goals}
+                  onChange={(goals) => setHistoryFilter({ ...historyFilter, goals })}
+                />
+              </>
+            ) : null}
+            {analysis ? (
+              <>
+                <FilterChip
+                  icon={Building2}
+                  label="Setor"
+                  options={analysisSectors}
+                  title="Qual setor?"
+                  values={analysisFilter.sectors}
+                  onChange={(sectors) => setAnalysisFilter({ ...analysisFilter, sectors })}
+                />
+                {analysisGoals.length > 0 ? (
+                  <FilterChip
+                    icon={Flag}
+                    label="Meta"
+                    options={analysisGoals}
+                    title="Qual meta?"
+                    values={analysisFilter.goals}
+                    onChange={(goals) => setAnalysisFilter({ ...analysisFilter, goals })}
+                  />
+                ) : null}
+              </>
+            ) : null}
+            {audit ? (
+              <FilterChip
+                icon={Building2}
+                label="Setor"
+                options={auditSectorOptions}
+                title="Qual setor?"
+                values={auditSectors}
+                onChange={setAuditSectors}
+              />
+            ) : null}
+          </DashboardFilterToolbar>
         </View>
       </View>
       <View style={[contentFrame(layout), styles.body, styles.fill]}>
@@ -309,10 +460,24 @@ export function DashboardScreen({ navigation, route }: Props) {
               </Pressable>
             </View>
           ) : null}
-          {switching && !refreshing && current ? <DashboardUpdating /> : null}
+          {(switching || quietUpdate) && !refreshing ? <DashboardUpdating /> : null}
 
-          {audit ? (
-            <QuestionsAuditView busy={switching} data={audit} refreshing={refreshing} sectors={auditSectors} onRefresh={refresh} onSectors={setAuditSectors} />
+          {quietUpdate ? (
+            <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false} style={styles.fill}>
+              {audit || auditTab ? (
+                <AuditBodySkeleton />
+              ) : history || monthly ? (
+                <HistoryBodySkeleton compact={historyMonths === 2} wide={wideHistory} />
+              ) : hygiene || hygieneTab ? (
+                <HygieneBodySkeleton />
+              ) : analysis || analysisTab ? (
+                <AnalysisBodySkeleton />
+              ) : (
+                <GeralSkeleton />
+              )}
+            </ScrollView>
+          ) : audit ? (
+            <QuestionsAuditView busy={switching} data={audit} refreshing={refreshing} onRefresh={refresh} />
           ) : geral ? (
             <FlatList
               contentContainerStyle={styles.scroll}
@@ -322,11 +487,6 @@ export function DashboardScreen({ navigation, route }: Props) {
               ListEmptyComponent={<EmptyState icon={BarChart3} message="Sem avaliações no período" hint="Escolha outro período para ver a conformidade das metas." />}
               ListHeaderComponent={
                 <View>
-                  {!switching ? (
-                    <View style={styles.exportRow}>
-                      <ExportPdfChip exporting={exporting} label="Baixar PDF da aba Geral" onPress={() => void exportPdf()} />
-                    </View>
-                  ) : null}
                   {exportError ? (
                     <View style={styles.alert}>
                       <AlertBox tone="error" message={exportError} />
@@ -364,23 +524,23 @@ export function DashboardScreen({ navigation, route }: Props) {
           ) : history ? (
             <SectorHistoryView
               busy={switching}
-              copy={sectorHistoryCopy(tabKey)}
+              copy={historyCopy}
               data={history}
               historyMonths={historyMonths}
               exportError={exportError}
-              exporting={exporting}
               filter={historyFilter}
               wide={wideHistory}
-              onExport={() => void exportPdf()}
               onFilter={setHistoryFilter}
             />
           ) : analysis ? (
             <IndicatorAnalysisView busy={switching} data={analysis} filter={analysisFilter} onFilter={setAnalysisFilter} />
           ) : hygiene ? (
-            <ScihHygieneView busy={switching} data={hygiene} filter={analysisFilter} onFilter={setAnalysisFilter} />
+            <ScihHygieneView busy={switching} data={hygiene} />
           ) : error ? null : auditTab ? (
             <AuditSkeleton />
-          ) : analysisTab || hygieneTab ? (
+          ) : hygieneTab ? (
+            <HygieneSkeleton />
+          ) : analysisTab ? (
             <AnalysisSkeleton />
           ) : monthly ? (
             <HistorySkeleton wide={wideHistory} />
@@ -392,16 +552,6 @@ export function DashboardScreen({ navigation, route }: Props) {
       </View>
 
       {reportPreview ? <ReportPreview {...reportPreview} onClose={() => setReportPreview(null)} /> : null}
-      <DateRangeSheet
-        open={calendar}
-        value={custom}
-        onClose={() => setCalendar(false)}
-        onApply={(next) => {
-          setCustom(next)
-          setPeriod('custom')
-          setCalendar(false)
-        }}
-      />
     </View>
   )
 }
@@ -410,44 +560,13 @@ function GoalSeparator() {
   return <View style={{ height: GRID_GAP }} />
 }
 
-function Chip({ label, active, onPress, icon }: { label: string; active: boolean; onPress: () => void; icon?: boolean }) {
-  return (
-    <PressableScale accessibilityRole="button" accessibilityState={{ selected: active }} scaleTo={0.95} style={[styles.chip, active && styles.chipOn]} onPress={onPress}>
-      {icon ? <CalendarDays color={active ? colors.navy : colors.muted} size={14} strokeWidth={2} /> : null}
-      <Text style={[styles.chipText, active && styles.chipTextOn]}>{label}</Text>
-    </PressableScale>
-  )
-}
-
 const styles = StyleSheet.create({
   page: { flex: 1, backgroundColor: colors.page },
   scroll: { paddingBottom: 48 },
-  filterBar: { marginTop: -20, paddingTop: 18, paddingBottom: 10, backgroundColor: colors.page, borderTopLeftRadius: radius.xl, borderTopRightRadius: radius.xl, overflow: 'hidden' },
-  periodLabel: { color: colors.ink, fontFamily: font.semibold, fontSize: 13, marginBottom: 8 },
-  body: { paddingTop: 10, position: 'relative' },
+  filterBar: { marginTop: -20, paddingTop: 14, paddingBottom: 6, backgroundColor: colors.page, borderTopLeftRadius: radius.xl, borderTopRightRadius: radius.xl, overflow: 'hidden' },
+  body: { paddingTop: 8, position: 'relative' },
   fill: { flex: 1 },
-  chipScroll: { alignSelf: 'stretch' },
-  track: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    padding: 3,
-    borderRadius: radius.pill,
-    backgroundColor: colors.fill,
-  },
-  chip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    minHeight: 44,
-    paddingHorizontal: 14,
-    borderRadius: radius.pill,
-  },
-  chipOn: { backgroundColor: colors.navigationSelected },
-  chipText: { color: colors.muted, fontFamily: font.semibold, fontSize: 13 },
-  chipTextOn: { color: colors.navy, fontFamily: font.bold },
   alert: { gap: 8, marginBottom: 12 },
-  exportRow: { flexDirection: 'row', justifyContent: 'flex-end', marginBottom: 12 },
   retry: { alignSelf: 'flex-start', paddingVertical: 6, paddingHorizontal: 2 },
   retryText: { color: colors.navy, fontFamily: font.bold, fontSize: 13 },
   sectionHead: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: 8, marginBottom: 10 },

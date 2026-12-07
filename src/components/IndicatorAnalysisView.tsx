@@ -1,6 +1,6 @@
 import { memo, useMemo, useState } from 'react'
 import { Pressable, StyleSheet, Text, View } from 'react-native'
-import { Building2, ChevronDown, ChevronRight, Flag } from 'lucide-react-native'
+import { ChevronDown, ChevronRight, Flag } from 'lucide-react-native'
 import Svg, { Circle, Line, Path, Text as SvgText } from 'react-native-svg'
 import {
   formatRate,
@@ -17,6 +17,7 @@ import { KpiHero } from './KpiHero'
 import { RankBars } from './RankBars'
 import { MultipleChoice } from './ui'
 import { colors, font, radius, shadowSoft } from '../theme'
+import { afterUi } from './motion'
 import { useLayout } from '../layout'
 
 export type AnalysisFilter = { sectors: string[]; goals: string[] }
@@ -34,16 +35,11 @@ export function IndicatorAnalysisView({ data, busy, filter, onFilter }: Props) {
   const [expandedIndicator, setExpandedIndicator] = useState('')
   const sectors = Array.isArray(data.sectors) ? data.sectors : []
   const goals = Array.isArray(data.goals) ? data.goals : []
-  const goalOpts = Array.isArray(data.goal_options) ? data.goal_options : []
   const bySector = Array.isArray(data.by_sector) ? data.by_sector : []
   const history = Array.isArray(data.history) ? data.history : []
-  const sectorOptions = useMemo(
-    () => sectors.map((sector) => ({ value: String(sector.id), label: sector.name })),
-    [sectors],
-  )
   const goalOptions = useMemo(
-    () => goalOpts.map((goal) => ({ value: goal.key, label: goal.short })),
-    [goalOpts],
+    () => (Array.isArray(data.goal_options) ? data.goal_options : []).map((goal) => ({ value: goal.key, label: goal.short })),
+    [data.goal_options],
   )
   const scopedGoals = useMemo(
     () => (filter.goals.length ? goals.filter((goal) => filter.goals.includes(goal.key)) : goals),
@@ -79,10 +75,6 @@ export function IndicatorAnalysisView({ data, busy, filter, onFilter }: Props) {
 
   return (
     <View>
-      <View style={styles.filters}>
-        <MultipleChoice icon={Building2} options={sectorOptions} placeholder="Todos os setores" title="Qual setor?" values={filter.sectors} variant="chip" onChange={(sectors) => onFilter({ ...filter, sectors })} />
-      </View>
-
       {(
         <>
           <KpiHero
@@ -136,7 +128,7 @@ export function IndicatorAnalysisView({ data, busy, filter, onFilter }: Props) {
                 variant="chip"
                 onChange={(goals) => {
                   setExpandedIndicator(goals.length === 1 ? goals[0] : '')
-                  onFilter({ ...filter, goals })
+                  afterUi(() => onFilter({ ...filter, goals }))
                 }}
               />
             </View>
@@ -429,7 +421,6 @@ const TableRow = memo(function TableRow({ goal, zebra = false, total = false, ex
 const TABULAR = { fontVariant: ['tabular-nums' as const] }
 
 const styles = StyleSheet.create({
-  filters: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 16 },
   split: { gap: 12, marginTop: 16 },
   splitWide: { flexDirection: 'row', alignItems: 'flex-start' },
   splitCard: { flex: 1, minWidth: 0 },

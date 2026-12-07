@@ -122,6 +122,7 @@ function RiskGateSwitch({
 /** Só muda quando um portão de risco abre ou fecha itens. Cada resposta comum não reconstrói a lista. */
 export function LiveProgress({
   store,
+  compact = false,
   attendance,
   bed,
   ward,
@@ -131,6 +132,7 @@ export function LiveProgress({
   onSelectSection,
 }: {
   store: AnswerStore
+  compact?: boolean
   attendance: string
   bed: string
   ward: string
@@ -155,63 +157,66 @@ export function LiveProgress({
   const progress = summary.total ? summary.answered / summary.total : 0
   const progressPercent = Math.round(progress * 100)
   return (
-    <View style={styles.progressWrap}>
-      <View style={styles.responseProgressCard}>
-        <View style={styles.progressStrip}>
-          <View
-            accessibilityLabel={`${summary.answered} de ${summary.total} respondidas, ${progressPercent}%`}
-            accessibilityRole="progressbar"
-            accessibilityValue={{ min: 0, max: 100, now: progressPercent }}
-            style={styles.progressRing}
-          >
-            <Svg height={PROGRESS_RING_SIZE} style={styles.progressRingSvg} viewBox={`0 0 ${PROGRESS_RING_SIZE} ${PROGRESS_RING_SIZE}`} width={PROGRESS_RING_SIZE}>
-              <Circle
-                cx={PROGRESS_RING_SIZE / 2}
-                cy={PROGRESS_RING_SIZE / 2}
-                fill="none"
-                r={PROGRESS_RING_RADIUS}
-                stroke={colors.line}
-                strokeWidth={4}
-              />
-              <Circle
-                cx={PROGRESS_RING_SIZE / 2}
-                cy={PROGRESS_RING_SIZE / 2}
-                fill="none"
-                r={PROGRESS_RING_RADIUS}
-                stroke={colors.navy}
-                strokeDasharray={`${PROGRESS_RING_CIRCUMFERENCE} ${PROGRESS_RING_CIRCUMFERENCE}`}
-                strokeDashoffset={PROGRESS_RING_CIRCUMFERENCE * (1 - progress)}
-                strokeLinecap="round"
-                strokeWidth={4}
-              />
-            </Svg>
-            <Text style={styles.progressRingPercent}>{progressPercent}%</Text>
+    <View style={styles.progressDock}>
+      <View style={[styles.progressWrap, compact && styles.progressWrapCompact]}>
+        <View style={[styles.responseProgressCard, compact && styles.responseProgressCardCompact]}>
+          <View style={styles.progressStrip}>
+            <View
+              accessibilityLabel={`${summary.answered} de ${summary.total} respondidas, ${progressPercent}%`}
+              accessibilityRole="progressbar"
+              accessibilityValue={{ min: 0, max: 100, now: progressPercent }}
+              style={styles.progressRing}
+            >
+              <Svg height={PROGRESS_RING_SIZE} style={styles.progressRingSvg} viewBox={`0 0 ${PROGRESS_RING_SIZE} ${PROGRESS_RING_SIZE}`} width={PROGRESS_RING_SIZE}>
+                <Circle
+                  cx={PROGRESS_RING_SIZE / 2}
+                  cy={PROGRESS_RING_SIZE / 2}
+                  fill="none"
+                  r={PROGRESS_RING_RADIUS}
+                  stroke={colors.line}
+                  strokeWidth={4}
+                />
+                <Circle
+                  cx={PROGRESS_RING_SIZE / 2}
+                  cy={PROGRESS_RING_SIZE / 2}
+                  fill="none"
+                  r={PROGRESS_RING_RADIUS}
+                  stroke={colors.navy}
+                  strokeDasharray={`${PROGRESS_RING_CIRCUMFERENCE} ${PROGRESS_RING_CIRCUMFERENCE}`}
+                  strokeDashoffset={PROGRESS_RING_CIRCUMFERENCE * (1 - progress)}
+                  strokeLinecap="round"
+                  strokeWidth={4}
+                />
+              </Svg>
+              <Text style={styles.progressRingPercent}>{progressPercent}%</Text>
+            </View>
+            <View style={styles.progressMeta}>
+              <Text style={styles.progressCount}>{summary.answered} de {summary.total}</Text>
+              <Text style={styles.progressLabel}>respondidas</Text>
+            </View>
+            {summary.pending ? (
+              <PressableScale accessibilityRole="button" accessibilityLabel={`Ver ${plural(summary.pending, 'pergunta sem resposta', 'perguntas sem resposta')}`} scaleTo={0.97} style={styles.pendingButton} onPress={onPending}>
+                <Text style={styles.pendingButtonText}>{plural(summary.pending, 'pendência', 'pendências')}</Text>
+              </PressableScale>
+            ) : null}
           </View>
-          <View style={styles.progressMeta}>
-            <Text style={styles.progressCount}>{summary.answered} de {summary.total}</Text>
-            <Text style={styles.progressLabel}>respondidas</Text>
-          </View>
-          {summary.pending ? (
-            <PressableScale accessibilityRole="button" accessibilityLabel={`Ver ${plural(summary.pending, 'pergunta sem resposta', 'perguntas sem resposta')}`} scaleTo={0.97} style={styles.pendingButton} onPress={onPending}>
-              <Text style={styles.pendingButtonText}>{plural(summary.pending, 'pendência', 'pendências')}</Text>
-            </PressableScale>
-          ) : null}
+          <IdMarks attendance={attendance} bed={bed} ward={ward} />
         </View>
-        <IdMarks attendance={attendance} bed={bed} ward={ward} />
+        {sections.length > 1 ? (
+          <View style={styles.tabsWrap}>
+            <SectionTabs active={activeSection} sections={sections} onSelect={onSelectSection} />
+          </View>
+        ) : null}
       </View>
-      {sections.length > 1 ? (
-        <View style={styles.tabsWrap}>
-          <SectionTabs active={activeSection} sections={sections} onSelect={onSelectSection} />
-        </View>
-      ) : null}
     </View>
   )
 }
 
-export function RequiredHint({ store, showErrors, onPending, disabled }: { store: AnswerStore; showErrors: boolean; onPending: () => void; disabled?: boolean }) {
+export function RequiredHint({ store, showErrors, onPending, disabled, hideCompleted = false }: { store: AnswerStore; showErrors: boolean; onPending: () => void; disabled?: boolean; hideCompleted?: boolean }) {
   const summary = useSyncExternalStore(store.subscribeSummary, store.summary)
   if (!summary.total) return null
   const count = summary.requiredPending
+  if (hideCompleted && count === 0) return null
   return (
     <ValidationFeedback
       message={count ? `${count === 1 ? 'Falta responder 1 pergunta obrigatória' : `Faltam responder ${count} perguntas obrigatórias`}` : 'Nenhuma resposta obrigatória pendente'}

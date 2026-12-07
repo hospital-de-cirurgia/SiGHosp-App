@@ -1,10 +1,17 @@
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
+import { createContext, startTransition, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { AccessibilityInfo, Animated, Easing, Pressable, StyleSheet, View, type LayoutChangeEvent, type PressableProps, type StyleProp, type ViewStyle } from 'react-native'
 import { LinearGradient } from 'expo-linear-gradient'
 import { colors, motion } from '../theme'
 
 const easeOut = Easing.bezier(0.22, 1, 0.36, 1)
 const ReduceMotionContext = createContext<boolean | null>(null)
+
+/** Espera o frame da animação fechar e aplica a mudança como transição (evita travar a folha). */
+export function afterUi(task: () => void) {
+  requestAnimationFrame(() => {
+    setTimeout(() => startTransition(task), 0)
+  })
+}
 
 export function FadeIn({
   children,

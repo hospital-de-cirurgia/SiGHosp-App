@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
-import { Animated, Easing, StyleSheet, View } from 'react-native'
-import { colors, motion } from '../theme'
+import { Animated, Easing, StyleSheet, Text, View } from 'react-native'
+import { colors, font, motion, radius } from '../theme'
 import { useReduceMotion } from './motion'
 
 export function LoadingDots({
@@ -70,6 +70,42 @@ export function LoadingDots({
   )
 }
 
+/** Faixa compacta de “atualizando” — pull-to-refresh, listas e troca de filtro com conteúdo. */
+export function UpdatingStatus({
+  label = 'Atualizando…',
+  tone = 'soft',
+}: {
+  label?: string
+  tone?: 'soft' | 'plain'
+}) {
+  return (
+    <View
+      accessibilityLiveRegion="polite"
+      accessibilityRole="progressbar"
+      accessibilityState={{ busy: true }}
+      style={[styles.status, tone === 'soft' && styles.statusSoft]}
+    >
+      <LoadingDots color={colors.navy} label={label} size="compact" />
+      <Text style={styles.statusText}>{label}</Text>
+    </View>
+  )
+}
+
 const styles = StyleSheet.create({
   row: { minHeight: 16, flexDirection: 'row', alignItems: 'center', flexShrink: 0 },
+  status: {
+    alignSelf: 'flex-start',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    minHeight: 32,
+    paddingHorizontal: 2,
+  },
+  statusSoft: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: radius.pill,
+    backgroundColor: colors.navySoft,
+  },
+  statusText: { color: colors.navy, fontFamily: font.semibold, fontSize: 12.5 },
 })

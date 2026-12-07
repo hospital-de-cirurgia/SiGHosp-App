@@ -4,12 +4,10 @@ import {
   Building2, ChevronDown, ChevronRight, ClipboardCheck, Clock3,
   Droplets, Hand, ListChecks, Minus, Target, Users, type LucideIcon,
 } from 'lucide-react-native'
-import Svg, { Circle, Line, Path, Text as SvgText } from 'react-native-svg'
+import Svg, { Circle, Defs, LinearGradient, Line, Path, Stop, Text as SvgText } from 'react-native-svg'
 import type { HygieneDistribution, ScihHygieneData, Tally } from '../api/dashboards'
 import { formatRate } from '../api/dashboards'
-import type { AnalysisFilter } from './IndicatorAnalysisView'
 import { formatRange } from './DateRange'
-import { MultipleChoice } from './ui'
 import { colors, font, radius, shadowSoft } from '../theme'
 import { useLayout } from '../layout'
 import { ConformityDonut } from './ConformityDonut'
@@ -17,42 +15,23 @@ import { ConformityDonut } from './ConformityDonut'
 type Props = {
   data: ScihHygieneData
   busy?: boolean
-  filter: AnalysisFilter
-  onFilter: (next: AnalysisFilter) => void
 }
 
 const SUCCESS = colors.ok
 const NEGATIVE = colors.danger
 const TARGET = 70
 const EXCELLENCE = 95
-const MONTH_PLOT_HEIGHT = 112
 
-export function ScihHygieneView({ data, busy, filter, onFilter }: Props) {
-  const { innerWidth, fontScale } = useLayout()
+export function ScihHygieneView({ data, busy }: Props) {
+  const { isTablet, innerWidth, fontScale } = useLayout()
   const [showAll, setShowAll] = useState(false)
-  const isWide = innerWidth >= 660 * Math.max(1, fontScale)
-  const sectorOptions = useMemo(
-    () => data.sectors.map((sector) => ({ value: String(sector.id), label: sector.name })),
-    [data.sectors],
-  )
+  const wide = isTablet || innerWidth >= 660 * Math.max(1, fontScale)
   const period = formatRange({ from: new Date(data.period.from), to: new Date(data.period.to) })
   const records = showAll ? data.records : data.records.slice(0, 6)
 
-  return (
-    <View style={styles.root}>
-      <View style={styles.filters}>
-        <MultipleChoice
-          icon={Building2}
-          options={sectorOptions}
-          placeholder="Todas as Alas"
-          title="Filtrar por Ala"
-          values={filter.sectors}
-          variant="chip"
-          onChange={(sectors) => onFilter({ ...filter, sectors })}
-        />
-      </View>
-
-      <View accessibilityState={{ busy: Boolean(busy) }} style={styles.summary}>
+  const summary = (
+    <View accessibilityState={{ busy: Boolean(busy) }} style={[styles.summary, wide && styles.summaryWide]}>
+      <View style={[styles.summaryMain, wide && styles.summaryMainWide]}>
         <View style={styles.summaryHeader}>
           <View style={styles.summaryIcon}><Hand accessible={false} color={colors.white} size={22} /></View>
           <View style={styles.headingCopy}>
@@ -61,7 +40,7 @@ export function ScihHygieneView({ data, busy, filter, onFilter }: Props) {
           </View>
         </View>
         <View style={styles.leadMetric}>
-          <Text style={styles.summaryValue}>{formatRate(data.adherence.rate)}</Text>
+          <Text style={[styles.summaryValue, wide && styles.summaryValueWide]}>{formatRate(data.adherence.rate)}</Text>
           <Text style={styles.summaryLabel}>{rateStatus(data.adherence.rate)}</Text>
         </View>
         <BenchmarkBar rate={data.adherence.rate} dark />
@@ -69,8 +48,21 @@ export function ScihHygieneView({ data, busy, filter, onFilter }: Props) {
           <Text style={styles.summaryPeriod}>Meta {TARGET}%</Text>
           <Text style={styles.summaryPeriod}>Excelência {EXCELLENCE}%</Text>
         </View>
+      </View>
+      <View style={[styles.summaryAside, wide && styles.summaryAsideWide]}>
+        <Text style={styles.summaryAsideLabel}>{data.evaluations.toLocaleString('pt-BR')} auditorias</Text>
         <ResponseCounts tally={data.adherence} yesLabel="Higienizou" noLabel="Não higienizou" dark />
       </View>
+    </View>
+  )
+
+  return (
+    <View style={styles.root}>
+      {summary}
+
+      <SectionCard icon={Target} title="Adesão Mês a Mês" hint="Tendência da higiene das mãos no período">
+        <MonthlyAdherence rows={data.monthly} />
+      </SectionCard>
 
       <SectionCard icon={ClipboardCheck} title="Auditorias e Técnica Correta">
         <View style={styles.techniqueSummary}>
@@ -83,37 +75,30 @@ export function ScihHygieneView({ data, busy, filter, onFilter }: Props) {
         </View>
       </SectionCard>
 
-
-      <SectionCard icon={Target} title="Adesão Mês a Mês" hint="Higiene das Mãos">
-        <MonthlyAdherence rows={data.monthly} />
+      <SectionCard icon={Building2} title="Adesão por Ala" hint="Maior percentual primeiro">
+        {data.by_sector.length ? <SectorRates rows={data.by_sector} columns={wide ? 2 : 1} /> : <EmptyMetric />}
       </SectionCard>
 
-      <View style={[styles.grid, isWide && styles.gridWide]}>
-        <SectionCard icon={Building2} title="Adesão por Ala" hint="Maior Percentual Primeiro" style={isWide ? styles.halfCard : undefined}>
-          {data.by_sector.length ? <SectorRates rows={data.by_sector} /> : <EmptyMetric />}
-        </SectionCard>
-      </View>
-
       <Text accessibilityRole="header" style={styles.sectionTitle}>Perfil das Auditorias</Text>
-      <View style={[styles.grid, isWide && styles.gridWide]}>
-        <SectionCard icon={Users} title="Categoria Profissional" style={isWide ? styles.halfCard : undefined}>
+      <View style={[styles.grid, wide && styles.gridWide]}>
+        <SectionCard icon={Users} title="Categoria Profissional" style={wide ? styles.halfCard : undefined}>
           <RankedBars rows={data.categories} />
         </SectionCard>
 
-        <SectionCard icon={Clock3} title="Auditorias por Turno" style={isWide ? styles.halfCard : undefined}>
+        <SectionCard icon={Clock3} title="Auditorias por Turno" style={wide ? styles.halfCard : undefined}>
           <ShiftDonut rows={data.shifts} />
-        </SectionCard>
-
-        <SectionCard icon={Target} title="Indicação da Higiene" style={isWide ? styles.halfCard : undefined}>
-          <RankedBars rows={data.indications} />
         </SectionCard>
       </View>
 
-      <SectionCard icon={Droplets} title="Ação de Higienização" hint="Frequência por Indicação Observada">
+      <SectionCard icon={Target} title="Indicação da Higiene">
+        <RankedBars rows={data.indications} />
+      </SectionCard>
+
+      <SectionCard icon={Droplets} title="Ação de Higienização" hint="Frequência por indicação observada">
         {data.actions.length ? (
-          <View style={styles.actionList}>
+          <View style={[styles.actionList, wide && styles.actionListWide]}>
             {data.actions.map((action) => (
-              <View key={action.label} style={styles.actionGroup}>
+              <View key={action.label} style={[styles.actionGroup, wide && styles.actionGroupWide]}>
                 <View style={styles.actionHeading}>
                   <Text style={styles.actionName}>{action.label}</Text>
                   <Text style={styles.actionCount}>{action.count}</Text>
@@ -134,11 +119,11 @@ export function ScihHygieneView({ data, busy, filter, onFilter }: Props) {
         ) : <EmptyMetric />}
       </SectionCard>
 
-      <SectionCard icon={ListChecks} title="Registros de Auditoria" hint={`${data.records.length} Registros Recentes`}>
+      <SectionCard icon={ListChecks} title="Registros de Auditoria" hint={`${data.records.length} registros recentes`}>
         {data.records.length ? (
-          <View style={styles.recordList}>
+          <View style={[styles.recordList, wide && styles.recordListWide]}>
             {records.map((record) => (
-              <View key={record.id} style={styles.record}>
+              <View key={record.id} style={[styles.record, wide && styles.recordWide]}>
                 <View style={styles.recordTop}>
                   <Text style={styles.recordDate}>{formatAuditDate(record.date)}</Text>
                   <Text style={styles.recordSector}>{record.sector || 'Ala não informada'}</Text>
@@ -159,7 +144,7 @@ export function ScihHygieneView({ data, busy, filter, onFilter }: Props) {
               <Pressable
                 accessibilityRole="button"
                 accessibilityState={{ expanded: showAll }}
-                style={({ pressed }) => [styles.moreButton, pressed && styles.pressed]}
+                style={({ pressed }) => [styles.moreButton, wide && styles.moreButtonWide, pressed && styles.pressed]}
                 onPress={() => setShowAll((value) => !value)}
               >
                 {showAll ? <ChevronDown color={colors.navy} size={16} /> : <ChevronRight color={colors.navy} size={16} />}
@@ -210,92 +195,215 @@ function MonthlyAdherence({ rows }: { rows: ScihHygieneData['monthly'] }) {
     }
     const observed = rows.filter((row) => row.adherence != null)
     if (!observed.length) return []
-    const byMonth = new Map(observed.map((row) => [monthIndex(row.month), row.adherence]))
+    const byMonth = new Map(observed.map((row) => [monthIndex(row.month), row]))
     const first = Math.min(...byMonth.keys())
     const last = Math.max(...byMonth.keys())
     return Array.from({ length: last - first + 1 }, (_, index) => {
       const month = first + index
+      const row = byMonth.get(month)
       return {
+        key: `${Math.floor(month / 12)}-${String(month % 12 + 1).padStart(2, '0')}`,
         label: formatMonth(`${Math.floor(month / 12)}-${String(month % 12 + 1).padStart(2, '0')}`),
-        adherence: byMonth.get(month),
+        adherence: row?.adherence,
+        evaluations: row?.evaluations ?? 0,
       }
     })
   }, [rows])
 
   if (!months.some(({ adherence }) => adherence?.rate != null)) return <EmptyMetric />
 
+  const rated = months.filter((row) => row.adherence?.rate != null)
+  const latest = rated[rated.length - 1]
+  const previous = rated.length > 1 ? rated[rated.length - 2] : null
+  const latestRate = latest?.adherence?.rate ?? null
+  const previousRate = previous?.adherence?.rate ?? null
+  const delta = latestRate != null && previousRate != null ? Number((latestRate - previousRate).toFixed(1)) : null
+  const rates = rated.map((row) => row.adherence!.rate!)
+  const floor = Math.max(0, Math.floor((Math.min(TARGET, ...rates) - 8) / 10) * 10)
+  const ceil = Math.min(100, Math.ceil((Math.max(TARGET, ...rates) + 6) / 10) * 10)
+  const tickStep = ceil - floor > 50 ? 20 : 10
+  const ticks = Array.from({ length: Math.floor((ceil - floor) / tickStep) + 1 }, (_, index) => floor + index * tickStep)
+
   const scale = Math.max(1, fontScale)
-  const axisWidth = 46 * scale
-  const slot = Math.max(70 * scale, (viewport - axisWidth - 8) / months.length)
-  const chartWidth = axisWidth + slot * months.length + 8
-  const plotTop = 24 * scale
-  const plotHeight = 134 * scale
+  const axisWidth = 40 * scale
+  const rightPad = 12 * scale
+  const slot = Math.max(56 * scale, (Math.max(viewport, 280) - axisWidth - rightPad) / Math.max(months.length, 1))
+  const chartWidth = Math.max(viewport, axisWidth + slot * months.length + rightPad)
+  const plotTop = 28 * scale
+  const plotHeight = 168 * scale
   const plotBottom = plotTop + plotHeight
-  const chartHeight = plotBottom + 50 * scale
-  const y = (rate: number) => plotBottom - (rate / 100) * plotHeight
-  const points = months.map(({ label, adherence }, index) => ({
+  const chartHeight = plotBottom + 52 * scale
+  const y = (rate: number) => plotBottom - ((Math.max(floor, Math.min(ceil, rate)) - floor) / (ceil - floor)) * plotHeight
+  const points = months.map(({ key, label, adherence, evaluations }, index) => ({
+    key,
     label,
     adherence,
+    evaluations,
     x: axisWidth + slot * (index + 0.5),
     rate: adherence?.rate ?? null,
+    latest: latest?.key === key,
   }))
-  let previousHasRate = false
-  const path = points.map(({ x, rate }) => {
-    const command = previousHasRate ? 'L' : 'M'
-    previousHasRate = rate !== null
-    return rate === null ? '' : `${command}${x},${y(rate)}`
-  }).join(' ')
-  const description = points.map(({ label, adherence, rate }) => {
-    if (rate === null || !adherence) return `${label}: sem observações aplicáveis`
-    return `${label}: ${formatRate(rate)}, ${adherence.yes} de ${adherence.yes + adherence.no} observações`
+
+  const lineSegments: string[] = []
+  const areaSegments: string[] = []
+  let segment: typeof points = []
+  const flush = () => {
+    if (segment.length === 0) return
+    const start = segment[0]
+    const end = segment[segment.length - 1]
+    const curve = smoothPath(segment.map((point) => ({ x: point.x, y: y(point.rate!) })))
+    lineSegments.push(curve)
+    areaSegments.push(`${curve} L${end.x},${plotBottom} L${start.x},${plotBottom} Z`)
+    segment = []
+  }
+  for (const point of points) {
+    if (point.rate == null) flush()
+    else segment.push(point)
+  }
+  flush()
+
+  const description = points.map(({ label, adherence, evaluations, rate }) => {
+    if (rate === null || !adherence) return `${label}: sem auditorias`
+    const base = evaluations > 0 ? evaluations : adherence.yes + adherence.no
+    return `${label}: ${formatRate(rate)}, ${adherence.yes} de ${base} auditorias`
   }).join('; ')
 
   return (
-    <View onLayout={({ nativeEvent: { layout } }) => setViewport(layout.width)}>
-      <ScrollView horizontal showsHorizontalScrollIndicator={chartWidth > viewport}>
+    <View style={styles.trendRoot} onLayout={({ nativeEvent: { layout } }) => setViewport(layout.width)}>
+      <View style={styles.trendSummary}>
+        <View style={styles.trendSummaryBlock}>
+          <Text style={styles.trendSummaryLabel}>Último mês</Text>
+          <Text style={[styles.trendSummaryValue, { color: latestRate != null && latestRate >= TARGET ? SUCCESS : NEGATIVE }]}>
+            {formatRate(latestRate)}
+          </Text>
+          <Text style={styles.cardHint}>{latest?.label ?? '—'}</Text>
+        </View>
+        <View style={styles.trendSummaryBlock}>
+          <Text style={styles.trendSummaryLabel}>Variação</Text>
+          <Text style={[
+            styles.trendSummaryValue,
+            { color: delta == null ? colors.muted : delta >= 0 ? SUCCESS : NEGATIVE },
+          ]}>
+            {delta == null ? '—' : `${delta > 0 ? '+' : ''}${delta.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} pp`}
+          </Text>
+          <Text style={styles.cardHint}>{previous ? `vs ${previous.label}` : 'Sem mês anterior'}</Text>
+        </View>
+        <View style={styles.trendSummaryBlock}>
+          <Text style={styles.trendSummaryLabel}>Status</Text>
+          <Text style={[styles.trendSummaryStatus, { color: latestRate != null && latestRate >= TARGET ? SUCCESS : NEGATIVE }]}>
+            {rateStatus(latestRate)}
+          </Text>
+          <Text style={styles.cardHint}>Meta {TARGET}%</Text>
+        </View>
+      </View>
+
+      <ScrollView horizontal showsHorizontalScrollIndicator={chartWidth > viewport + 1}>
         <View accessible accessibilityRole="image" accessibilityLabel={`Adesão mês a mês. ${description}`}>
           <Svg width={chartWidth} height={chartHeight} accessible={false}>
-            {[0, 25, 50, 75, 100].map((tick) => (
+            <Defs>
+              <LinearGradient id="adherenceArea" x1="0" y1="0" x2="0" y2="1">
+                <Stop offset="0%" stopColor={colors.navy} stopOpacity="0.38" />
+                <Stop offset="70%" stopColor={colors.navy} stopOpacity="0.08" />
+                <Stop offset="100%" stopColor={colors.navy} stopOpacity="0" />
+              </LinearGradient>
+            </Defs>
+
+            {ticks.map((tick) => (
               <Fragment key={tick}>
-                <Line x1={axisWidth} x2={chartWidth - 8} y1={y(tick)} y2={y(tick)} stroke={colors.line} strokeWidth={1} />
-                <SvgText x={axisWidth - 6} y={y(tick) + 4 * scale} textAnchor="end" fill={colors.muted} fontSize={10 * scale}>
-                  {`${tick}%`}
+                <Line x1={axisWidth} x2={chartWidth - rightPad} y1={y(tick)} y2={y(tick)} stroke={colors.lineSoft} strokeWidth={1} />
+                <SvgText x={axisWidth - 8} y={y(tick) + 3.5 * scale} textAnchor="end" fill={colors.muted} fontFamily={font.medium} fontSize={10 * scale}>
+                  {`${tick}`}
                 </SvgText>
               </Fragment>
             ))}
-            {[TARGET, EXCELLENCE].map((target) => (
-              <Line key={target} x1={axisWidth} x2={chartWidth - 8} y1={y(target)} y2={y(target)}
-                stroke={target === TARGET ? colors.ok : colors.gold} strokeWidth={1.5} strokeDasharray={target === TARGET ? '6 4' : '2 4'} />
+
+            <Line x1={axisWidth} x2={chartWidth - rightPad} y1={y(TARGET)} y2={y(TARGET)} stroke={colors.ok} strokeWidth={1.6} strokeDasharray="7 5" />
+            {ceil >= EXCELLENCE ? (
+              <Line x1={axisWidth} x2={chartWidth - rightPad} y1={y(EXCELLENCE)} y2={y(EXCELLENCE)} stroke={colors.gold} strokeWidth={1.4} strokeDasharray="2 5" />
+            ) : null}
+            <SvgText x={chartWidth - rightPad} y={y(TARGET) - 5 * scale} textAnchor="end" fill={colors.okStrong} fontFamily={font.bold} fontSize={10 * scale}>
+              {`Meta ${TARGET}%`}
+            </SvgText>
+
+            {areaSegments.map((path, index) => (
+              <Path key={`area-${index}`} d={path} fill="url(#adherenceArea)" />
             ))}
-            <Path d={path} fill="none" stroke={colors.navy} strokeWidth={2.5} strokeLinejoin="round" strokeLinecap="round" />
-            {points.map(({ label, x, rate, adherence }) => (
-              <Fragment key={label}>
-                {rate !== null ? (
-                  <>
-                    <Circle cx={x} cy={y(rate)} r={4.5} fill={colors.navy} stroke={colors.white} strokeWidth={1.5} />
-                    <SvgText x={x} y={y(rate) - 9 * scale} textAnchor="middle" fill={colors.navy} fontFamily={font.bold} fontSize={11 * scale}>
-                      {formatRate(rate)}
-                    </SvgText>
-                  </>
-                ) : null}
-                <SvgText x={x} y={plotBottom + 20 * scale} textAnchor="middle" fill={colors.body} fontSize={11 * scale}>
-                  {label}
-                </SvgText>
-                <SvgText x={x} y={plotBottom + 37 * scale} textAnchor="middle" fill={colors.muted} fontSize={10 * scale}>
-                  {rate !== null && adherence ? `${adherence.yes}/${adherence.yes + adherence.no}` : '—'}
-                </SvgText>
-              </Fragment>
+            {lineSegments.map((path, index) => (
+              <Path key={`line-${index}`} d={path} fill="none" stroke={colors.navy} strokeWidth={3} strokeLinejoin="round" strokeLinecap="round" />
             ))}
+
+            {points.map(({ key, label, x, rate, adherence, evaluations, latest: isLatest }) => {
+              const base = evaluations > 0 ? evaluations : (adherence ? adherence.yes + adherence.no : 0)
+              const pointColor = rate == null ? colors.muted : rate >= TARGET ? SUCCESS : NEGATIVE
+              return (
+                <Fragment key={key}>
+                  {rate !== null ? (
+                    <>
+                      <Circle cx={x} cy={y(rate)} r={isLatest ? 7 : 5} fill={pointColor} stroke={colors.white} strokeWidth={isLatest ? 2.5 : 1.8} />
+                      <SvgText
+                        x={x}
+                        y={y(rate) - (isLatest ? 14 : 11) * scale}
+                        textAnchor="middle"
+                        fill={pointColor}
+                        fontFamily={font.bold}
+                        fontSize={(isLatest ? 12 : 11) * scale}
+                      >
+                        {formatRate(rate)}
+                      </SvgText>
+                    </>
+                  ) : null}
+                  <SvgText x={x} y={plotBottom + 18 * scale} textAnchor="middle" fill={isLatest ? colors.navy : colors.body} fontFamily={isLatest ? font.bold : font.medium} fontSize={11 * scale}>
+                    {label}
+                  </SvgText>
+                  <SvgText x={x} y={plotBottom + 34 * scale} textAnchor="middle" fill={colors.muted} fontFamily={font.medium} fontSize={10 * scale}>
+                    {rate !== null && adherence ? `${adherence.yes}/${base}` : '—'}
+                  </SvgText>
+                </Fragment>
+              )
+            })}
           </Svg>
         </View>
       </ScrollView>
+
       <View style={styles.trendLegend}>
-        <Text style={styles.cardHint}>— — Meta {TARGET}%</Text>
-        <Text style={styles.cardHint}>···· Excelência {EXCELLENCE}%</Text>
+        <View style={styles.legendItem}>
+          <View style={[styles.legendSwatch, { backgroundColor: colors.navy }]} />
+          <Text style={styles.cardHint}>Adesão</Text>
+        </View>
+        <View style={styles.legendItem}>
+          <View style={[styles.legendLine, { borderColor: colors.ok }]} />
+          <Text style={styles.cardHint}>Meta {TARGET}%</Text>
+        </View>
+        {ceil >= EXCELLENCE ? (
+          <View style={styles.legendItem}>
+            <View style={[styles.legendLine, { borderColor: colors.gold, borderStyle: 'dotted' }]} />
+            <Text style={styles.cardHint}>Excelência {EXCELLENCE}%</Text>
+          </View>
+        ) : null}
       </View>
-      <Text style={styles.cardHint}>Higienizações / observações aplicáveis</Text>
     </View>
   )
+}
+
+/** Curva monotônica (Fritsch–Carlson): suaviza sem criar picos acima/abaixo dos pontos reais. */
+function smoothPath(points: { x: number; y: number }[]): string {
+  if (points.length < 3) return points.map((point, index) => `${index === 0 ? 'M' : 'L'}${point.x},${point.y}`).join(' ')
+  const slopes = points.slice(1).map((point, index) => (point.y - points[index].y) / (point.x - points[index].x))
+  const tangents = points.map((_, index) => {
+    if (index === 0) return slopes[0]
+    if (index === points.length - 1) return slopes[slopes.length - 1]
+    const before = slopes[index - 1]
+    const after = slopes[index]
+    return before * after <= 0 ? 0 : (2 * before * after) / (before + after)
+  })
+  let path = `M${points[0].x},${points[0].y}`
+  for (let index = 0; index < points.length - 1; index++) {
+    const from = points[index]
+    const to = points[index + 1]
+    const third = (to.x - from.x) / 3
+    path += ` C${from.x + third},${from.y + tangents[index] * third} ${to.x - third},${to.y - tangents[index + 1] * third} ${to.x},${to.y}`
+  }
+  return path
 }
 
 function BenchmarkBar({ rate, dark = false }: { rate: number | null; dark?: boolean }) {
@@ -311,33 +419,37 @@ function BenchmarkBar({ rate, dark = false }: { rate: number | null; dark?: bool
   )
 }
 
-function SectorRates({ rows }: { rows: ScihHygieneData['by_sector'] }) {
+function SectorRates({ rows, columns = 1 }: { rows: ScihHygieneData['by_sector']; columns?: 1 | 2 }) {
   const [showAll, setShowAll] = useState(false)
   const ordered = useMemo(() => [...rows].sort((a, b) => {
     if (a.rate == null) return b.rate == null ? a.name.localeCompare(b.name, 'pt-BR') : 1
     if (b.rate == null) return -1
     return b.rate - a.rate || a.name.localeCompare(b.name, 'pt-BR')
   }), [rows])
-  const visible = showAll ? ordered : ordered.slice(0, 5)
+  const limit = columns === 2 ? 8 : 5
+  const visible = showAll ? ordered : ordered.slice(0, limit)
   return (
     <View style={styles.rateList}>
-      {visible.map((row) => {
-        const color = row.rate == null ? colors.muted : row.rate >= TARGET ? SUCCESS : NEGATIVE
-        return (
-          <View key={`${row.id ?? 'none'}-${row.name}`} style={styles.rateRow}>
-            <View style={styles.rateLabels}>
-              <Text style={styles.rankName}>{row.name}</Text>
-              <Text style={[styles.rateValue, { color }]}>{formatRate(row.rate)}</Text>
+      <View style={[styles.rateGrid, columns === 2 && styles.rateGridWide]}>
+        {visible.map((row) => {
+          const color = row.rate == null ? colors.muted : row.rate >= TARGET ? SUCCESS : NEGATIVE
+          const base = row.evaluations && row.evaluations > 0 ? row.evaluations : row.yes + row.no
+          return (
+            <View key={`${row.id ?? 'none'}-${row.name}`} style={[styles.rateRow, columns === 2 && styles.rateRowWide]}>
+              <View style={styles.rateLabels}>
+                <Text style={styles.rankName}>{row.name}</Text>
+                <Text style={[styles.rateValue, { color }]}>{formatRate(row.rate)}</Text>
+              </View>
+              <BenchmarkBar rate={row.rate} />
+              <View style={styles.rateLabels}>
+                <Text style={[styles.rateStatus, { color }]}>{rateStatus(row.rate)}</Text>
+                {base > 0 ? <Text style={styles.rateFoot}>{row.yes.toLocaleString('pt-BR')} de {base.toLocaleString('pt-BR')}</Text> : null}
+              </View>
             </View>
-            <BenchmarkBar rate={row.rate} />
-            <View style={styles.rateLabels}>
-              <Text style={[styles.rateStatus, { color }]}>{rateStatus(row.rate)}</Text>
-              {(row.yes + row.no) > 0 ? <Text style={styles.rateFoot}>{row.yes.toLocaleString('pt-BR')} de {(row.yes + row.no).toLocaleString('pt-BR')}</Text> : null}
-            </View>
-          </View>
-        )
-      })}
-      {ordered.length > 5 ? (
+          )
+        })}
+      </View>
+      {ordered.length > limit ? (
         <Pressable accessibilityRole="button" accessibilityState={{ expanded: showAll }} style={({ pressed }) => [styles.moreButton, pressed && styles.pressed]} onPress={() => setShowAll((value) => !value)}>
           <ChevronDown accessible={false} color={colors.navy} size={16} />
           <Text style={styles.moreText}>{showAll ? 'Mostrar menos alas' : `Ver todas as alas (${ordered.length})`}</Text>
@@ -483,7 +595,6 @@ function formatAuditDate(value: string): string {
 
 const styles = StyleSheet.create({
   root: { gap: 12, paddingBottom: 28 },
-  filters: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   summary: {
     gap: 12,
     overflow: 'hidden',
@@ -492,6 +603,19 @@ const styles = StyleSheet.create({
     borderRadius: radius.xl,
     backgroundColor: colors.navy,
   },
+  summaryWide: { flexDirection: 'row', alignItems: 'stretch', gap: 20 },
+  summaryMain: { gap: 12 },
+  summaryMainWide: { flex: 1.2, minWidth: 0 },
+  summaryAside: { gap: 8 },
+  summaryAsideWide: {
+    flex: 0.8,
+    minWidth: 220,
+    justifyContent: 'flex-end',
+    paddingLeft: 16,
+    borderLeftWidth: StyleSheet.hairlineWidth,
+    borderLeftColor: colors.darkLiftStrong,
+  },
+  summaryAsideLabel: { color: colors.onDarkMuted, fontFamily: font.semibold, fontSize: 13 },
   summaryHeader: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   summaryIcon: { width: 42, height: 42, borderRadius: radius.md, backgroundColor: colors.darkLiftStrong, alignItems: 'center', justifyContent: 'center' },
   headingCopy: { flex: 1, minWidth: 0, gap: 3 },
@@ -499,10 +623,11 @@ const styles = StyleSheet.create({
   leadMetric: { gap: 2, paddingTop: 6 },
   summaryLabel: { color: colors.white, fontFamily: font.semibold, fontSize: 14 },
   summaryValue: { color: colors.white, fontFamily: font.extrabold, fontSize: 48, lineHeight: 54, fontVariant: ['tabular-nums'] },
+  summaryValueWide: { fontSize: 56, lineHeight: 62 },
   summaryPeriod: { color: colors.onDarkMuted, fontFamily: font.medium, fontSize: 13 },
   benchmarkLabels: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', gap: 8 },
   counts: { flexDirection: 'row', flexWrap: 'wrap', gap: 12, borderTopWidth: 1, borderTopColor: colors.line, paddingTop: 12, marginTop: 8 },
-  countsDark: { borderTopColor: colors.darkLiftStrong },
+  countsDark: { borderTopWidth: 0, paddingTop: 0, marginTop: 0 },
   count: { flexGrow: 1, flexBasis: 104, gap: 2 },
   countValue: { color: colors.ink, fontFamily: font.bold, fontSize: 17, fontVariant: ['tabular-nums'] },
   countValueDark: { color: colors.white },
@@ -511,11 +636,10 @@ const styles = StyleSheet.create({
   techniqueDetails: { flex: 1, minWidth: 0 },
   techniqueTotal: { color: colors.navy, fontFamily: font.extrabold, fontSize: 28, lineHeight: 34, fontVariant: ['tabular-nums'] },
   techniqueTotalLabel: { color: colors.muted, fontFamily: font.medium, fontSize: 13, lineHeight: 18, marginTop: -2, marginBottom: 2 },
-  loading: { color: colors.muted, fontFamily: font.medium, fontSize: 12, marginLeft: 4 },
   sectionTitle: { color: colors.navy, fontFamily: font.bold, fontSize: 19, marginTop: 8 },
   grid: { gap: 0 },
   gridWide: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', columnGap: 12 },
-  halfCard: { width: '48%' },
+  halfCard: { width: '48.5%' },
   card: {
     marginBottom: 8,
     padding: 16,
@@ -529,13 +653,31 @@ const styles = StyleSheet.create({
   cardIcon: { width: 36, height: 36, borderRadius: radius.sm, backgroundColor: colors.navySoft, alignItems: 'center', justifyContent: 'center' },
   cardTitle: { color: colors.ink, fontFamily: font.bold, fontSize: 17, lineHeight: 22 },
   cardHint: { color: colors.muted, fontFamily: font.medium, fontSize: 13, lineHeight: 17 },
-  monthTrack: { width: '100%', height: MONTH_PLOT_HEIGHT, justifyContent: 'flex-end', alignItems: 'center' },
-  monthGrid: { ...StyleSheet.absoluteFill, justifyContent: 'space-between' },
-  monthGridLine: { height: 1, backgroundColor: colors.lineSoft },
   rateList: { gap: 12 },
+  rateGrid: { gap: 12 },
+  rateGridWide: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: 12 },
   rateRow: { gap: 7, padding: 12, backgroundColor: colors.surfaceRaised, borderRadius: radius.md },
+  rateRowWide: { width: '48.5%' },
   rateLabels: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', gap: 8 },
-  trendLegend: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 16, rowGap: 4, marginBottom: 4 },
+  trendRoot: { gap: 12 },
+  trendSummary: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    padding: 12,
+    borderRadius: radius.md,
+    backgroundColor: colors.surfaceRaised,
+    borderWidth: 1,
+    borderColor: colors.lineSoft,
+  },
+  trendSummaryBlock: { flexGrow: 1, flexBasis: 96, gap: 2, minWidth: 88 },
+  trendSummaryLabel: { color: colors.muted, fontFamily: font.medium, fontSize: 11 },
+  trendSummaryValue: { color: colors.ink, fontFamily: font.extrabold, fontSize: 22, lineHeight: 26, fontVariant: ['tabular-nums'] },
+  trendSummaryStatus: { color: colors.ink, fontFamily: font.bold, fontSize: 15, lineHeight: 20 },
+  trendLegend: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 14, rowGap: 8 },
+  legendItem: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  legendSwatch: { width: 10, height: 10, borderRadius: 3 },
+  legendLine: { width: 16, borderTopWidth: 2, borderColor: colors.ok },
   rateValue: { fontFamily: font.extrabold, fontSize: 16, fontVariant: ['tabular-nums'] },
   rateTrack: { position: 'relative', height: 10, justifyContent: 'center', borderRadius: radius.pill, backgroundColor: colors.fill },
   rateTrackDark: { backgroundColor: colors.darkLiftStrong },
@@ -553,7 +695,9 @@ const styles = StyleSheet.create({
   rankTrack: { height: 7, overflow: 'hidden', borderRadius: 6, backgroundColor: colors.fill },
   rankFill: { height: '100%', borderRadius: 6, backgroundColor: colors.navy },
   actionList: { gap: 2 },
+  actionListWide: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', gap: 0 },
   actionGroup: { paddingVertical: 9, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.lineSoft },
+  actionGroupWide: { width: '48.5%', paddingRight: 8 },
   actionHeading: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 12 },
   actionName: { flex: 1, color: colors.ink, fontFamily: font.bold, fontSize: 13 },
   actionCount: { minWidth: 30, color: colors.navy, fontFamily: font.extrabold, fontSize: 14, textAlign: 'right', fontVariant: ['tabular-nums'] },
@@ -562,7 +706,9 @@ const styles = StyleSheet.create({
   actionChildName: { flex: 1, color: colors.muted, fontFamily: font.medium, fontSize: 12, lineHeight: 16 },
   actionChildCount: { color: colors.body, fontFamily: font.semibold, fontSize: 12, fontVariant: ['tabular-nums'] },
   recordList: { gap: 9 },
+  recordListWide: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: 9 },
   record: { gap: 8, padding: 12, borderRadius: radius.md, backgroundColor: colors.page },
+  recordWide: { width: '48.5%' },
   recordTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
   recordDate: { color: colors.ink, fontFamily: font.bold, fontSize: 12, fontVariant: ['tabular-nums'] },
   recordSector: { maxWidth: '56%', overflow: 'hidden', color: colors.navy, fontFamily: font.bold, fontSize: 11 },
@@ -575,6 +721,7 @@ const styles = StyleSheet.create({
   recordAction: { flex: 1, color: colors.navy, fontFamily: font.semibold, fontSize: 11, lineHeight: 15 },
   recordObserver: { flex: 1, color: colors.muted, fontFamily: font.medium, fontSize: 11, lineHeight: 15, textAlign: 'right' },
   moreButton: { minHeight: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, marginTop: 3, borderRadius: radius.md, backgroundColor: colors.navySoft },
+  moreButtonWide: { width: '100%' },
   moreText: { color: colors.navy, fontFamily: font.bold, fontSize: 13 },
   pressed: { opacity: 0.7 },
   emptyMetric: { minHeight: 54, flexDirection: 'row', alignItems: 'center', gap: 7, paddingHorizontal: 4 },

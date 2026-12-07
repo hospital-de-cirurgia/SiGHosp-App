@@ -86,7 +86,7 @@ import {
 } from '../features/evaluation/model'
 import { withKnownQuestions, viewFromEvaluation } from '../features/evaluation/data'
 import { GroupHead, LiveProgress, QuestionSlot, RequiredHint } from '../features/evaluation/QuestionPresentation'
-import { styles, PROGRESS_RING_SIZE } from '../features/evaluation/styles'
+import { styles, PROGRESS_RING_SIZE, EVALUATION_CONTENT_MAX } from '../features/evaluation/styles'
 
 type Props = {
   route: { params?: EvaluationParams }
@@ -101,6 +101,8 @@ type SavedSummary = { id: number; formId: number | null; form: string; sector: s
 
 export function EvaluationScreen({ route, navigation }: Props) {
   const reduceMotion = useReduceMotion()
+  const viewport = useLayout()
+  const tabletActions = viewport.isTablet
   const { user } = useAuth()
   const canManageEvaluations = can(user, PERMS.evaluationsManage)
   const evaluationId = route.params?.id
@@ -514,6 +516,7 @@ export function EvaluationScreen({ route, navigation }: Props) {
       const id = result.id
       tap(true)
       setRecordStatus('saved')
+      setConfirmed(Boolean(result.confirmed))
       setReviewOpen(false)
       if (editing) {
         notifyEvaluationSaved(id)
@@ -898,51 +901,56 @@ export function EvaluationScreen({ route, navigation }: Props) {
     setPendingStrict(true)
     setPendingOpen(true)
   }
+  const wideActions = tabletActions && viewport.width >= (editing && canDraft ? 620 : 440) * Math.max(1, viewport.fontScale)
   const questionActions = canManageEvaluations ? (
     <View style={styles.footerActions}>
-      <RequiredHint store={store} showErrors={showErrors} onPending={showRequiredPending} disabled={pending} />
-      {editing || canDraft ? (
-        <View style={styles.footerActionsRow}>
-          {editing ? (
-            <PrimaryButton
-              disabled={pending}
-              icon={MoreHorizontal}
-              label="Mais ações"
-              size="md"
-              style={styles.footerSecondary}
-              title="Mais ações"
-              tone="soft"
-              onPress={() => setMoreActionsOpen(true)}
-            />
-          ) : null}
-          {canDraft ? (
-            <PrimaryButton
-              disabled={pending || !selected}
-              label={busy === 'draft' ? 'Salvando rascunho' : 'Salvar rascunho'}
-              loading={busy === 'draft'}
-              size="md"
-              style={styles.footerSecondary}
-              title={busy === 'draft' ? 'Salvando…' : 'Salvar rascunho'}
-              tone="soft"
-              onPress={() => void saveDraft()}
-            />
-          ) : null}
-        </View>
-      ) : null}
-      <PrimaryButton
-        disabled={pending || !selected}
-        size="lg"
-        title="Revisar respostas"
-        onPress={reviewAnswers}
-      />
+      <RequiredHint hideCompleted={tabletActions} store={store} showErrors={showErrors} onPending={showRequiredPending} disabled={pending} />
+      <View style={[styles.footerActions, wideActions && styles.footerActionsWide]}>
+        {editing || canDraft ? (
+          <View style={[styles.footerActionsRow, wideActions && styles.footerSecondaryGroup]}>
+            {editing ? (
+              <PrimaryButton
+                disabled={pending}
+                icon={MoreHorizontal}
+                label="Mais ações"
+                size="md"
+                style={[wideActions ? styles.footerCompactSecondary : styles.footerSecondary, tabletActions && styles.footerSecondaryTablet]}
+                title="Mais ações"
+                tone={tabletActions ? 'ghost' : 'soft'}
+                onPress={() => setMoreActionsOpen(true)}
+              />
+            ) : null}
+            {canDraft ? (
+              <PrimaryButton
+                disabled={pending || !selected}
+                label={busy === 'draft' ? 'Salvando rascunho' : 'Salvar rascunho'}
+                loading={busy === 'draft'}
+                size="md"
+                style={[wideActions ? styles.footerCompactSecondary : styles.footerSecondary, tabletActions && styles.footerSecondaryTablet]}
+                title={busy === 'draft' ? 'Salvando…' : 'Salvar rascunho'}
+                tone={tabletActions ? 'ghost' : 'soft'}
+                onPress={() => void saveDraft()}
+              />
+            ) : null}
+          </View>
+        ) : null}
+        <PrimaryButton
+          disabled={pending || !selected}
+          size={tabletActions ? 'md' : 'lg'}
+          style={[tabletActions && styles.footerPrimaryTablet, wideActions && styles.footerPrimaryWide]}
+          title="Revisar respostas"
+          onPress={reviewAnswers}
+        />
+      </View>
     </View>
   ) : (
-    <RequiredHint store={store} showErrors={showErrors} onPending={showRequiredPending} disabled={pending} />
+    <RequiredHint hideCompleted={tabletActions} store={store} showErrors={showErrors} onPending={showRequiredPending} disabled={pending} />
   )
 
   return (
     <View style={styles.screen}>
       <TopBar
+        contentMaxWidth={tabletActions ? EVALUATION_CONTENT_MAX - 32 : 720}
         variant="navy"
         kicker={identifying ? title : answeringKicker}
         title={identifying ? 'Identificar' : 'Responder'}
@@ -956,6 +964,7 @@ export function EvaluationScreen({ route, navigation }: Props) {
       <KeyboardAvoidingView behavior="padding" style={styles.flex}>
         {advanced && !loading && !advancing ? (
           <LiveProgress
+            compact={viewport.isTablet}
             activeSection={activeSection}
             groups={groups}
             attendance={attendanceNumber.trim()}
@@ -1023,10 +1032,11 @@ export function EvaluationScreen({ route, navigation }: Props) {
                 </View>
               }
               ListFooterComponent={
-                error || notice ? (
+                error || notice || (tabletActions && canManageEvaluations) ? (
                   <View style={styles.listFooter}>
                     {error ? <AlertBox tone="error" message={error} /> : null}
                     {notice ? <AlertBox tone="ok" message={notice} /> : null}
+                    {tabletActions ? <View style={styles.inlineActions}>{questionActions}</View> : null}
                   </View>
                 ) : null
               }
@@ -1209,7 +1219,7 @@ export function EvaluationScreen({ route, navigation }: Props) {
         </ScrollView>
         )}
 
-        {keyboardOpen || advancing || (!advanced && !headerReady) ? null : (
+        {keyboardOpen || advancing || (tabletActions && answering) || (!advanced && !headerReady) ? null : (
           <FooterBar>
             {!advanced ? (
               <View style={styles.footerActions}>
@@ -1230,7 +1240,7 @@ export function EvaluationScreen({ route, navigation }: Props) {
                 disabled={!headerReady || loading}
                 loading={loadingForm}
                 size="lg"
-                style={styles.fullButton}
+                style={[styles.fullButton, tabletActions && styles.tabletContinue]}
                 title={loadingForm ? 'Carregando…' : 'Responder'}
                 onPress={() => goToStep(2)}
               />

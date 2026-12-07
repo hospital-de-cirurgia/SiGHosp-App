@@ -1,7 +1,7 @@
 ﻿import { useEffect, useRef, type ReactNode } from 'react'
 import { AccessibilityInfo, Animated, Easing, StyleSheet, View } from 'react-native'
 import { Skeleton } from './motion'
-import { LoadingDots } from './LoadingDots'
+import { UpdatingStatus } from './LoadingDots'
 import { colors, motion, radius, shadowSoft } from '../theme'
 
 const PLOT = 150
@@ -9,10 +9,11 @@ const GERAL_BARS = [0.98, 0.95, 0.92, 0.88, 0.86, 0.8, 0.74, 0.66]
 const HISTORY_BARS = [0.9, 0.82, 0.94, 0.76, 0.88, 0.92]
 const ANALYSIS_BARS = [0.72, 0.78, 0.7, 0.84, 0.9, 0.76, 0.88, 0.68]
 
-export function DashboardUpdating() {
+/** Troca de filtro / revalidação: faixa discreta acima do conteúdo (ou do esqueleto). */
+export function DashboardUpdating({ label = 'Atualizando indicadores' }: { label?: string }) {
   return (
-    <View accessibilityLiveRegion="polite" accessibilityState={{ busy: true }} style={styles.updating}>
-      <LoadingDots label="Atualizando indicadores" size="compact" />
+    <View style={styles.updating}>
+      <UpdatingStatus label={label} />
     </View>
   )
 }
@@ -76,7 +77,6 @@ export function GeralSkeleton() {
   return (
     <View accessibilityLabel="Carregando indicadores" accessibilityRole="progressbar">
       <HeroSkeleton />
-
       <Skeleton height={14} style={styles.section} width={70} />
       {[0, 1].map((index) => (
         <View key={index} style={[styles.card, styles.cardGap]}>
@@ -121,7 +121,7 @@ function HeroSkeleton() {
   )
 }
 
-/** Corpo da aba Unidades, sem o chip de setor. */
+/** Corpo da aba Unidades — filtros ficam na barra sticky. */
 export function AuditBodySkeleton() {
   return (
     <View accessibilityLabel="Carregando indicadores" accessibilityRole="progressbar">
@@ -151,15 +151,10 @@ export function AuditBodySkeleton() {
 }
 
 export function AuditSkeleton() {
-  return (
-    <View style={{ gap: 16 }}>
-      <Skeleton height={36} radius={18} width={168} />
-      <AuditBodySkeleton />
-    </View>
-  )
+  return <AuditBodySkeleton />
 }
 
-/** Corpo da aba AnÃ¡lise, sem os chips de setor e meta. */
+/** Corpo da aba Análise — filtros ficam na barra sticky. */
 export function AnalysisBodySkeleton() {
   return (
     <View accessibilityLabel="Carregando indicadores" accessibilityRole="progressbar">
@@ -217,34 +212,14 @@ export function AnalysisBodySkeleton() {
 }
 
 export function AnalysisSkeleton() {
-  return (
-    <View>
-      <View style={styles.filters}>
-        <Skeleton height={36} radius={18} width={148} />
-        <Skeleton height={36} radius={18} width={132} />
-      </View>
-      <AnalysisBodySkeleton />
-    </View>
-  )
+  return <AnalysisBodySkeleton />
 }
 
 export function HistorySkeleton({ wide, compact = false }: { wide: boolean; compact?: boolean }) {
-  return (
-    <View>
-      <View style={styles.filters}>
-        {[0, 1].map((index) => (
-          <View key={index} style={styles.grow}>
-            <Skeleton height={10} width={44} />
-            <Skeleton height={36} radius={18} style={styles.gap8} width={120} />
-          </View>
-        ))}
-      </View>
-      <HistoryBodySkeleton compact={compact} wide={wide} />
-    </View>
-  )
+  return <HistoryBodySkeleton compact={compact} wide={wide} />
 }
 
-/** Corpo da aba de histÃ³rico, sem os filtros (que ficam na tela durante a busca). */
+/** Corpo da aba de histórico — filtros ficam na barra sticky. */
 export function HistoryBodySkeleton({ wide, compact = false }: { wide: boolean; compact?: boolean }) {
   const card = (
     <View style={[styles.card, wide && styles.grow]}>
@@ -299,6 +274,80 @@ export function HistoryBodySkeleton({ wide, compact = false }: { wide: boolean; 
   )
 }
 
+/** Corpo da aba SCIH higiene — filtros ficam na barra sticky. */
+export function HygieneBodySkeleton() {
+  return (
+    <View accessibilityLabel="Carregando higiene das mãos" accessibilityRole="progressbar">
+      <View style={[styles.card, styles.hygieneHero, styles.cardGap]}>
+        <View style={styles.row}>
+          <Skeleton height={40} radius={12} tone="dark" width={40} />
+          <View style={styles.grow}>
+            <Skeleton height={14} tone="dark" width="70%" />
+            <Skeleton height={11} style={styles.gap8} tone="dark" width="42%" />
+          </View>
+        </View>
+        <Skeleton height={44} radius={10} style={styles.gap16} tone="dark" width={120} />
+        <Skeleton height={10} style={styles.gap12} tone="dark" width="100%" />
+        <View style={[styles.row, styles.gap16]}>
+          <Skeleton height={28} radius={8} tone="dark" width="46%" />
+          <Skeleton height={28} radius={8} tone="dark" width="46%" />
+        </View>
+      </View>
+
+      <View style={[styles.card, styles.cardGap]}>
+        <Skeleton height={14} width={140} />
+        <Skeleton height={11} style={styles.gap8} width={180} />
+        <View style={styles.gap16}>
+          <Columns bars={[0.62, 0.7, 0.58, 0.74, 0.68, 0.8]} />
+        </View>
+      </View>
+
+      <View style={[styles.card, styles.cardGap, styles.row]}>
+        <Skeleton height={88} radius={44} width={88} />
+        <View style={styles.grow}>
+          <Skeleton height={26} width={72} />
+          <Skeleton height={12} style={styles.gap8} width="70%" />
+          <Skeleton height={12} style={styles.gap8} width="55%" />
+        </View>
+      </View>
+
+      <View style={[styles.card, styles.cardGap]}>
+        <Skeleton height={14} width={120} />
+        {[0, 1, 2, 3].map((index) => (
+          <View key={index} style={styles.gap12}>
+            <View style={styles.row}>
+              <Skeleton height={12} width="40%" />
+              <View style={styles.grow} />
+              <Skeleton height={12} width={40} />
+            </View>
+            <Skeleton height={10} radius={5} style={styles.gap8} width="100%" />
+          </View>
+        ))}
+      </View>
+
+      <View style={styles.hygieneGrid}>
+        {[0, 1].map((index) => (
+          <View key={index} style={[styles.card, styles.hygieneHalf]}>
+            <Skeleton height={14} width="70%" />
+            <View style={styles.gap16}>
+              {[0, 1, 2].map((row) => (
+                <View key={row} style={styles.gap12}>
+                  <Skeleton height={11} width="58%" />
+                  <Skeleton height={10} radius={5} style={styles.gap8} width="100%" />
+                </View>
+              ))}
+            </View>
+          </View>
+        ))}
+      </View>
+    </View>
+  )
+}
+
+export function HygieneSkeleton() {
+  return <HygieneBodySkeleton />
+}
+
 const surface = {
   backgroundColor: colors.white,
   borderRadius: radius.lg,
@@ -308,7 +357,7 @@ const surface = {
 }
 
 const styles = StyleSheet.create({
-  updating: { minHeight: 36, justifyContent: 'center', alignItems: 'flex-start', paddingHorizontal: 2 },
+  updating: { marginBottom: 10 },
   card: { ...surface, padding: 16 },
   cardGap: { marginBottom: 12 },
   row: { flexDirection: 'row', alignItems: 'flex-start', gap: 12 },
@@ -342,7 +391,6 @@ const styles = StyleSheet.create({
   },
   column: { flex: 1, minWidth: 0, alignItems: 'center' },
   columnLabel: { marginTop: 10 },
-  filters: { flexDirection: 'row', gap: 10, marginBottom: 16 },
   tableHead: {
     minHeight: 36,
     alignItems: 'center',
@@ -375,5 +423,7 @@ const styles = StyleSheet.create({
     paddingBottom: 14,
   },
   diamond: { transform: [{ rotate: '45deg' }] },
+  hygieneHero: { backgroundColor: colors.navy, borderColor: colors.navyDeep },
+  hygieneGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
+  hygieneHalf: { flexGrow: 1, flexBasis: '46%', marginBottom: 0 },
 })
-

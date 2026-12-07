@@ -19,6 +19,8 @@ export const SPLIT_LIST_WIDTH = 400
 export type LayoutMetrics = {
   /** Largura disponível para o conteúdo (janela menos barra lateral / painéis). */
   width: number
+  /** Faixa à esquerda coberta pela navegação flutuante; o fundo passa por baixo, o conteúdo não. */
+  leading: number
   height: number
   fontScale: number
   /** Decidido pela janela inteira, não pela área disponível. */
@@ -36,11 +38,16 @@ export type LayoutMetrics = {
   tabBarMax: number
 }
 
-const AvailableWidth = createContext<number | null>(null)
+const AvailableWidth = createContext<{ width: number; leading: number } | null>(null)
 
-/** Restringe a largura que `useLayout` enxerga para os filhos (barra lateral, painel de lista). */
-export function LayoutWidth({ width, children }: { width: number; children: ReactNode }) {
-  return createElement(AvailableWidth.Provider, { value: width }, children)
+/**
+ * Restringe a largura que `useLayout` enxerga para os filhos (barra lateral, painel de lista).
+ * `leading` herda do pai quando omitido.
+ */
+export function LayoutWidth({ width, leading, children }: { width: number; leading?: number; children: ReactNode }) {
+  const parent = useContext(AvailableWidth)
+  const value = useMemo(() => ({ width, leading: leading ?? parent?.leading ?? 0 }), [width, leading, parent?.leading])
+  return createElement(AvailableWidth.Provider, { value }, children)
 }
 
 export function isTabletWindow(width: number, height: number): boolean {
@@ -52,7 +59,8 @@ export function useLayout(): LayoutMetrics {
   const available = useContext(AvailableWidth)
 
   return useMemo(() => {
-    const width = available ?? window.width
+    const width = available?.width ?? window.width
+    const leading = available?.leading ?? 0
     const isTablet = isTabletWindow(window.width, window.height)
     const gutter = width >= BREAKPOINT_TABLET ? GUTTER_TABLET : GUTTER_PHONE
     const contentMax = isTablet ? CONTENT_MAX_TABLET : CONTENT_MAX_PHONE
@@ -65,6 +73,7 @@ export function useLayout(): LayoutMetrics {
 
     return {
       width,
+      leading,
       height: window.height,
       fontScale,
       isTablet,
@@ -81,13 +90,15 @@ export function useLayout(): LayoutMetrics {
   }, [available, window.width, window.height, window.fontScale])
 }
 
-/** Container centrado com gutters — headers, listas, sheets. */
-export function contentFrame(layout: Pick<LayoutMetrics, 'gutter' | 'contentMax'>): ViewStyle {
+/** Container centrado com gutters — headers, listas, sheets. Centra na área livre à direita de `leading`. */
+export function contentFrame(layout: Pick<LayoutMetrics, 'gutter' | 'contentMax'> & { leading?: number }): ViewStyle {
+  const leading = layout.leading ?? 0
   return {
     width: '100%',
-    maxWidth: layout.contentMax,
+    maxWidth: layout.contentMax + leading,
     alignSelf: 'center',
-    paddingHorizontal: layout.gutter,
+    paddingLeft: layout.gutter + leading,
+    paddingRight: layout.gutter,
   }
 }
 

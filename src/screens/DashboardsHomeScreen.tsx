@@ -12,13 +12,12 @@ import { AppChromeBody } from '../components/AppChrome'
 import { DashboardHeader } from '../components/DashboardHeader'
 import { DashboardCardIcon } from '../components/DashboardCardIcon'
 import { PullRefreshControl } from '../components/PullRefreshIndicator'
-import { PressableScale } from '../components/motion'
+import { PressableScale, Skeleton } from '../components/motion'
 import { AlertBox, EmptyState, useStatusBar } from '../components/ui'
 import { cellWidth, useLayout } from '../layout'
 import { DASHBOARDS_KEY, ensureDashboards, peekEntry, reloadDashboards } from '../modules/entry'
 import type { DashboardsStack } from '../navigation/types'
 import { colors, font, radius, shadowSoft } from '../theme'
-import { LoadingDots } from '../components/LoadingDots'
 
 type Nav = NativeStackNavigationProp<DashboardsStack, 'DashboardsHome'>
 const GRID_GAP = 16
@@ -99,8 +98,24 @@ export function DashboardsHomeScreen() {
         ) : null}
 
         {loading ? (
-          <View style={styles.loadingState}>
-            <LoadingDots label="Carregando dashboards" size="regular" />
+          <View accessible accessibilityLabel="Carregando dashboards" accessibilityRole="progressbar" style={styles.grid}>
+            {[0, 1, 2, 3].map((index) => (
+              <View key={index} importantForAccessibility="no" style={[styles.card, { width: cardWidth }]}>
+                <View style={styles.cardTop}>
+                  <Skeleton height={44} radius={14} width={44} />
+                  <Skeleton height={22} radius={11} width={64} />
+                </View>
+                <View style={styles.cardCopy}>
+                  <Skeleton height={16} width="72%" />
+                  <Skeleton height={12} style={styles.skeletonGap} width="90%" />
+                  <Skeleton height={12} style={styles.skeletonGap} width="64%" />
+                </View>
+                <View style={styles.cardFooter}>
+                  <Skeleton height={14} width={110} />
+                  <Skeleton height={28} radius={14} width={28} />
+                </View>
+              </View>
+            ))}
           </View>
         ) : dashboards.length === 0 && !error ? (
           <EmptyState
@@ -156,7 +171,7 @@ const styles = StyleSheet.create({
   retry: { alignSelf: 'flex-start', paddingVertical: 6, paddingHorizontal: 2 },
   retryText: { color: colors.navy, fontFamily: font.bold, fontSize: 13 },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: GRID_GAP, marginTop: 20 },
-  loadingState: { alignItems: 'center', justifyContent: 'center', minHeight: 112, marginTop: 12 },
+  skeletonGap: { marginTop: 8 },
   card: {
     ...shadowSoft,
     backgroundColor: colors.white,

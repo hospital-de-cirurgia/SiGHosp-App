@@ -1,4 +1,4 @@
-import { Linking, Platform } from 'react-native'
+import { Platform } from 'react-native'
 import { ApiError, apiBase } from './client'
 import { getToken } from '../auth/token'
 
@@ -133,10 +133,9 @@ export type ScihHygieneData = {
   sectors: { id: number; name: string }[]
   monthly: { month: string; evaluations: number; adherence?: Tally }[]
   adherence: Tally
-  by_sector: (Tally & { id: number | null; name: string })[]
+  by_sector: (Tally & { id: number | null; name: string; evaluations?: number })[]
   categories: HygieneDistribution[]
   shifts: HygieneDistribution[]
-  accessories: HygieneDistribution[]
   technique: Tally
   indications: HygieneDistribution[]
   actions: HygieneActionGroup[]
@@ -294,7 +293,7 @@ type NativePdfModules = {
   Sharing: typeof import('expo-sharing')
 }
 
-/** Carrega FS/Sharing só se o binário nativo tiver o módulo; senão a fachada abre no navegador. */
+/** Carrega os módulos de download e compartilhamento disponíveis no aplicativo. */
 function loadNativePdfModules(): NativePdfModules | null {
   try {
     const FileSystem = require('expo-file-system/legacy') as typeof import('expo-file-system/legacy')
@@ -384,8 +383,6 @@ export async function exportAlaPdf(
   params: { from: string; to: string; sectorIds?: string[]; goals?: string[] },
 ): Promise<void> {
   const { uri: url, headers } = alaPdfSource(dashboardId, tabKey, params)
-  const token = getToken()
-
   if (Platform.OS === 'web') {
     // Open during the tap so browsers do not block the preview after the fetch.
     const preview = window.open('about:blank', '_blank')
@@ -438,11 +435,11 @@ export async function exportAlaPdf(
     if (ok) return
   }
 
-  if (!token) throw new ApiError('Sessão expirada. Entre de novo.', 401)
-  const openUrl = `${url}&token=${encodeURIComponent(token)}`
-  try {
-    await Linking.openURL(openUrl)
-  } catch {
-    throw new ApiError('Não foi possível abrir o PDF.', 0)
-  }
+  if (!getToken()) throw new ApiError('Sessão expirada. Entre de novo.', 401)
+  throw new ApiError(
+    native
+      ? 'Não foi possível abrir o PDF. Confira sua conexão e tente novamente.'
+      : 'Atualize o aplicativo para abrir e compartilhar relatórios.',
+    0,
+  )
 }

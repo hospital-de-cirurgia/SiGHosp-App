@@ -50,7 +50,7 @@ Responder: a visualização das perguntas usa um seletor segmentado com “Uma p
 - Navegação principal: ilha flutuante branca (`FloatingTabBar` em `App.tsx`) com **Início · Avaliações · [+] · Salvos · Formulários**. Altura 64 (tablet 68), raio = metade da altura, largura máx. 520 (tablet 640). Indicador `navySoft` com spring até a posição e largura **medidas** da aba ativa (`onLayout`, nunca largura/N). A ilha some no teclado e nos editores.
 - Avaliações lista só as salvas (período padrão "Hoje"). No topo, três cards vivos filtram a lista: Quantidade (`navySoft`), Confirmadas (`okSoft`) e Estrelas (`warnSoft`, número `gold`). O card ativo fica branco com borda da cor. Os números são do período e dos filtros, não da página. Salvos é só rascunho, período padrão "Tudo". Formulários volta à barra.
 - Os atalhos Hoje/Rascunhos/Estrelas do Início ficam lado a lado na área clara (mesmo card branco). No telefone o ícone fica em cima e o número com o rótulo embaixo, centralizados; no tablet continuam em linha. Hoje abre Avaliações, Rascunhos abre Salvos, Estrelas abre Avaliações no card de estrelas. Não há card de retomar rascunho.
-- Tablet: abas com ícone e rótulo lado a lado (rótulo 13), botão central 66.
+- Tablet: a ilha fica em pé à esquerda (`rail`), com a mesma superfície do telefone: largura 80, raio 28, borda `line`, sombra navy, a 12 da borda e centralizada na altura. No topo, o “+” navy (56×48, raio 16) e um traço fino; abaixo, as abas (64×60, ícone 22 sobre rótulo 11). A aba ativa ganha uma pílula `navySoft` que desliza com spring até a posição medida. O header e o fundo passam por baixo da ilha; o conteúdo recua por `layout.leading` (`contentFrame` centraliza na área livre). Sempre compacta, nas duas orientações. Nos editores a ilha some e o recuo zera.
 - Ação principal (Avaliar): `FloatingAction` acoplado ao centro da ilha, subindo `FAB_RISE` (22) acima da borda com anel branco `FAB_RING` (5) que o funde à barra. Sem permissão de avaliar, o slot central some e ficam 4 abas iguais. Telas com ilha reservam `FAB_CLEARANCE` a mais no fim da rolagem.
 
 ## 5. Componentes
@@ -90,22 +90,24 @@ Toda tela nova **já nasce** com esqueleto. Sem esqueleto no formato real, a tel
 
 1. Desenhar o esqueleto **no mesmo formato** do conteúdo final (mesmo header, mesmos cards, mesmas faixas). Usar `Skeleton` de `motion.tsx` (e `tone="dark"` só sobre fundo escuro).
 2. **Primeira carga / troca de aba / tela ainda sem dados:** esqueleto completo da tela (inclui placeholders dos filtros se eles fazem parte do layout).
-3. **Troca de filtro sem cache:** filtros reais ficam montados e utilizáveis; só a área de conteúdo vira `*BodySkeleton`. Proibido esmaecer o conteúdo (`opacity`) no lugar do esqueleto. Proibido spinner solto no meio da tela.
+3. **Troca de filtro sem cache:** filtros reais ficam montados na barra sticky; só a área de conteúdo vira `*BodySkeleton`, com `DashboardUpdating` (`UpdatingStatus`) acima. Proibido esmaecer o conteúdo (`opacity`) no lugar do esqueleto. Proibido spinner solto no meio da tela.
 4. **Cache hit:** mostra na hora e revalida em silêncio (stale-while-revalidate + `requestSeq`).
-5. **Pull-to-refresh:** conteúdo permanece; só `LoadingBar` fina no topo. No painel, o ícone de atualizar do header só gira nesse caso.
+5. **Pull-to-refresh:** conteúdo permanece; só indicador fino no topo. No painel, o ícone de atualizar do header só gira nesse caso.
 6. **Chegada dos dados:** `Reveal` (fade + 8px); respeita reduzir movimento.
 7. **Troca de módulo:** uma cena por vez, em fade (`motion.base`). O toque já dispara a primeira leitura; se ela chegou, a tela abre com os dados. Sem cache, entra o esqueleto — nunca "Abrindo" nem spinner no card. Painel único não faz um segundo fade.
+8. **Listas em atualização:** `UpdatingStatus` (pílula navySoft + pontos + rótulo) no lugar de pontos soltos; a grade/lista vira esqueleto no formato do card.
 
 ### Mapa atual (painel)
 
-| Tela / aba | Primeira carga | Filtro (chips ficam) |
+| Tela / aba | Primeira carga | Filtro (chips ficam na barra) |
 |---|---|---|
-| Geral | `GeralSkeleton` | — (só período no trilho) |
+| Geral | `GeralSkeleton` | `GeralSkeleton` |
 | Alas / CCG e CC / Urgência Ortopédica | `HistorySkeleton` | `HistoryBodySkeleton` |
 | Unidades | `AuditSkeleton` | `AuditBodySkeleton` |
 | Análise de Indicadores | `AnalysisSkeleton` | `AnalysisBodySkeleton` |
+| SCIH higiene | `HygieneSkeleton` | `HygieneBodySkeleton` |
 
-Listas (Home, Avaliações, Formulários, etc.): esqueleto no formato do **card de lista** (`SkeletonList` ou poço + linhas). Telas de formulário/avaliação: esqueleto das etapas reais (`IdSkeleton`, perguntas, etc.).
+Listas (Home, Avaliações, Formulários, Dashboards): esqueleto no formato do **card de lista** (`SkeletonList`, `FormCardSkeleton` ou cards do painel). Telas de formulário/avaliação: esqueleto das etapas reais (`IdSkeleton`, perguntas, etc.).
 
 Aba nova do painel: criar o par `NomeSkeleton` + `NomeBodySkeleton` em `DashboardLoading.tsx` e plugar no `busy` da view e na primeira carga do `DashboardScreen`.
 
@@ -128,6 +130,13 @@ Aba nova do painel: criar o par `NomeSkeleton` + `NomeBodySkeleton` em `Dashboar
 - Contraste de texto sobre cor de meta: texto escuro em amarelo/laranja fraco, branco nas demais.
 
 ## 10. Registro de mudanças
+
+- 2026-12-07 — Carregamento unificado: `UpdatingStatus` (pílula + pontos + rótulo); painel usa `*BodySkeleton` na troca de filtro (chips na barra sticky); SCIH ganha `HygieneSkeleton`; lista de dashboards e “carregar mais” deixam de usar pontos soltos no meio da tela.
+- 2026-12-07 — Responder no tablet: o `TopBar` navy (`navyDeep`) volta no detalhe do painel dividido; `InPaneContext` só evita safe-area/status bar duplicada, sem clarear o header.
+- 2026-12-07 — Avaliações no tablet largo vira lista → detalhe sob demanda (M3 list-detail): sem seleção, a lista ocupa a largura toda (sai o painel vazio "Selecione uma avaliação"). Ao tocar num card, a lista estreita para 400 e o detalhe entra como cartão flutuante (raio 24, borda `line`, `shadowStrong`, margem 12) por cima da faixa navy, com `TopBar` navy no detalhe. Entre os dois, vão de 24 com alça 4×48 (`faint`; navy 8×56 ao arrastar): arrasta e prende em lista recolhida / 400 / metade; toque alterna. Detalhe mínimo 480. Fechar a avaliação devolve a lista inteira.
+- 2026-12-07 — Avaliações dividida (tablet): uma faixa navy única (`BrandBackdrop`) atravessa lista e detalhe; o header da lista fica sem fundo próprio por cima dela. Os dois lados entram como folhas claras com raio 24, e o traço `line` entre eles só começa abaixo da curva. Sai a faixa navy do tamanho da status bar à direita e a borda vertical de cima a baixo.
+
+- 2026-12-07 — Navegação do tablet: a coluna lateral colada na borda vira uma ilha flutuante vertical, no idioma da ilha do telefone. O header navy passa a ir de ponta a ponta, por trás da ilha; o conteúdo recua por `layout.leading`. A aba ativa usa pílula `navySoft` deslizante; o “+” fica no topo da ilha, sem rótulo.
 
 - 2026-12-04 — PDF das Alas alinhado à aba: filtro de meta, meses em linhas, navy do app no hero, fontes de 8–9 para 9–10/11, flag verde em `okStrong` e badges filtradas destacadas. Com mais de uma meta, a aba e o PDF dizem "N metas".
 - 2026-12-04 — Aba Alas (revisão UI UX Pro Max): no telefone o percentual vem antes do histórico; com menos de 4 meses o histórico vira comparação em linhas; mês atual destacado como no PDF; cores do herói e do gráfico no tema (`heroAccent`, `chartSoft`). Acessibilidade: flag "Na meta" e Meta 5 em `okStrong`, "sem dados" em `muted`, badge selecionada com borda navy, chips com alvo de 48, textos pequenos de 10–11 para 11–12 e nome da ala em até 2 linhas.

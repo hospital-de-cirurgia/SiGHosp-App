@@ -26,18 +26,26 @@ export function ModuleHeader({
   detail,
   onSwitchModule,
   action,
+  bare = false,
+  onHeight,
 }: {
   title: string
   detail?: string
   onSwitchModule: () => void
   action?: ModuleAction
+  /** Sem fundo próprio: a faixa navy vem de quem envolve (painel dividido). */
+  bare?: boolean
+  onHeight?: (height: number) => void
 }) {
   const insets = useSafeAreaInsets()
   const layout = useLayout()
   const hasAction = Boolean(action)
   return (
-    <View style={[styles.hero, { paddingTop: insets.top + (layout.isTablet ? 22 : 16) }]}>
-      <BrandBackdrop />
+    <View
+      onLayout={onHeight ? (event) => onHeight(event.nativeEvent.layout.height) : undefined}
+      style={[styles.hero, bare && styles.heroBare, { paddingTop: insets.top + (layout.isTablet ? 22 : 16) }]}
+    >
+      {bare ? null : <BrandBackdrop />}
       <View style={contentFrame(layout)}>
         <View style={[styles.topRow, hasAction && styles.topRowWithAction]}>
           <View style={styles.headingBlock}>
@@ -105,6 +113,7 @@ const styles = StyleSheet.create({
     paddingBottom: 38,
     overflow: 'hidden',
   },
+  heroBare: { backgroundColor: 'transparent' },
   topRow: {
     flexDirection: 'row',
     alignItems: 'flex-start',

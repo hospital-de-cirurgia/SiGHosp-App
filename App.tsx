@@ -31,7 +31,7 @@ import { ResetPasswordScreen } from './src/screens/ResetPasswordScreen'
 import { MODULE_DASHBOARDS, MODULE_FORMULARIOS } from './src/api/types'
 import { DASHBOARDS_KEY, peekEntry } from './src/modules/entry'
 import type { DashboardSummary } from './src/api/dashboards'
-import { MODULE_NAV_RAIL_WIDTH, MODULE_TAB_BAR_HEIGHT, moduleDockBottom } from './src/navigation/moduleDock'
+import { MODULE_NAV_RAIL_MARGIN, MODULE_NAV_RAIL_SPACE, MODULE_NAV_RAIL_WIDTH, MODULE_TAB_BAR_HEIGHT, moduleDockBottom } from './src/navigation/moduleDock'
 import { FadeIn, MotionPreferenceProvider, useReduceMotion } from './src/components/motion'
 import { IntroSplash } from './src/components/IntroSplash'
 import { isTabletWindow, LayoutWidth, useLayout } from './src/layout'
@@ -122,7 +122,7 @@ function FloatingTabBar({ state, navigation }: BottomTabBarProps) {
   const canEvaluate = can(user, PERMS.evaluationsManage)
   const reduceMotion = useReduceMotion()
   const keyboardOpen = useKeyboardVisible()
-  const [tabFrames, setTabFrames] = useState<Record<string, { x: number; width: number }>>({})
+  const [tabFrames, setTabFrames] = useState<Record<string, { pos: number; size: number }>>({})
   const currentRoute = state.routes[state.index]
   const nested = getFocusedRouteNameFromRoute(currentRoute)
   const hidden = nested === 'EvaluationEditor' || nested === 'FormEditor'
@@ -130,7 +130,11 @@ function FloatingTabBar({ state, navigation }: BottomTabBarProps) {
 
   const tablet = layout.isTablet
   const frame = tabFrames[currentRoute.key]
-  const indicatorX = frame ? frame.x + (frame.width - 24) / 2 : null
+  const indicatorX = frame ? (tablet ? frame.pos : frame.pos + (frame.size - 24) / 2) : null
+
+  function measureTab(key: string, pos: number, size: number) {
+    setTabFrames((current) => (current[key]?.pos === pos && current[key]?.size === size ? current : { ...current, [key]: { pos, size } }))
+  }
 
   const [slide] = useState(() => new Animated.Value(0))
   const [indicatorOpacity] = useState(() => new Animated.Value(0))
@@ -180,13 +184,14 @@ function FloatingTabBar({ state, navigation }: BottomTabBarProps) {
           if (Platform.OS !== 'web') void Haptics.selectionAsync().catch(() => undefined)
           navigation.navigate(route.name)
         }}
-        style={({ pressed }) => [styles.railTab, active && styles.railTabActive, pressed && styles.tabPressed]}
+        onLayout={(event) => measureTab(route.key, event.nativeEvent.layout.y, event.nativeEvent.layout.height)}
+        style={({ pressed }) => [styles.railTab, pressed && styles.tabPressed]}
       >
         <View>
           <Icon color={active ? colors.navy : colors.muted} size={22} strokeWidth={active ? 2.5 : 2} />
           {showDrafts ? <DraftBadge count={draftCount} /> : null}
         </View>
-        <Text maxFontSizeMultiplier={1.2} numberOfLines={2} style={[styles.railTabLabel, active && styles.tabLabelOn]}>
+        <Text maxFontSizeMultiplier={1.2} numberOfLines={1} style={[styles.railTabLabel, active && styles.tabLabelOn]}>
           {label}
         </Text>
       </Pressable>
@@ -214,10 +219,7 @@ function FloatingTabBar({ state, navigation }: BottomTabBarProps) {
           if (Platform.OS !== 'web') void Haptics.selectionAsync().catch(() => undefined)
           navigation.navigate(route.name)
         }}
-        onLayout={(event) => {
-          const { x, width } = event.nativeEvent.layout
-          setTabFrames((current) => (current[route.key]?.x === x && current[route.key]?.width === width ? current : { ...current, [route.key]: { x, width } }))
-        }}
+        onLayout={(event) => measureTab(route.key, event.nativeEvent.layout.x, event.nativeEvent.layout.width)}
         style={({ pressed }) => [styles.tab, pressed && styles.tabPressed]}
       >
         <View>
@@ -233,22 +235,32 @@ function FloatingTabBar({ state, navigation }: BottomTabBarProps) {
 
   if (tablet) {
     return (
-      <View pointerEvents="box-none" style={styles.railDock}>
-        <View style={[styles.rail, { paddingTop: insets.top + 18, paddingBottom: insets.bottom + 18 }]}>
+      <View
+        pointerEvents="box-none"
+        style={[styles.railDock, { left: insets.left + MODULE_NAV_RAIL_MARGIN, top: insets.top + MODULE_NAV_RAIL_MARGIN, bottom: insets.bottom + MODULE_NAV_RAIL_MARGIN }]}
+      >
+        <View style={styles.rail}>
           {canEvaluate ? (
-            <Pressable
-              accessibilityHint="Começa uma nova avaliação"
-              accessibilityLabel="Nova avaliação"
-              accessibilityRole="button"
-              style={({ pressed }) => [styles.railAction, pressed && styles.railActionPressed]}
-              onPress={openNewEvaluation}
-            >
-              <View style={styles.railActionIcon}><Plus color={colors.white} size={24} strokeWidth={2.5} /></View>
-              <Text style={styles.railActionLabel}>Nova avaliação</Text>
-            </Pressable>
+            <>
+              <Pressable
+                accessibilityHint="Começa uma nova avaliação"
+                accessibilityLabel="Nova avaliação"
+                accessibilityRole="button"
+                style={({ pressed }) => [styles.railAction, pressed && styles.newEvaluationPressed]}
+                onPress={openNewEvaluation}
+              >
+                <Plus color={colors.white} size={22} strokeWidth={2.5} />
+              </Pressable>
+              <View style={styles.railDivider} />
+            </>
           ) : null}
-          {canEvaluate ? <View style={styles.railDivider} /> : null}
           <View accessibilityRole="tablist" style={styles.railItems}>
+            {indicatorX !== null ? (
+              <Animated.View
+                pointerEvents="none"
+                style={[styles.railIndicator, { height: frame?.size ?? 0, opacity: indicatorOpacity, transform: [{ translateY: slide }] }]}
+              />
+            ) : null}
             {state.routes.map(renderTabletTab)}
           </View>
         </View>
@@ -292,11 +304,24 @@ function FloatingTabBar({ state, navigation }: BottomTabBarProps) {
   )
 }
 
+function RailFree({ children }: { children: React.ReactNode }) {
+  const { width } = useWindowDimensions()
+  return <LayoutWidth leading={0} width={width}>{children}</LayoutWidth>
+}
+
+function EvaluationEditorScreen(props: React.ComponentProps<typeof EvaluationScreen>) {
+  return <RailFree><EvaluationScreen {...props} /></RailFree>
+}
+
+function FormEditorRailFree(props: React.ComponentProps<typeof FormEditorScreen>) {
+  return <RailFree><FormEditorScreen {...props} /></RailFree>
+}
+
 function HomeNav() {
   return (
     <HomeStackNav.Navigator screenOptions={screenOptions}>
       <HomeStackNav.Screen name="HomeMain" component={HomeScreen} />
-      <HomeStackNav.Screen name="EvaluationEditor" component={EvaluationScreen} />
+      <HomeStackNav.Screen name="EvaluationEditor" component={EvaluationEditorScreen} />
     </HomeStackNav.Navigator>
   )
 }
@@ -305,8 +330,8 @@ function FormsNav() {
   return (
     <FormsStackNav.Navigator screenOptions={screenOptions}>
       <FormsStackNav.Screen name="FormsList" component={FormsScreen} />
-      <FormsStackNav.Screen name="FormEditor" component={FormEditorScreen} />
-      <FormsStackNav.Screen name="EvaluationEditor" component={EvaluationScreen} />
+      <FormsStackNav.Screen name="FormEditor" component={FormEditorRailFree} />
+      <FormsStackNav.Screen name="EvaluationEditor" component={EvaluationEditorScreen} />
     </FormsStackNav.Navigator>
   )
 }
@@ -324,7 +349,7 @@ function evaluationsNav(List: () => React.JSX.Element) {
     return (
       <EvaluationsStackNav.Navigator screenOptions={screenOptions}>
         <EvaluationsStackNav.Screen name="EvaluationsList" component={List} />
-        <EvaluationsStackNav.Screen name="EvaluationEditor" component={EvaluationScreen} />
+        <EvaluationsStackNav.Screen name="EvaluationEditor" component={EvaluationEditorScreen} />
       </EvaluationsStackNav.Navigator>
     )
   }
@@ -360,26 +385,20 @@ function DashboardsNav() {
 
 function AppTabs() {
   const layout = useLayout()
-  const tablet = layout.isTablet
+  const insets = useSafeAreaInsets()
+  const railSpace = layout.isTablet ? insets.left + MODULE_NAV_RAIL_SPACE : 0
 
   return (
-    <LayoutWidth width={Math.max(0, layout.width - (tablet ? MODULE_NAV_RAIL_WIDTH : 0))}>
+    <LayoutWidth leading={railSpace} width={Math.max(0, layout.width - railSpace)}>
       <Tabs.Navigator
         initialRouteName="Inicio"
         tabBar={(props) => <FloatingTabBar {...props} />}
-        screenOptions={({ route }) => {
-          const nested = getFocusedRouteNameFromRoute(route)
-          const editing = nested === 'EvaluationEditor' || nested === 'FormEditor'
-          return {
-            headerShown: false,
-            animation: 'none',
-            sceneStyle: {
-              backgroundColor: colors.page,
-              marginLeft: tablet && !editing ? MODULE_NAV_RAIL_WIDTH : 0,
-            },
-            tabBarPosition: 'bottom',
-            tabBarStyle: { position: 'absolute', backgroundColor: 'transparent', borderTopWidth: 0, elevation: 0 },
-          }
+        screenOptions={{
+          headerShown: false,
+          animation: 'none',
+          sceneStyle: { backgroundColor: colors.page },
+          tabBarPosition: 'bottom',
+          tabBarStyle: { position: 'absolute', backgroundColor: 'transparent', borderTopWidth: 0, elevation: 0 },
         }}
       >
         <Tabs.Screen name="Inicio" component={HomeNav} options={{ title: 'Início' }} />
@@ -562,25 +581,35 @@ const styles = StyleSheet.create({
   tabPressed: { opacity: 0.6 },
   tabLabel: { color: colors.muted, fontFamily: font.medium, fontSize: 10.5, lineHeight: 12, textAlign: 'center', width: '100%' },
   tabLabelOn: { color: colors.navy, fontFamily: font.bold },
-  railDock: { position: 'absolute', zIndex: 10, left: 0, top: 0, bottom: 0, width: MODULE_NAV_RAIL_WIDTH },
+  railDock: { position: 'absolute', zIndex: 10, width: MODULE_NAV_RAIL_WIDTH, justifyContent: 'center' },
   rail: {
-    flex: 1,
+    width: MODULE_NAV_RAIL_WIDTH,
     alignItems: 'center',
+    paddingVertical: 8,
+    borderRadius: 28,
     backgroundColor: colors.navigationSurface,
-    borderRightWidth: 1,
-    borderRightColor: colors.line,
-    paddingHorizontal: 6,
-    gap: 12,
+    borderWidth: 1,
+    borderColor: colors.line,
+    shadowColor: colors.navy,
+    shadowOpacity: 0.1,
+    shadowRadius: 15,
+    shadowOffset: { width: 0, height: 6 },
+    elevation: 8,
   },
-  railAction: { width: 74, minHeight: 82, alignItems: 'center', justifyContent: 'center', gap: 4, borderRadius: 18 },
-  railActionPressed: { opacity: 0.7 },
-  railActionIcon: { width: 48, height: 48, borderRadius: 24, backgroundColor: colors.navy, alignItems: 'center', justifyContent: 'center' },
-  railActionLabel: { color: colors.navy, fontFamily: font.bold, fontSize: 11, lineHeight: 13, textAlign: 'center' },
-  railDivider: { width: 48, height: StyleSheet.hairlineWidth, backgroundColor: colors.line },
-  railItems: { flex: 1, width: '100%', justifyContent: 'center', gap: 8 },
-  railTab: { alignSelf: 'center', width: 74, minHeight: 68, alignItems: 'center', justifyContent: 'center', gap: 4, borderRadius: 18, paddingHorizontal: 2 },
-  railTabActive: { backgroundColor: colors.navigationTabSelected, borderWidth: 1, borderColor: colors.navigationTabOutline },
-  railTabLabel: { color: colors.muted, fontFamily: font.semibold, fontSize: 11, lineHeight: 13, textAlign: 'center' },
+  railAction: {
+    width: 56,
+    height: 48,
+    marginTop: 4,
+    borderRadius: 16,
+    backgroundColor: colors.navy,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  railDivider: { width: 32, height: StyleSheet.hairlineWidth, marginVertical: 10, backgroundColor: colors.line },
+  railItems: { width: '100%', alignItems: 'center', gap: 4, position: 'relative' },
+  railIndicator: { position: 'absolute', top: 0, width: 64, borderRadius: 18, backgroundColor: colors.navySoft },
+  railTab: { width: 64, minHeight: 60, alignItems: 'center', justifyContent: 'center', gap: 4, paddingHorizontal: 2 },
+  railTabLabel: { color: colors.muted, fontFamily: font.semibold, fontSize: 11, lineHeight: 13, textAlign: 'center', width: '100%' },
   badge: {
     position: 'absolute',
     top: -4,

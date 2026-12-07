@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native'
-import { LoadingDots } from '../components/LoadingDots'
+import { UpdatingStatus } from '../components/LoadingDots'
 import { useFocusEffect, useNavigation } from '@react-navigation/native'
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack'
 import { ArrowDownWideNarrow, Building2, ChevronDown, ChevronUp, FileText, Search, SlidersHorizontal } from 'lucide-react-native'
@@ -259,7 +259,7 @@ export function FormsScreen() {
                   </View> : null}
                   <View style={styles.resultRow}>
                     {updating && !initialLoading ? (
-                      <LoadingDots label="Atualizando lista de formulários" />
+                      <UpdatingStatus label="Atualizando formulários" />
                     ) : !updating && (!error || rows.length > 0) ? (
                       <Text accessibilityLiveRegion="polite" style={styles.resultText}>
                         {activeSector && sector ? `${totalLabel} · ${activeSector}` : totalLabel}
@@ -299,7 +299,7 @@ export function FormsScreen() {
           ListFooterComponent={
             !updating && loadingMore ? (
               <View style={styles.footerLoad}>
-                <LoadingDots label="Carregando mais formulários" size="regular" />
+                <UpdatingStatus label="Carregando mais formulários" />
               </View>
             ) : !updating && pageError ? (
               <View style={[contentFrame(layout), styles.feedback]}>

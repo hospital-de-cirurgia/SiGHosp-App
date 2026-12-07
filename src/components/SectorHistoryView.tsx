@@ -1,12 +1,11 @@
 import { memo, useMemo } from 'react'
+import { afterUi } from './motion'
 import { Pressable, ScrollView, StyleSheet, Text, View, type ViewStyle } from 'react-native'
-import { Building2, Flag } from 'lucide-react-native'
-import { ExportPdfChip } from './ExportPdfChip'
 import { formatRate, goalColor, goalTitle, goalTarget, goalTargetLabel, numericMonth, shortMonth, type GoalRef, type SectorHistoryData, type Tally } from '../api/dashboards'
 import { goalIcon } from '../goalIcon'
 import { DashedLine } from './DashedLine'
 import { GoalFlag } from './GoalFlag'
-import { AlertBox, MultipleChoice } from './ui'
+import { AlertBox } from './ui'
 import { colors, font, radius, shadowSoft } from '../theme'
 
 export type SectorHistoryFilter = { sectors: string[]; goals: string[] }
@@ -39,21 +38,22 @@ function sumGoalHistory(goals: (GoalRef & Tally & { history?: { month: string; y
 
 export type SectorHistoryCopy = {
   allSectors: string
+  sectorLabel: string
   sectorTitle: string
   pdfLabel: string
 }
 
 export function sectorHistoryCopy(tabKey: string): SectorHistoryCopy {
   if (tabKey === 'alas') {
-    return { allSectors: 'Alas, UTIs e CCs', sectorTitle: 'Qual setor?', pdfLabel: 'Baixar PDF dos setores' }
+    return { allSectors: 'Alas, UTIs e CCs', sectorLabel: 'Setor', sectorTitle: 'Qual setor?', pdfLabel: 'Baixar PDF dos setores' }
   }
   if (tabKey === 'ccg-cc') {
-    return { allSectors: 'Todos os centros', sectorTitle: 'Qual centro?', pdfLabel: 'Baixar PDF dos centros' }
+    return { allSectors: 'Todos os centros', sectorLabel: 'Centro', sectorTitle: 'Qual centro?', pdfLabel: 'Baixar PDF dos centros' }
   }
   if (tabKey === 'urgencia-ortopedica') {
-    return { allSectors: 'Todos os setores', sectorTitle: 'Qual setor?', pdfLabel: 'Baixar PDF da urgência' }
+    return { allSectors: 'Todos os setores', sectorLabel: 'Setor', sectorTitle: 'Qual setor?', pdfLabel: 'Baixar PDF da urgência' }
   }
-  return { allSectors: 'Todos os setores', sectorTitle: 'Qual setor?', pdfLabel: 'Baixar PDF' }
+  return { allSectors: 'Todos os setores', sectorLabel: 'Setor', sectorTitle: 'Qual setor?', pdfLabel: 'Baixar PDF' }
 }
 
 type Props = {
@@ -63,10 +63,8 @@ type Props = {
   filter: SectorHistoryFilter
   wide: boolean
   copy?: SectorHistoryCopy
-  exporting?: boolean
   exportError?: string
   onFilter: (next: SectorHistoryFilter) => void
-  onExport?: () => void
 }
 
 export function SectorHistoryView({
@@ -76,23 +74,12 @@ export function SectorHistoryView({
   filter,
   wide,
   copy = sectorHistoryCopy('alas'),
-  exporting = false,
   exportError = '',
   onFilter,
-  onExport,
 }: Props) {
   const sectors = Array.isArray(data.sectors) ? data.sectors : []
   const byGoal = Array.isArray(data.by_goal) ? data.by_goal : []
   const series = Array.isArray(data.history) ? data.history : []
-  const sectorOptions = useMemo(
-    () => sectors.map((sector) => ({
-        value: String(sector.id),
-        label: sector.name,
-      })),
-    [sectors],
-  )
-  // A lista de metas acompanha o escopo de alas que veio da API.
-  const goalOptions = useMemo(() => byGoal.map((goal) => ({ value: goal.key, label: goal.name })), [byGoal])
   const sector = sectors.find((item) => filter.sectors.includes(String(item.id)))
   const selectedGoals = byGoal.filter((item) => filter.goals.includes(item.key))
   const goal = selectedGoals.length === 1 ? selectedGoals[0] : undefined
@@ -155,28 +142,6 @@ export function SectorHistoryView({
 
   return (
     <View>
-      <View style={styles.filters}>
-        <MultipleChoice
-          icon={Building2}
-          options={sectorOptions}
-          placeholder={copy.allSectors}
-          title={copy.sectorTitle}
-          values={filter.sectors}
-          variant="chip"
-          onChange={(sectors) => onFilter({ sectors, goals: [] })}
-        />
-        <MultipleChoice
-          icon={Flag}
-          options={goalOptions}
-          placeholder="Todas as metas"
-          title="Qual meta?"
-          values={filter.goals}
-          variant="chip"
-          onChange={(goals) => onFilter({ ...filter, goals })}
-        />
-        {onExport && !busy ? <ExportPdfChip exporting={exporting} label={copy.pdfLabel} onPress={onExport} /> : null}
-      </View>
-
       {exportError ? (
         <View style={styles.exportAlert}>
           <AlertBox tone="error" message={exportError} />
@@ -211,10 +176,10 @@ export function SectorHistoryView({
                   selected={filter.goals.includes(item.key)}
                   wide={wide}
                   onPress={() =>
-                    onFilter({
+                    afterUi(() => onFilter({
                       ...filter,
                       goals: filter.goals.includes(item.key) ? filter.goals.filter((key) => key !== item.key) : [...filter.goals, item.key],
-                    })
+                    }))
                   }
                 />
               ))
@@ -321,7 +286,6 @@ function HistoryChart({ history, tones, wide }: { history: SectorHistoryData['hi
 const TABULAR = { fontVariant: ['tabular-nums' as const] }
 
 const styles = StyleSheet.create({
-  filters: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 14 },
   exportAlert: { marginBottom: 12 },
   notice: { marginBottom: 12, paddingVertical: 10, paddingHorizontal: 12, borderRadius: radius.md, backgroundColor: colors.warnSoft },
   noticeText: { color: colors.warn, fontFamily: font.semibold, fontSize: 13, lineHeight: 18 },
