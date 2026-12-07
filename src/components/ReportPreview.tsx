@@ -2,6 +2,7 @@ export type ReportPreviewProps = {
   source: { uri: string; headers: Record<string, string>; cache: false }
   title: string
   period: string
+  orientation?: 'landscape' | 'portrait'
   onClose: () => void
 }
 

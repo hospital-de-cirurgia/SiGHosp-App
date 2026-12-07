@@ -11,6 +11,7 @@ import { AnalysisSkeleton, AuditSkeleton, DashboardUpdating, GeralSkeleton, Hist
 import { IndicatorAnalysisView, type AnalysisFilter } from '../components/IndicatorAnalysisView'
 import { ScihHygieneView } from '../components/ScihHygieneView'
 import { SectorHistoryView, sectorHistoryCopy, type SectorHistoryFilter } from '../components/SectorHistoryView'
+import { ExportPdfChip } from '../components/ExportPdfChip'
 import { GoalChartCard } from '../components/GoalChartCard'
 import { KpiHero } from '../components/KpiHero'
 import { errorText, readData } from '../api/client'
@@ -209,31 +210,30 @@ export function DashboardScreen({ navigation, route }: Props) {
 
   const exportPdf = useCallback(async () => {
     if (!tabKey || exporting) return
+    const params = {
+      from: range.from.toISOString(),
+      to: range.to.toISOString(),
+      ...(monthly ? { sectorIds: historyFilter.sectors, goals: historyFilter.goals } : {}),
+    }
     if (Platform.OS === 'android') {
       setReportPreview({
-        source: alaPdfSource(id, tabKey, {
-          from: range.from.toISOString(), to: range.to.toISOString(), sectorIds: historyFilter.sectors, goals: historyFilter.goals,
-        }),
+        source: alaPdfSource(id, tabKey, params),
         title: `Relatório · ${dashboard?.tabs.find((tab) => tab.key === tabKey)?.name ?? 'Alas'}`,
         period: formatRange(range),
+        orientation: monthly ? 'landscape' : 'portrait',
       })
       return
     }
     setExporting(true)
     setExportError('')
     try {
-      await exportAlaPdf(id, tabKey, {
-        from: range.from.toISOString(),
-        to: range.to.toISOString(),
-        sectorIds: historyFilter.sectors,
-        goals: historyFilter.goals,
-      })
+      await exportAlaPdf(id, tabKey, params)
     } catch (caught) {
       setExportError(errorText(caught))
     } finally {
       setExporting(false)
     }
-  }, [dashboard, exporting, historyFilter.goals, historyFilter.sectors, id, range, tabKey])
+  }, [dashboard, exporting, historyFilter.goals, historyFilter.sectors, id, monthly, range, tabKey])
 
   useEffect(() => {
     setExportError('')
@@ -322,6 +322,16 @@ export function DashboardScreen({ navigation, route }: Props) {
               ListEmptyComponent={<EmptyState icon={BarChart3} message="Sem avaliações no período" hint="Escolha outro período para ver a conformidade das metas." />}
               ListHeaderComponent={
                 <View>
+                  {!switching ? (
+                    <View style={styles.exportRow}>
+                      <ExportPdfChip exporting={exporting} label="Baixar PDF da aba Geral" onPress={() => void exportPdf()} />
+                    </View>
+                  ) : null}
+                  {exportError ? (
+                    <View style={styles.alert}>
+                      <AlertBox tone="error" message={exportError} />
+                    </View>
+                  ) : null}
                   <KpiHero
                     evaluations={geral.evaluations}
                     period={formatRange({ from: new Date(geral.period.from), to: new Date(geral.period.to) })}
@@ -437,6 +447,7 @@ const styles = StyleSheet.create({
   chipText: { color: colors.muted, fontFamily: font.semibold, fontSize: 13 },
   chipTextOn: { color: colors.navy, fontFamily: font.bold },
   alert: { gap: 8, marginBottom: 12 },
+  exportRow: { flexDirection: 'row', justifyContent: 'flex-end', marginBottom: 12 },
   retry: { alignSelf: 'flex-start', paddingVertical: 6, paddingHorizontal: 2 },
   retryText: { color: colors.navy, fontFamily: font.bold, fontSize: 13 },
   sectionHead: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: 8, marginBottom: 10 },

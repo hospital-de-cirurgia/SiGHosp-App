@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { FlatList, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { FlatList, LayoutAnimation, PanResponder, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { LoadingDots } from '../components/LoadingDots'
 import { EvaluationSavedNotice } from '../components/EvaluationSavedNotice'
 import { useFocusEffect, useNavigation, useRoute } from '@react-navigation/native'
 import type { RouteProp } from '@react-navigation/native'
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack'
-import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { SafeAreaInsetsContext, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Building2, CalendarDays, ChevronDown, ClipboardList, FilePenLine, FileText, Search, Star, X } from 'lucide-react-native'
 import { loadCatalog } from '../api/catalog'
 import { prefetchEvaluation } from '../api/evaluationCache'
@@ -19,13 +19,13 @@ import { DateRangeSheet, endOfDay, formatRange, startOfDay, type Range } from '.
 import { HomeEvaluationCard } from '../components/HomeEvaluationCard'
 import { EvaluationStatCards, type EvaluationStatKey } from '../components/EvaluationStatCards'
 import { PullRefreshControl, PullRefreshIndicator } from '../components/PullRefreshIndicator'
-import { FadeIn, PressableScale } from '../components/motion'
-import { AlertBox, Choice, EmptyState, Field, SkeletonList, useStatusBar } from '../components/ui'
+import { FadeIn, PressableScale, useReduceMotion } from '../components/motion'
+import { AlertBox, Choice, EmptyState, Field, InPaneContext, SkeletonList, useStatusBar } from '../components/ui'
 import { BREAKPOINT_SPLIT, contentFrame, LayoutWidth, SPLIT_LIST_WIDTH, useLayout } from '../layout'
 import type { EvaluationParams, EvaluationsStack } from '../navigation/types'
 import { EvaluationScreen } from './EvaluationScreen'
 import { useModuleDockPadding } from '../navigation/moduleDock'
-import { colors, font, radius } from '../theme'
+import { colors, font, motion, radius } from '../theme'
 
 type Period = 'all' | 'today' | '7d' | '30d' | 'month' | 'custom'
 
@@ -59,22 +59,31 @@ function rangeFor(period: Period, custom: Range | null): Range | null {
 export function EvaluationsScreen({ mode = 'saved' }: { mode?: EvaluationsMode }) {
   const layout = useLayout()
   const insets = useSafeAreaInsets()
+  const { leaveModule } = useAuth()
   const navigation = useNavigation<NativeStackNavigationProp<EvaluationsStack>>()
   const route = useRoute<RouteProp<EvaluationsStack, 'EvaluationsList'>>()
   const entry = route.params?.entry
   const routeLens: SavedLens = mode === 'saved' && (route.params?.lens === 'confirmed' || route.params?.lens === 'starred') ? route.params.lens : 'all'
-  const split = layout.isTablet && layout.width >= BREAKPOINT_SPLIT * Math.max(1, layout.fontScale)
+  const split = layout.isTablet && layout.width >= Math.max(BREAKPOINT_SPLIT, PANE_LIST_MIN + PANE_DETAIL_MIN + PANE_GUTTER + PANE_MARGIN + insets.right) * Math.max(1, layout.fontScale)
   const [pane, setPane] = useState<{ key: number; params: EvaluationParams } | null>(null)
   const [reloadKey, setReloadKey] = useState(0)
+  const [listPref, setListPref] = useState<number | null>(null)
+  const reduceMotion = useReduceMotion()
   const paneSeq = useRef(0)
+
+  function animateLayout() {
+    if (!reduceMotion) LayoutAnimation.configureNext(LayoutAnimation.create(motion.base, 'easeInEaseOut', 'opacity'))
+  }
 
   function openPane(params: EvaluationParams) {
     paneSeq.current += 1
+    if (!pane) animateLayout()
     setPane({ key: paneSeq.current, params })
   }
 
   const paneNavigation = {
     goBack: () => {
+      animateLayout()
       setPane(null)
       setReloadKey((value) => value + 1)
     },
@@ -88,35 +97,177 @@ export function EvaluationsScreen({ mode = 'saved' }: { mode?: EvaluationsMode }
     },
   }
 
+  const cardInset = PANE_MARGIN + insets.right
+  const maxList = Math.max(0, layout.width - PANE_GUTTER - cardInset - PANE_DETAIL_MIN)
+  const half = Math.round((layout.width - PANE_GUTTER - cardInset) / 2)
+  const anchors = [...new Set([0, Math.min(SPLIT_LIST_WIDTH, maxList), Math.min(Math.max(SPLIT_LIST_WIDTH, Math.round(layout.width * 0.4)), maxList), ...(half > SPLIT_LIST_WIDTH + 40 && half <= maxList ? [half] : [])])].sort((a, b) => a - b)
+  const preferredWidth = Math.max(SPLIT_LIST_WIDTH, Math.round(layout.width * 0.4))
+  const listWidth = Math.min(listPref ?? preferredWidth, maxList)
+  const twoPane = split && pane !== null
+  const cardWidth = Math.max(0, layout.width - listWidth - PANE_GUTTER - cardInset)
+
+  function snapList(next: number) {
+    animateLayout()
+    setListPref(next)
+  }
+
   return (
-    <View style={styles.split}>
-      <View style={split ? styles.splitList : pane ? styles.hiddenPane : styles.splitDetail}>
-        <LayoutWidth width={split ? SPLIT_LIST_WIDTH : layout.width}>
-          <EvaluationsList
-            key={entry?.key}
-            entryPeriod={entry?.period}
-            mode={mode}
-            reloadKey={reloadKey}
-            routeLens={routeLens}
-            selectedId={pane?.params.id}
-            onOpen={split ? openPane : (params) => navigation.navigate('EvaluationEditor', params)}
+    <View style={styles.workspace}>
+      {split ? (
+        <ModuleHeader title={mode === 'saved' ? 'Avaliações' : 'Rascunhos'} onSwitchModule={() => void leaveModule()} />
+      ) : null}
+      <View style={[styles.split, split && styles.splitWorkspace]}>
+        <View
+          style={
+            twoPane
+              ? { width: layout.leading + listWidth }
+              : split || !pane
+                ? styles.splitDetail
+                : styles.hiddenPane
+          }
+        >
+          <View style={twoPane && listWidth === 0 ? styles.hiddenPane : styles.splitDetail}>
+            <LayoutWidth width={twoPane ? listWidth : layout.width}>
+              <EvaluationsList
+                key={entry?.key}
+                embedded={split}
+                entryPeriod={entry?.period}
+                mode={mode}
+                reloadKey={reloadKey}
+                routeLens={routeLens}
+                selectedId={pane?.params.id}
+                onOpen={split ? openPane : (params) => navigation.navigate('EvaluationEditor', params)}
+              />
+            </LayoutWidth>
+          </View>
+        </View>
+        {twoPane ? (
+          <PaneHandle
+            anchors={anchors}
+            max={maxList}
+            value={listWidth}
+            onSnap={snapList}
+            onResize={setListPref}
           />
-        </LayoutWidth>
-      </View>
-      <View style={split || pane ? styles.splitDetail : styles.hiddenPane}>
-        {pane ? (
-          <LayoutWidth width={split ? layout.width - SPLIT_LIST_WIDTH : layout.width}>
+        ) : null}
+        {pane && twoPane ? (
+          <View style={[styles.paneCard, { marginTop: 0, marginBottom: Math.max(insets.bottom, 8), marginRight: cardInset }]}>
+            <SafeAreaInsetsContext.Provider value={NO_INSETS}>
+              <InPaneContext.Provider value>
+                <LayoutWidth leading={0} width={cardWidth}>
+                  <FadeIn key={pane.key} axis="x" from={8} duration={motion.base} style={styles.splitDetail}>
+                    <EvaluationScreen navigation={paneNavigation} route={{ params: pane.params }} />
+                  </FadeIn>
+                </LayoutWidth>
+              </InPaneContext.Provider>
+            </SafeAreaInsetsContext.Provider>
+          </View>
+        ) : pane && !split ? (
+          <View style={styles.splitDetail}>
             <EvaluationScreen key={pane.key} navigation={paneNavigation} route={{ params: pane.params }} />
-          </LayoutWidth>
-        ) : (
-          <>
-            <View style={[styles.splitStatusBar, { height: insets.top }]} />
-            <View style={styles.splitEmpty}>
-              <EmptyState icon={ClipboardList} message="Selecione uma avaliação" hint="Ela abre aqui, ao lado da lista." />
-            </View>
-          </>
-        )}
+          </View>
+        ) : null}
       </View>
+    </View>
+  )
+}
+
+const PANE_GUTTER = 48
+const PANE_MARGIN = 16
+const PANE_LIST_MIN = 360
+const PANE_DETAIL_MIN = 480
+const NO_INSETS = { top: 0, right: 0, bottom: 0, left: 0 }
+
+/** Alça entre lista e detalhe: arrasta e prende nas larguras; toque alterna entre elas (0 = lista recolhida). */
+function PaneHandle({ anchors, max, value, onSnap, onResize }: {
+  anchors: number[]
+  max: number
+  value: number
+  onSnap: (next: number) => void
+  onResize: (next: number) => void
+}) {
+  const [dragging, setDragging] = useState(false)
+  const moved = useRef(false)
+  const startWidth = useRef(value)
+  const frame = useRef<number | null>(null)
+  const pendingWidth = useRef(value)
+  const latest = useRef({ anchors, max, value, onSnap, onResize })
+  latest.current = { anchors, max, value, onSnap, onResize }
+
+  function cancelFrame() {
+    if (frame.current !== null) cancelAnimationFrame(frame.current)
+    frame.current = null
+  }
+
+  useEffect(() => cancelFrame, [])
+
+  const responder = useRef(
+    PanResponder.create({
+      onStartShouldSetPanResponder: () => true,
+      onMoveShouldSetPanResponder: (_event, gesture) => Math.abs(gesture.dx) > 4,
+      onPanResponderGrant: () => {
+        cancelFrame()
+        startWidth.current = latest.current.value
+        moved.current = false
+        setDragging(true)
+      },
+      onPanResponderMove: (_event, gesture) => {
+        if (!moved.current && Math.abs(gesture.dx) < 6) return
+        moved.current = true
+        const limit = latest.current.max
+        pendingWidth.current = Math.min(limit, Math.max(PANE_LIST_MIN, startWidth.current + gesture.dx))
+        // Coalesce pointer events: resize at most once per display frame.
+        if (frame.current === null) {
+          frame.current = requestAnimationFrame(() => {
+            frame.current = null
+            latest.current.onResize(pendingWidth.current)
+          })
+        }
+      },
+      onPanResponderRelease: (_event, gesture) => {
+        cancelFrame()
+        setDragging(false)
+        const { anchors: points, max: limit, onSnap: snap } = latest.current
+        const start = startWidth.current
+        if (!moved.current) {
+          snap(points.find((point) => point > start + 2) ?? points[0])
+          return
+        }
+        const raw = start + gesture.dx
+        if (raw < PANE_LIST_MIN / 2) {
+          snap(0)
+          return
+        }
+        const target = Math.min(limit, Math.max(PANE_LIST_MIN, raw))
+        const nearest = points.reduce((best, point) => Math.abs(point - target) < Math.abs(best - target) ? point : best, points[0])
+        snap(Math.abs(nearest - target) <= 24 ? nearest : target)
+      },
+      onPanResponderTerminate: () => {
+        cancelFrame()
+        setDragging(false)
+        latest.current.onSnap(Math.min(startWidth.current, latest.current.max))
+      },
+    }),
+  ).current
+
+  const collapsed = value === 0
+  return (
+    <View
+      {...responder.panHandlers}
+      accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }, { name: 'activate' }]}
+      accessibilityHint="Arraste para os lados ou toque para alternar a largura da lista"
+      accessibilityLabel={collapsed ? 'Mostrar lista' : 'Largura da lista'}
+      accessibilityRole="adjustable"
+      accessibilityValue={{ text: collapsed ? 'Lista recolhida' : `${Math.round(value)} pontos` }}
+      accessible
+      style={styles.paneHandle}
+      onAccessibilityAction={(event) => {
+        if (event.nativeEvent.actionName === 'decrement') onSnap([...anchors].reverse().find((point) => point < value - 2) ?? anchors[0])
+        else if (event.nativeEvent.actionName === 'increment') onSnap(anchors.find((point) => point > value + 2) ?? anchors[anchors.length - 1])
+        else onSnap(anchors.find((point) => point > value + 2) ?? anchors[0])
+      }}
+    >
+      <View style={[styles.paneHandleBar, dragging && styles.paneHandleBarActive]} />
     </View>
   )
 }
@@ -128,6 +279,7 @@ function EvaluationsList({
   onOpen,
   selectedId,
   reloadKey = 0,
+  embedded = false,
 }: {
   mode: EvaluationsMode
   entryPeriod?: 'today' | 'all'
@@ -135,6 +287,7 @@ function EvaluationsList({
   onOpen: (params: EvaluationParams) => void
   selectedId?: number
   reloadKey?: number
+  embedded?: boolean
 }) {
   const layout = useLayout()
   const { leaveModule, user } = useAuth()
@@ -429,8 +582,8 @@ function EvaluationsList({
   return (
     <View style={styles.page}>
       <EvaluationSavedNotice />
-      <ModuleHeader title={title} onSwitchModule={() => void leaveModule()} />
-      <View style={styles.listFrame}>
+      {!embedded ? <ModuleHeader title={title} onSwitchModule={() => void leaveModule()} /> : null}
+      <View style={[styles.listFrame, embedded && styles.listFrameEmbedded]}>
         <FlatList
           key={`evaluations-${columns}`}
           style={styles.list}
@@ -588,17 +741,25 @@ function Chip({ label, active, onPress, icon }: { label: string; active: boolean
 }
 
 const styles = StyleSheet.create({
+  workspace: { flex: 1, backgroundColor: colors.page },
+  splitWorkspace: { marginTop: -20, borderTopLeftRadius: MODULE_SHEET_RADIUS, borderTopRightRadius: MODULE_SHEET_RADIUS, overflow: 'hidden', paddingTop: 16 },
   split: { flex: 1, flexDirection: 'row', backgroundColor: colors.page },
-  splitList: {
-    width: SPLIT_LIST_WIDTH,
-    borderRightWidth: StyleSheet.hairlineWidth,
-    borderRightColor: colors.line,
-  },
-  splitDetail: { flex: 1, backgroundColor: colors.page },
+  splitDetail: { flex: 1 },
   hiddenPane: { display: 'none' },
-  splitStatusBar: { backgroundColor: colors.navyDeep },
-  splitEmpty: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 32 },
+  paneCard: {
+    flex: 1,
+    minWidth: 0,
+    overflow: 'hidden',
+    borderRadius: radius.lg,
+    backgroundColor: colors.page,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.line,
+  },
+  paneHandle: { width: PANE_GUTTER, alignItems: 'center', justifyContent: 'center' },
+  paneHandleBar: { width: 4, height: 48, borderRadius: radius.pill, backgroundColor: colors.faint },
+  paneHandleBarActive: { width: 4, height: 48, backgroundColor: colors.navy },
   page: { flex: 1, position: 'relative', backgroundColor: colors.page },
+  listFrameEmbedded: { marginTop: 0 },
   listFrame: { flex: 1, position: 'relative', marginTop: -20, backgroundColor: colors.page, borderTopLeftRadius: MODULE_SHEET_RADIUS, borderTopRightRadius: MODULE_SHEET_RADIUS, overflow: 'hidden' },
   list: { flex: 1 },
   filtersBlock: { gap: 8 },

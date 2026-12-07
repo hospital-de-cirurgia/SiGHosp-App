@@ -1,13 +1,12 @@
 import { memo, useMemo } from 'react'
 import { Pressable, ScrollView, StyleSheet, Text, View, type ViewStyle } from 'react-native'
-import { LoadingDots } from './LoadingDots'
-import { Building2, Download, Flag } from 'lucide-react-native'
+import { Building2, Flag } from 'lucide-react-native'
+import { ExportPdfChip } from './ExportPdfChip'
 import { formatRate, goalColor, goalTitle, goalTarget, goalTargetLabel, numericMonth, shortMonth, type GoalRef, type SectorHistoryData, type Tally } from '../api/dashboards'
 import { goalIcon } from '../goalIcon'
 import { DashedLine } from './DashedLine'
 import { GoalFlag } from './GoalFlag'
-import { PressableScale } from './motion'
-import { AlertBox, CHIP_HIT_SLOP, MultipleChoice } from './ui'
+import { AlertBox, MultipleChoice } from './ui'
 import { colors, font, radius, shadowSoft } from '../theme'
 
 export type SectorHistoryFilter = { sectors: string[]; goals: string[] }
@@ -46,7 +45,7 @@ export type SectorHistoryCopy = {
 
 export function sectorHistoryCopy(tabKey: string): SectorHistoryCopy {
   if (tabKey === 'alas') {
-    return { allSectors: 'Alas e UTIs', sectorTitle: 'Qual ala ou UTI?', pdfLabel: 'Baixar PDF das alas e UTIs' }
+    return { allSectors: 'Alas, UTIs e CCs', sectorTitle: 'Qual setor?', pdfLabel: 'Baixar PDF dos setores' }
   }
   if (tabKey === 'ccg-cc') {
     return { allSectors: 'Todos os centros', sectorTitle: 'Qual centro?', pdfLabel: 'Baixar PDF dos centros' }
@@ -175,27 +174,7 @@ export function SectorHistoryView({
           variant="chip"
           onChange={(goals) => onFilter({ ...filter, goals })}
         />
-        {onExport && !busy ? (
-          <PressableScale
-            accessibilityLabel={exporting ? 'Gerando PDF' : copy.pdfLabel}
-            accessibilityRole="button"
-            accessibilityState={{ busy: exporting, disabled: exporting }}
-            disabled={exporting}
-            hitSlop={CHIP_HIT_SLOP}
-            scaleTo={0.95}
-            style={[styles.exportChip, exporting && styles.exportChipBusy]}
-            onPress={onExport}
-          >
-            {exporting ? (
-              <LoadingDots />
-            ) : (
-              <>
-                <Download color={colors.navy} size={14} strokeWidth={2.2} />
-                <Text style={styles.exportText}>PDF</Text>
-              </>
-            )}
-          </PressableScale>
-        ) : null}
+        {onExport && !busy ? <ExportPdfChip exporting={exporting} label={copy.pdfLabel} onPress={onExport} /> : null}
       </View>
 
       {exportError ? (
@@ -343,20 +322,6 @@ const TABULAR = { fontVariant: ['tabular-nums' as const] }
 
 const styles = StyleSheet.create({
   filters: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 14 },
-  exportChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    minHeight: 36,
-    paddingHorizontal: 12,
-    borderRadius: radius.pill,
-    backgroundColor: colors.white,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.line,
-    ...shadowSoft,
-  },
-  exportChipBusy: { opacity: 0.75 },
-  exportText: { color: colors.navy, fontFamily: font.semibold, fontSize: 13 },
   exportAlert: { marginBottom: 12 },
   notice: { marginBottom: 12, paddingVertical: 10, paddingHorizontal: 12, borderRadius: radius.md, backgroundColor: colors.warnSoft },
   noticeText: { color: colors.warn, fontFamily: font.semibold, fontSize: 13, lineHeight: 18 },

@@ -6,7 +6,7 @@ import * as Sharing from 'expo-sharing'
 import { colors, font } from '../theme'
 import type { ReportPreviewProps } from './ReportPreview'
 
-export function ReportPreview({ source, title, period, onClose }: ReportPreviewProps) {
+export function ReportPreview({ source, title, period, orientation = 'landscape', onClose }: ReportPreviewProps) {
   const insets = useSafeAreaInsets()
   const [Viewer] = useState(() => {
     try {
@@ -48,7 +48,7 @@ export function ReportPreview({ source, title, period, onClose }: ReportPreviewP
           </View>
         </View>
         <View style={styles.documentBar}>
-          <View style={styles.format}><FileText size={15} color={colors.navy} /><Text style={styles.formatText}>PDF</Text><View style={styles.separator} /><Text style={styles.documentMeta}>Paisagem</Text></View>
+          <View style={styles.format}><FileText size={15} color={colors.navy} /><Text style={styles.formatText}>PDF</Text><View style={styles.separator} /><Text style={styles.documentMeta}>{orientation === 'portrait' ? 'Retrato' : 'Paisagem'}</Text></View>
           <View style={styles.zoomHint}><ScanLine size={15} color={colors.muted} /><Text style={styles.documentMeta}>Dois dedos para ampliar</Text></View>
         </View>
         <View style={styles.canvas}>

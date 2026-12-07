@@ -352,7 +352,7 @@ async function exportAlaPdfNative(
     await native.Sharing.shareAsync(finalUri, {
       mimeType: 'application/pdf',
       UTI: 'com.adobe.pdf',
-      dialogTitle: 'Relatório por ala',
+      dialogTitle: 'Relatório',
     })
     return true
   } catch {
@@ -412,7 +412,7 @@ export async function exportAlaPdf(
       preview?.close()
       throw new ApiError('Não foi possível carregar o PDF.', 0)
     }
-    const filename = filenameFromDisposition(response.headers.get('Content-Disposition'), 'alas.pdf')
+    const filename = filenameFromDisposition(response.headers.get('Content-Disposition'), `${tabKey}.pdf`)
     const objectUrl = URL.createObjectURL(blob)
     if (preview && !preview.closed) {
       preview.location.replace(objectUrl)
@@ -434,7 +434,7 @@ export async function exportAlaPdf(
 
   const native = loadNativePdfModules()
   if (native) {
-    const ok = await exportAlaPdfNative(url, headers, `alas-${params.to.slice(0, 7)}.pdf`, native)
+    const ok = await exportAlaPdfNative(url, headers, `${tabKey}-${params.to.slice(0, 7)}.pdf`, native)
     if (ok) return
   }
 
