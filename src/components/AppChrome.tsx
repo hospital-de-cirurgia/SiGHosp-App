@@ -2,7 +2,7 @@ import type { ReactNode } from 'react'
 import { StyleSheet, Text, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { contentFrame, useLayout } from '../layout'
-import { colors, font } from '../theme'
+import { colors, font, typography } from '../theme'
 
 export function todayLabel(date = new Date()): string {
   const text = date.toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' })
@@ -60,8 +60,7 @@ const styles = StyleSheet.create({
   status: {
     color: colors.muted,
     fontFamily: font.semibold,
-    fontSize: 13,
-    lineHeight: 18,
+    ...typography.meta,
     marginBottom: 2,
     fontVariant: ['tabular-nums'],
   },

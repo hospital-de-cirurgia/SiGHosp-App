@@ -1,12 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   Image,
-  NativeScrollEvent,
-  NativeSyntheticEvent,
+  Pressable,
   ScrollView,
   StyleSheet,
   Text,
   View,
+  type ScrollViewInstance,
 } from 'react-native'
 import * as Haptics from 'expo-haptics'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
@@ -14,45 +14,80 @@ import { useFocusEffect, useNavigation } from '@react-navigation/native'
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack'
 import { StatusBar } from 'expo-status-bar'
 import { BrandBackdrop } from '../components/BrandBackdrop'
-import { Bell, ChevronRight, Layers } from 'lucide-react-native'
-import { errorText } from '../api/client'
-import { initials, type AppModule } from '../api/types'
+import { Clock3, Layers, LockKeyhole, WifiOff } from 'lucide-react-native'
+import Animated, { Easing, LinearTransition } from 'react-native-reanimated'
+import { initials, MODULE_DASHBOARDS, MODULE_FORMULARIOS, type AppModule } from '../api/types'
 import { useAuth } from '../auth/AuthProvider'
-import { FadeIn, PressableScale } from '../components/motion'
-import { AlertBox, EmptyState } from '../components/ui'
-import { cellWidth, contentFrame, useLayout } from '../layout'
+import { LoadingDots } from '../components/LoadingDots'
+import { ErrorFeedback } from '../components/ErrorFeedback'
+import { FadeIn, PressableScale, useReduceMotion } from '../components/motion'
+import { PullRefreshControl, PullRefreshIndicator } from '../components/PullRefreshIndicator'
+import { EmptyState, PrimaryButton } from '../components/ui'
+import { contentFrame, useLayout } from '../layout'
 import { moduleLook } from '../modules/catalog'
+import { InboxBell } from '../components/Inbox'
 import { prefetchModule } from '../modules/entry'
 import { cachedPulses, loadPulses, type ModulePulse } from '../modules/pulse'
 import type { ModulesStack } from '../navigation/types'
-import { colors, font, listSurface, radius } from '../theme'
+import { colors, font, motion, radius, typography } from '../theme'
 
-const TOUCH = 44
-const GAP = 12
 const SHEET_RADIUS = 28
+const CARD_GAP = 12
+/** Cabeçalho como era antes da paleta 60-30-10: navy clínico, degradê e arte do login. */
+const reflow = LinearTransition.duration(motion.fast).easing(Easing.out(Easing.cubic))
 
-function chunkModules(items: AppModule[], size: number): AppModule[][] {
-  if (items.length === 0) return []
-  const pages: AppModule[][] = []
-  for (let i = 0; i < items.length; i += size) pages.push(items.slice(i, i + size))
-  return pages
+const listNotices = {
+  connection: {
+    title: 'Não foi possível conectar',
+    message: 'Verifique sua conexão para carregar os módulos.',
+    icon: WifiOff,
+  },
+  forbidden: {
+    title: 'Acesso aos módulos negado',
+    message: 'Peça ao administrador para verificar suas permissões.',
+    icon: LockKeyhole,
+  },
+  rateLimit: {
+    title: 'Muitas tentativas',
+    message: 'Aguarde um pouco antes de atualizar a lista.',
+    icon: Clock3,
+  },
+  unavailable: {
+    title: 'Não foi possível carregar os módulos',
+    message: 'Tente novamente em alguns instantes.',
+  },
+}
+
+function supportsModule(id: string) {
+  return id === MODULE_FORMULARIOS || id === MODULE_DASHBOARDS
 }
 
 export function ModulesScreen() {
-  const { user, modules: modulesRaw, selectModule } = useAuth()
-  const modules = Array.isArray(modulesRaw) ? modulesRaw : []
+  const { user, modules, modulesError, reloadModules, selectModule } = useAuth()
   const navigation = useNavigation<NativeStackNavigationProp<ModulesStack>>()
   const insets = useSafeAreaInsets()
   const layout = useLayout()
-  const [error, setError] = useState('')
-  const [pulses, setPulses] = useState<Record<string, ModulePulse>>(() => cachedPulses() ?? {})
+  const reduceMotion = useReduceMotion()
+  const scroll = useRef<ScrollViewInstance>(null)
+  const [failedModule, setFailedModule] = useState<AppModule | null>(null)
+  const [refreshing, setRefreshing] = useState(false)
+  const [openingId, setOpeningId] = useState<string | null>(null)
   const opening = useRef(false)
-  const [pageIndex, setPageIndex] = useState(0)
-  const pagingRef = useRef(false)
+  const reloadModulesRef = useRef(reloadModules)
+  const [pulses, setPulses] = useState<Record<string, ModulePulse>>(() => cachedPulses() ?? {})
+
+  useEffect(() => {
+    reloadModulesRef.current = reloadModules
+  }, [reloadModules])
 
   useFocusEffect(
     useCallback(() => {
-      opening.current = false
+      void reloadModulesRef.current()
+    }, []),
+  )
+
+  useFocusEffect(
+    useCallback(() => {
       let active = true
       void loadPulses(modules.map((module) => module.id)).then((next) => {
         if (active) setPulses(next)
@@ -63,49 +98,54 @@ export function ModulesScreen() {
     }, [modules]),
   )
 
-  const pageWidth = layout.contentWidth
-  const innerWidth = layout.innerWidth
-  const columns = layout.moduleColumns
-  const perPage = layout.modulePerPage
-  const cardWidth = cellWidth(innerWidth, columns, GAP)
-  const pages = useMemo(() => chunkModules(modules, perPage), [modules, perPage])
+  const available = modules.filter((module) => supportsModule(module.id))
+  // Grade de cartões iguais: uma coluna no telefone, duas no tablet em pé, três deitado.
+  const columns = layout.innerWidth >= 840 ? 3 : layout.listColumns
+  const cardWidth = columns > 1 ? Math.floor((layout.innerWidth - CARD_GAP * (columns - 1)) / columns) : undefined
+  const firstName = user?.name?.trim().split(/\s+/)[0]
+  const profileLabel = user?.name ? `Perfil de ${user.name}` : 'Abrir perfil'
+  const refreshLabel = modulesError && modulesError !== 'forbidden' ? 'Tentar novamente' : 'Atualizar lista'
 
-  useEffect(() => {
-    setPageIndex((current) => Math.min(current, Math.max(0, pages.length - 1)))
-  }, [pages.length])
+  async function refresh() {
+    if (refreshing) return
+    setRefreshing(true)
+    try {
+      await reloadModules()
+    } finally {
+      setRefreshing(false)
+    }
+  }
 
   async function open(module: AppModule) {
     if (opening.current) return
     opening.current = true
-    setError('')
+    setOpeningId(module.id)
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined)
-    prefetchModule(module.id)
     try {
+      prefetchModule(module.id)
       await selectModule(module.id)
-    } catch (caught) {
-      setError(errorText(caught))
+    } catch {
+      setFailedModule(module)
+      scroll.current?.scrollTo({ y: 0, animated: !reduceMotion })
     } finally {
       opening.current = false
+      setOpeningId(null)
     }
   }
 
-  function onPageScroll(event: NativeSyntheticEvent<NativeScrollEvent>) {
-    if (pagingRef.current) return
-    const next = Math.round(event.nativeEvent.contentOffset.x / pageWidth)
-    if (next !== pageIndex && next >= 0 && next < pages.length) setPageIndex(next)
-  }
-
-  const firstName = user?.name?.split(/\s+/)[0] ?? 'usuário'
-  const profileLabel = user?.name ? `Perfil de ${user.name}` : 'Abrir perfil'
-  const availableLabel = `${modules.length} ${modules.length === 1 ? 'disponível' : 'disponíveis'}`
-
   return (
-    <View style={styles.page}>
+    <View style={[styles.page, { paddingTop: insets.top }]}>
       <StatusBar style="light" />
-
-      <View style={[styles.hero, { paddingTop: insets.top + 14 }]}>
+      <View style={styles.heroWrap}>
         <BrandBackdrop />
-        <View style={contentFrame(layout)}>
+        <Image
+          accessible={false}
+          pointerEvents="none"
+          source={require('../../assets/sighosp-login-mobile.webp')}
+          resizeMode="cover"
+          style={styles.artwork}
+        />
+        <View style={[styles.hero, contentFrame(layout)]}>
           <View style={styles.heroTop}>
             <Image
               accessibilityLabel="SIGHosp"
@@ -114,322 +154,221 @@ export function ModulesScreen() {
               source={require('../../assets/sighosp-login-logo.png')}
               style={[styles.logo, layout.isTablet && styles.logoTablet]}
             />
-            <View style={styles.heroActions}>
-              <PressableScale
-                accessibilityHint="Em breve"
-                accessibilityLabel="Notificações"
-                accessibilityRole="button"
-                hitSlop={6}
-                style={styles.iconBtn}
-              >
-                <Bell color={colors.onDark} size={18} strokeWidth={2.2} />
-              </PressableScale>
-              <PressableScale accessibilityLabel={profileLabel} accessibilityRole="button" hitSlop={6} style={styles.avatar} onPress={() => navigation.navigate('Profile')}>
-                <Text accessible={false} style={styles.avatarText}>
+            <View style={styles.accountActions}>
+            <InboxBell />
+            <PressableScale
+              accessibilityLabel={profileLabel}
+              accessibilityRole="button"
+              accessibilityState={{ disabled: !!openingId }}
+              disabled={!!openingId}
+              style={[styles.profile, !!openingId && styles.dimmed]}
+              onPress={() => navigation.navigate('Profile')}
+            >
+              <View style={styles.avatar}>
+                <Text accessible={false} maxFontSizeMultiplier={1.5} style={styles.avatarText}>
                   {initials(user?.name)}
                 </Text>
-              </PressableScale>
+              </View>
+              <Text accessible={false} numberOfLines={1} style={styles.profileLabel}>Perfil</Text>
+            </PressableScale>
             </View>
           </View>
-          <Text style={styles.hello}>Olá, {firstName}</Text>
-          <Text style={[styles.heroTitle, layout.isTablet && styles.heroTitleTablet]}>Seu espaço de trabalho.</Text>
+          <Text accessibilityRole="header" style={[styles.hello, layout.isTablet && styles.helloTablet]}>
+            {firstName ? `Olá, ${firstName}` : 'Olá'}
+          </Text>
         </View>
       </View>
 
-      <View style={styles.sheet}>
+      <View style={[styles.sheet, layout.isTablet && styles.sheetTablet]}>
         <ScrollView
+          ref={scroll}
           contentContainerStyle={[styles.scroll, { paddingBottom: Math.max(insets.bottom, 24) + 20 }]}
-          keyboardShouldPersistTaps="handled"
+          refreshControl={<PullRefreshControl refreshing={refreshing} onRefresh={() => void refresh()} />}
           showsVerticalScrollIndicator={false}
+          style={styles.scroller}
         >
-          {error ? (
-            <View style={[styles.alert, contentFrame(layout)]}>
-              <AlertBox tone="error" message={error} />
+          <View style={contentFrame(layout)}>
+            <View style={styles.sectionHead}>
+              <Text accessibilityRole="header" style={styles.sectionTitle}>Módulos</Text>
+              <View style={styles.sectionRule} />
             </View>
-          ) : null}
 
-          <FadeIn style={[styles.sectionHead, contentFrame(layout)]}>
-            <Text accessibilityRole="header" style={styles.sectionTitle}>
-              MÓDULOS
-            </Text>
-            <Text style={styles.sectionMeta}>{availableLabel}</Text>
-          </FadeIn>
-
-          {modules.length === 0 ? (
-            <View style={contentFrame(layout)}>
-              <EmptyState icon={Layers} message="Nenhum módulo liberado" hint="Peça ao administrador para liberar o acesso." />
-            </View>
-          ) : (
-            <FadeIn>
-              <ScrollView
-                horizontal
-                decelerationRate="fast"
-                pagingEnabled
-                showsHorizontalScrollIndicator={false}
-                style={{ width: pageWidth, alignSelf: 'center' }}
-                onMomentumScrollBegin={() => {
-                  pagingRef.current = true
-                }}
-                onMomentumScrollEnd={(event) => {
-                  pagingRef.current = false
-                  onPageScroll(event)
-                }}
-                onScroll={onPageScroll}
-                scrollEventThrottle={16}
-              >
-                {pages.map((page, pageIdx) => (
-                  <View
-                    key={`page-${pageIdx}`}
-                    accessibilityLabel={`Página ${pageIdx + 1} de módulos`}
-                    style={[styles.pageSlide, contentFrame(layout), { width: pageWidth }]}
-                  >
-                    <View style={[styles.grid, { width: innerWidth }]}>
-                      {page.map((module) => (
-                        <View key={module.id} style={{ width: cardWidth }}>
-                          <ModuleCard module={module} pulse={pulses[module.id]} onPress={() => void open(module)} />
-                        </View>
-                      ))}
-                    </View>
+            {modules.length === 0 ? (
+              <View style={styles.recovery}>
+                {modulesError ? (
+                  <ErrorFeedback key={modulesError} {...listNotices[modulesError]} />
+                ) : (
+                  <EmptyState icon={Layers} message="Nenhum módulo liberado" hint="Peça ao administrador para liberar o acesso à sua conta." />
+                )}
+                <PrimaryButton
+                  loading={refreshing}
+                  title={refreshing ? 'Atualizando…' : refreshLabel}
+                  tone="soft"
+                  onPress={() => void refresh()}
+                />
+              </View>
+            ) : (
+              <FadeIn>
+                {modulesError ? (
+                  <View style={styles.openFailure}>
+                    <ErrorFeedback key={modulesError} {...listNotices[modulesError]} />
                   </View>
-                ))}
-              </ScrollView>
-
-              {pages.length > 1 ? (
-                <View accessibilityLabel={`Página ${pageIndex + 1} de ${pages.length}`} style={styles.dots}>
-                  {pages.map((_, index) => (
-                    <View key={`dot-${index}`} style={[styles.dot, index === pageIndex && styles.dotOn]} />
-                  ))}
-                </View>
-              ) : null}
-            </FadeIn>
-          )}
+                ) : null}
+                {failedModule ? (
+                  <View style={[styles.recovery, styles.openFailure]}>
+                    <ErrorFeedback
+                      key={failedModule.id}
+                      title={`Não foi possível abrir ${failedModule.name}`}
+                      message="Tente novamente em alguns instantes."
+                    />
+                    <PrimaryButton
+                      disabled={!!openingId}
+                      loading={openingId === failedModule.id}
+                      title="Tentar novamente"
+                      tone="soft"
+                      onPress={() => void open(failedModule)}
+                    />
+                  </View>
+                ) : null}
+                <Animated.View layout={reduceMotion ? undefined : reflow}>
+                  <View style={styles.doors}>
+                    {available.map((module) => (
+                      <ModuleCard
+                        key={module.id}
+                        module={module}
+                        width={cardWidth}
+                        disabled={!!openingId}
+                        loading={openingId === module.id}
+                        pulse={pulses[module.id]}
+                        onPress={() => void open(module)}
+                      />
+                    ))}
+                  </View>
+                </Animated.View>
+              </FadeIn>
+            )}
+          </View>
         </ScrollView>
+        <PullRefreshIndicator safeArea={false} top={8} visible={refreshing} />
       </View>
     </View>
   )
 }
 
-function ModuleCard({ module, pulse, onPress }: { module: AppModule; pulse?: ModulePulse; onPress: () => void }) {
+type ModuleCardProps = {
+  module: AppModule
+  /** Largura do cartão na grade; sem valor, ocupa a linha inteira. */
+  width?: number
+  pulse?: ModulePulse
+  disabled: boolean
+  loading: boolean
+  onPress: () => void
+}
+
+function ModuleCard({ module, width, pulse, disabled, loading, onPress }: ModuleCardProps) {
   const look = moduleLook(module.id, module.icon)
-  const a11yLabel = [module.name, look.blurb, pulse?.label].filter(Boolean).join(', ')
+  const reduceMotion = useReduceMotion()
+  const label = [module.name, look.blurb, pulse?.label].filter(Boolean).join(', ')
 
   return (
-    <PressableScale
-      accessibilityHint="Entra no módulo"
-      accessibilityLabel={a11yLabel}
+    <Pressable
+      accessibilityHint="Abre o módulo"
+      accessibilityLabel={loading ? `Abrindo ${module.name}` : label}
       accessibilityRole="button"
-      scaleTo={0.985}
-      style={styles.card}
+      accessibilityState={{ busy: loading, disabled }}
+      disabled={disabled}
+      style={width ? { width } : undefined}
       onPress={onPress}
     >
-      <View accessible={false} importantForAccessibility="no" style={styles.cardHead}>
-        <View style={styles.iconBox}>
-          <look.Icon color={colors.navy} size={22} strokeWidth={2.15} />
-        </View>
-        {pulse?.count ? (
-          <View style={styles.badge}>
-            <Text style={styles.badgeText}>{pulse.count > 99 ? '99+' : String(pulse.count)}</Text>
+      {({ pressed }) => (
+        <Animated.View
+          style={[
+            styles.card,
+            (pressed || loading) && styles.cardOpening,
+            disabled && !loading && styles.dimmed,
+            !reduceMotion && {
+              transitionProperty: 'transform',
+              transitionDuration: pressed ? 100 : motion.fast,
+              transform: [{ scale: pressed ? 0.98 : 1 }],
+            },
+          ]}
+        >
+          <View style={styles.mark}>
+            {loading ? (
+              <LoadingDots color={colors.navy} />
+            ) : (
+              <look.Icon accessible={false} color={colors.accentDeep} size={28} strokeWidth={1.75} />
+            )}
           </View>
-        ) : (
-          <View style={styles.badgeSpacer} />
-        )}
-      </View>
-
-      <View accessible={false} importantForAccessibility="no" style={styles.cardCopy}>
-        <Text numberOfLines={1} style={styles.name}>
-          {module.name}
-        </Text>
-        <Text numberOfLines={2} style={styles.blurb}>
-          {look.blurb}
-        </Text>
-      </View>
-
-      <View accessible={false} importantForAccessibility="no" style={styles.open}>
-        <Text style={styles.openText}>Entrar</Text>
-        <ChevronRight color={colors.navy} size={16} strokeWidth={2.4} />
-      </View>
-    </PressableScale>
+          <View>
+            <Text style={styles.name}>{module.name}</Text>
+            <Text style={styles.blurb}>{look.blurb}</Text>
+            {pulse?.count ? (
+              <View style={styles.pulse}>
+                <Text style={styles.pulseText}>{pulse.label}</Text>
+              </View>
+            ) : null}
+          </View>
+        </Animated.View>
+      )}
+    </Pressable>
   )
 }
 
 const styles = StyleSheet.create({
   page: { flex: 1, backgroundColor: colors.navy },
-
-  hero: {
-    backgroundColor: colors.navyDeep,
-    paddingBottom: 40,
-    overflow: 'hidden',
-  },
-  heroTop: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 20,
-  },
-  logo: { width: 164, height: 38 },
-  logoTablet: { width: 246, height: 57 },
-  heroActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  iconBtn: {
-    width: TOUCH,
-    height: TOUCH,
-    borderRadius: TOUCH / 2,
-    backgroundColor: colors.darkLiftStrong,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: 'rgba(255,255,255,0.18)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
+  heroWrap: { overflow: 'hidden' },
+  scroller: { flex: 1 },
+  scroll: { flexGrow: 1 },
+  dimmed: { opacity: 0.5 },
+  hero: { paddingTop: 16, paddingBottom: SHEET_RADIUS + 24 },
+  artwork: { ...StyleSheet.absoluteFill, width: '100%', height: '100%', opacity: 0.42 },
+  heroTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 16 },
+  accountActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  logo: { width: 156, aspectRatio: 1397 / 340, flexShrink: 1 },
+  logoTablet: { width: 200 },
+  profile: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 8, flexShrink: 0 },
   avatar: {
-    width: TOUCH,
-    height: TOUCH,
-    borderRadius: TOUCH / 2,
-    backgroundColor: colors.white,
+    width: 48,
+    height: 48,
+    borderRadius: radius.pill,
+    backgroundColor: colors.accent,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  avatarText: { color: colors.navy, fontFamily: font.bold, fontSize: 13 },
-  hello: {
-    color: 'rgba(255,255,255,0.88)',
-    fontFamily: font.medium,
-    fontSize: 15,
-    marginBottom: 6,
-  },
-  heroTitle: {
-    color: colors.onDark,
-    fontFamily: font.extrabold,
-    fontSize: 32,
-    letterSpacing: -0.9,
-    lineHeight: 38,
-    maxWidth: 280,
-  },
-  heroTitleTablet: {
-    fontSize: 36,
-    lineHeight: 42,
-    maxWidth: 420,
-  },
-
+  avatarText: { color: colors.white, fontFamily: font.bold, fontSize: 15 },
+  profileLabel: { color: colors.onDark, fontFamily: font.semibold, fontSize: typography.label.fontSize },
+  hello: { color: colors.onDark, fontFamily: font.extrabold, fontSize: 30, lineHeight: 36, letterSpacing: -0.6, marginTop: 24 },
+  helloTablet: { fontSize: 34, lineHeight: 40, marginTop: 32 },
   sheet: {
     flex: 1,
-    marginTop: -18,
+    marginTop: -SHEET_RADIUS,
+    paddingTop: 24,
     backgroundColor: colors.page,
     borderTopLeftRadius: SHEET_RADIUS,
     borderTopRightRadius: SHEET_RADIUS,
     overflow: 'hidden',
   },
-  scroll: {
-    flexGrow: 1,
-    width: '100%',
-    alignSelf: 'center',
-    paddingTop: 22,
-  },
-
-  alert: { marginBottom: 12 },
-
-  sectionHead: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 14,
-    gap: 12,
-  },
-  sectionTitle: {
-    color: colors.muted,
-    fontFamily: font.semibold,
-    fontSize: 13,
-    letterSpacing: 1.4,
-  },
-  sectionMeta: {
-    color: colors.muted,
-    fontFamily: font.medium,
-    fontSize: 13,
-    fontVariant: ['tabular-nums'],
-  },
-
-  pageSlide: {},
-  grid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: GAP,
-    alignContent: 'flex-start',
-  },
-
+  sheetTablet: { paddingTop: 32 },
+  sectionHead: { marginBottom: 16, gap: 8 },
+  sectionTitle: { color: colors.ink, fontFamily: font.bold, fontSize: 22, lineHeight: 28, letterSpacing: -0.4 },
+  sectionRule: { width: 28, height: 3, borderRadius: radius.pill, backgroundColor: colors.accent },
+  recovery: { width: '100%', maxWidth: 460, alignSelf: 'center', gap: 16, flexGrow: 1, justifyContent: 'center' },
+  openFailure: { marginBottom: 20 },
+  doors: { flexDirection: 'row', flexWrap: 'wrap', gap: CARD_GAP },
   card: {
-    ...listSurface,
-    minHeight: 168,
-    borderRadius: radius.xl,
-    paddingTop: 16,
-    paddingBottom: 16,
-    paddingHorizontal: 16,
+    flexGrow: 1,
+    gap: 12,
+    padding: 16,
+    borderRadius: radius.lg,
+    borderWidth: 1.5,
+    borderColor: colors.line,
+    backgroundColor: colors.surface,
   },
-  cardHead: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    justifyContent: 'space-between',
-    marginBottom: 16,
-  },
-  iconBox: {
-    width: 44,
-    height: 44,
-    borderRadius: 14,
-    backgroundColor: colors.navySoft,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  badge: {
-    minWidth: 22,
-    height: 22,
-    paddingHorizontal: 6,
-    borderRadius: 999,
-    backgroundColor: colors.navy,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  badgeText: {
-    color: colors.white,
-    fontFamily: font.bold,
-    fontSize: 11,
-    lineHeight: 13,
-    fontVariant: ['tabular-nums'],
-  },
-  badgeSpacer: { width: 22, height: 22 },
-  cardCopy: { flexGrow: 1, minHeight: 52 },
-  name: {
-    color: colors.ink,
-    fontFamily: font.bold,
-    fontSize: 17,
-    letterSpacing: -0.35,
-    lineHeight: 22,
-  },
-  blurb: {
-    color: colors.muted,
-    fontFamily: font.medium,
-    fontSize: 13,
-    lineHeight: 18,
-    marginTop: 4,
-  },
-  open: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 2,
-    marginTop: 14,
-  },
-  openText: { color: colors.navy, fontFamily: font.bold, fontSize: 14 },
-  dots: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    marginTop: 18,
-    minHeight: 10,
-  },
-  dot: {
-    width: 8,
-    height: 8,
-    borderRadius: 999,
-    backgroundColor: colors.line,
-  },
-  dotOn: {
-    width: 22,
-    backgroundColor: colors.navy,
-  },
+  cardOpening: { borderColor: colors.accentDeep },
+  mark: { height: 28, alignSelf: 'flex-start', justifyContent: 'center' },
+  name: { color: colors.ink, fontFamily: font.extrabold, ...typography.section, letterSpacing: -0.3 },
+  blurb: { color: colors.muted, fontFamily: font.medium, ...typography.secondary, marginTop: 2 },
+  pulse: { alignSelf: 'flex-start', marginTop: 10, paddingHorizontal: 12, paddingVertical: 6, borderRadius: radius.pill, backgroundColor: colors.accent },
+  pulseText: { color: colors.onAccent, fontFamily: font.bold, fontSize: 14, lineHeight: 18, fontVariant: ['tabular-nums'] },
 })

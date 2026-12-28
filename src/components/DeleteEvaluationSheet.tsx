@@ -2,7 +2,7 @@ import { StyleSheet, Text, View } from 'react-native'
 import { Trash2 } from 'lucide-react-native'
 import { upper } from '../api/types'
 import { useLayout } from '../layout'
-import { colors, font, radius } from '../theme'
+import { colors, font, radius, typography } from '../theme'
 import { PrimaryButton, Sheet } from './ui'
 
 const MISSING = 'Não informado'
@@ -80,8 +80,8 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   headCopy: { flex: 1, minWidth: 0 },
-  lead: { color: colors.ink, fontFamily: font.bold, fontSize: 16, letterSpacing: -0.3, lineHeight: 21 },
-  form: { color: colors.body, fontFamily: font.medium, fontSize: 13, lineHeight: 18, marginTop: 2 },
+  lead: { color: colors.ink, fontFamily: font.bold, ...typography.body },
+  form: { color: colors.body, fontFamily: font.medium, ...typography.meta, marginTop: 2 },
   card: {
     backgroundColor: colors.navyMist,
     borderRadius: radius.lg,
@@ -93,11 +93,11 @@ const styles = StyleSheet.create({
   row: { paddingVertical: 10 },
   rowCell: { width: '46%', flexGrow: 1, paddingVertical: 8 },
   rowRuled: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.line },
-  fieldLabelTablet: { fontSize: 13 },
-  fieldValueTablet: { fontSize: 17, lineHeight: 22 },
-  fieldLabel: { color: colors.muted, fontFamily: font.medium, fontSize: 12, lineHeight: 16 },
-  fieldValue: { color: colors.ink, fontFamily: font.semibold, fontSize: 15, lineHeight: 20, marginTop: 1 },
-  fieldMissing: { color: colors.faint, fontFamily: font.medium },
-  copy: { color: colors.body, fontFamily: font.medium, fontSize: 13, lineHeight: 18, marginBottom: 16 },
+  fieldLabelTablet: { fontSize: typography.meta.fontSize },
+  fieldValueTablet: { ...typography.body },
+  fieldLabel: { color: colors.muted, fontFamily: font.medium, ...typography.meta },
+  fieldValue: { color: colors.ink, fontFamily: font.semibold, ...typography.secondary, marginTop: 1 },
+  fieldMissing: { color: colors.muted, fontFamily: font.medium },
+  copy: { color: colors.body, fontFamily: font.medium, ...typography.meta, marginBottom: 16 },
   keep: { marginTop: 4 },
 })

@@ -1,13 +1,14 @@
 import { StyleSheet, Text, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { ChevronLeft, Layers } from 'lucide-react-native'
+import { ChevronLeft } from 'lucide-react-native'
 import type { DashboardTabRef } from '../api/dashboards'
 import { DashboardTabs } from './DashboardTabs'
 import { BrandBackdrop } from './BrandBackdrop'
+import { ModuleSwitch } from './HomeHeader'
 import { PressableScale } from './motion'
 import { useStatusBar } from './ui'
 import { contentFrame, useLayout } from '../layout'
-import { colors, font } from '../theme'
+import { colors, font, radius, typography } from '../theme'
 
 const BTN = 48
 
@@ -46,20 +47,11 @@ export function DashboardHeader({ title, subtitle, busy, tabs, tabKey, showBack 
           </View>
           <View style={styles.actions}>
             {hasBack ? (
-              <PressableScale accessibilityLabel="Voltar" accessibilityRole="button" hitSlop={6} style={styles.actionBtn} onPress={onBack}>
-                <ChevronLeft color={colors.white} size={22} strokeWidth={2.25} />
+              <PressableScale accessibilityLabel="Voltar para Dashboards" accessibilityRole="button" hitSlop={6} style={styles.actionBtn} onPress={onBack}>
+                <ChevronLeft color={colors.onDark} size={20} strokeWidth={2.15} />
               </PressableScale>
             ) : null}
-            <PressableScale
-              accessibilityHint="Volta para a lista de módulos"
-              accessibilityLabel="Trocar módulo"
-              accessibilityRole="button"
-              hitSlop={8}
-              style={styles.actionBtn}
-              onPress={onSwitchModule}
-            >
-              <Layers color={colors.white} size={18} strokeWidth={2.2} />
-            </PressableScale>
+            <ModuleSwitch onPress={onSwitchModule} />
           </View>
         </View>
 
@@ -84,7 +76,7 @@ const styles = StyleSheet.create({
   actionBtn: {
     width: BTN,
     height: BTN,
-    borderRadius: 14,
+    borderRadius: radius.lg,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: colors.darkLift,
@@ -93,5 +85,5 @@ const styles = StyleSheet.create({
   },
   title: { color: colors.white, fontFamily: font.extrabold, fontSize: 30, lineHeight: 36, letterSpacing: -0.7 },
   titleTablet: { fontSize: 34, lineHeight: 40 },
-  subtitle: { color: colors.onDarkMuted, fontFamily: font.medium, fontSize: 15, lineHeight: 21, marginTop: 6 },
+  subtitle: { color: colors.onDarkMuted, fontFamily: font.medium, ...typography.secondary, marginTop: 6 },
 })

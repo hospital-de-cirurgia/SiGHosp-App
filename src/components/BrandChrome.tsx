@@ -3,7 +3,7 @@ import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native'
 import Svg, { Circle, Defs, Line, RadialGradient, Rect, Stop } from 'react-native-svg'
 import { colors } from '../theme'
 
-const NODES: Array<[number, number, number]> = [
+const NODES: [number, number, number][] = [
   [248, 28, 1.8],
   [292, 16, 1.4],
   [330, 42, 1.9],
@@ -14,7 +14,7 @@ const NODES: Array<[number, number, number]> = [
   [360, 108, 1.5],
 ]
 
-const LINKS: Array<[number, number]> = [
+const LINKS: [number, number][] = [
   [0, 1], [1, 2], [2, 3], [0, 4], [4, 5], [2, 5], [5, 6], [3, 6], [5, 7], [6, 7],
 ]
 

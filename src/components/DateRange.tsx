@@ -1,9 +1,9 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { ChevronLeft, ChevronRight } from 'lucide-react-native'
 import { PrimaryButton, Sheet } from './ui'
 import { afterUi } from './motion'
-import { colors, font, radius } from '../theme'
+import { colors, font, radius, typography } from '../theme'
 
 export type Range = { from: Date; to: Date }
 
@@ -72,18 +72,18 @@ export function DateRangeSheet({
   const [pickedPreset, setPickedPreset] = useState<string | null>(activePreset ?? null)
   const pending = useRef<Range | null>(null)
   const pendingPreset = useRef<string | null>(null)
+  const [sheetOpen, setSheetOpen] = useState(open)
 
-  useEffect(() => {
-    if (!open) return
-    pending.current = null
-    pendingPreset.current = null
-    const base = value?.from ?? today
-    setMonth(new Date(base.getFullYear(), base.getMonth(), 1))
-    setFrom(value ? startOfDay(value.from) : null)
-    setTo(value ? startOfDay(value.to) : null)
-    setPickedPreset(activePreset ?? null)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open])
+  if (open !== sheetOpen) {
+    setSheetOpen(open)
+    if (open) {
+      const base = value?.from ?? today
+      setMonth(new Date(base.getFullYear(), base.getMonth(), 1))
+      setFrom(value ? startOfDay(value.from) : null)
+      setTo(value ? startOfDay(value.to) : null)
+      setPickedPreset(activePreset ?? null)
+    }
+  }
 
   const days = useMemo(() => {
     const first = month.getDay()
@@ -256,15 +256,15 @@ const styles = StyleSheet.create({
     backgroundColor: colors.fill,
   },
   presetOn: { backgroundColor: colors.navy },
-  presetLabel: { color: colors.body, fontFamily: font.semibold, fontSize: 13 },
+  presetLabel: { color: colors.body, fontFamily: font.semibold, fontSize: typography.meta.fontSize },
   presetLabelOn: { color: colors.white, fontFamily: font.bold },
-  hint: { color: colors.muted, fontFamily: font.medium, fontSize: 12.5, marginBottom: 10, marginLeft: 2 },
+  hint: { color: colors.muted, fontFamily: font.medium, fontSize: typography.meta.fontSize, marginBottom: 10, marginLeft: 2 },
   monthRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 },
   nav: { width: 36, height: 36, borderRadius: 12, backgroundColor: colors.fill, alignItems: 'center', justifyContent: 'center' },
   off: { opacity: 0.3 },
-  month: { color: colors.ink, fontFamily: font.display, fontSize: 17 },
+  month: { color: colors.ink, fontFamily: font.display, fontSize: typography.itemTitle.fontSize },
   grid: { flexDirection: 'row', flexWrap: 'wrap' },
-  weekday: { width: `${100 / 7}%`, textAlign: 'center', color: colors.faint, fontFamily: font.bold, fontSize: 11, paddingVertical: 8 },
+  weekday: { width: `${100 / 7}%`, textAlign: 'center', color: colors.muted, fontFamily: font.bold, fontSize: typography.micro.fontSize, paddingVertical: 8 },
   cell: { width: `${100 / 7}%`, height: 44, alignItems: 'center', justifyContent: 'center' },
   band: { position: 'absolute', left: 0, right: 0, top: 5, bottom: 5, backgroundColor: colors.navySoft },
   bandStart: { left: '50%' },

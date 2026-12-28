@@ -1,12 +1,23 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { Platform } from 'react-native'
+import * as SecureStore from 'expo-secure-store'
 import { api, ApiError, onUnauthorized, readData } from '../api/client'
 import type { AppModule, User } from '../api/types'
 import { clearLastModule, clearModule, hydrateModule, setModule } from './session'
 import { clearToken, getToken, hydrateToken, setToken } from './token'
 
-type AuthContextValue = {
-  user: User | null
+const INSTALLATION_KEY = 'sighosp.android.installation'
+
+type ModuleList = {
   modules: AppModule[]
+  modulesError: 'connection' | 'forbidden' | 'rateLimit' | 'unavailable' | null
+}
+
+const emptyList: ModuleList = { modules: [], modulesError: null }
+
+type AuthContextValue = ModuleList & {
+  user: User | null
+  reloadModules: () => Promise<void>
   selectedModule: string | null
   ready: boolean
   login: (username: string, password: string) => Promise<void>
@@ -37,6 +48,8 @@ function asUser(value: unknown): User | null {
     name,
     username,
     email: typeof raw.email === 'string' ? raw.email : null,
+    sector_id: typeof raw.sector_id === 'number' ? raw.sector_id : null,
+    sector_name: typeof raw.sector_name === 'string' ? raw.sector_name : null,
     modules: stringList(raw.modules),
     roles: stringList(raw.roles),
     permissions: stringList(raw.permissions),
@@ -44,11 +57,10 @@ function asUser(value: unknown): User | null {
   }
 }
 
-function asModules(value: unknown): AppModule[] {
-  if (!Array.isArray(value)) return []
+function asModules(value: unknown[]): AppModule[] {
   const rows: AppModule[] = []
   for (const item of value) {
-    if (!isRecord(item) || typeof item.id !== 'string' || !item.id) continue
+    if (!isRecord(item) || typeof item.id !== 'string' || !item.id.trim()) continue
     rows.push({
       id: item.id,
       name: typeof item.name === 'string' && item.name.trim() ? item.name : item.id,
@@ -60,24 +72,35 @@ function asModules(value: unknown): AppModule[] {
   return rows
 }
 
-async function loadModules(): Promise<AppModule[]> {
+async function loadModules(): Promise<ModuleList> {
   try {
-    return asModules(await readData<unknown>('/api/v1/modules'))
-  } catch {
-    return []
+    const response = await api<unknown>('/api/v1/modules')
+    if (isRecord(response) && Array.isArray(response.data)) {
+      const modules = asModules(response.data)
+      if (modules.length || !response.data.length) return { modules, modulesError: null }
+    }
+    return { modules: [], modulesError: 'unavailable' }
+  } catch (error) {
+    if (error instanceof ApiError) {
+      if (error.status === 401) throw error
+      if (error.status === 403) return { modules: [], modulesError: 'forbidden' }
+      if (error.status === 429) return { modules: [], modulesError: 'rateLimit' }
+      if (error.status === 0 || error.status === 408) return { modules: [], modulesError: 'connection' }
+    }
+    return { modules: [], modulesError: 'unavailable' }
   }
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null)
-  const [modules, setModules] = useState<AppModule[]>([])
+  const [list, setList] = useState<ModuleList>(emptyList)
   const [selectedModule, setSelectedModule] = useState<string | null>(null)
   const [ready, setReady] = useState(false)
 
   useEffect(() => {
     const stop = onUnauthorized(() => {
       setUser(null)
-      setModules([])
+      setList(emptyList)
       setSelectedModule(null)
       void clearModule()
     })
@@ -85,18 +108,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         try {
           const [token, saved] = await Promise.all([hydrateToken(), hydrateModule()])
           if (!token) return
-          const [me, list] = await Promise.all([readData<unknown>('/api/v1/me'), loadModules()])
+          const [me, result] = await Promise.all([readData<unknown>('/api/v1/me'), loadModules()])
           const next = asUser(me)
           if (!next) throw new Error('Sessão inválida.')
           setUser(next)
-          setModules(list)
-          if (saved && list.some((item) => item.id === saved)) setSelectedModule(saved)
-          else await clearModule()
+          setList(result)
+          if (saved && result.modules.some((item) => item.id === saved)) setSelectedModule(saved)
+          else if (!result.modulesError) await clearModule()
         } catch {
           await clearToken()
           await clearModule()
           setUser(null)
-          setModules([])
+          setList(emptyList)
           setSelectedModule(null)
         } finally {
           setReady(true)
@@ -108,13 +131,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const value = useMemo<AuthContextValue>(
     () => ({
       user,
-      modules,
+      ...list,
       selectedModule,
       ready,
       async login(username, password) {
+        const android = Platform.OS === 'android'
+        const installation = android ? await SecureStore.getItemAsync(INSTALLATION_KEY).catch(() => null) : null
         const body = await api<unknown>('/api/v1/auth/login', {
           method: 'POST',
-          body: JSON.stringify({ username, password }),
+          body: JSON.stringify({ username, password, ...(android && { client: 'android', installation }) }),
         })
         if (!isRecord(body) || !isRecord(body.data)) {
           throw new ApiError('Resposta de login inválida.', 0)
@@ -122,11 +147,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const token = typeof body.data.token === 'string' ? body.data.token : ''
         const next = asUser(body.data.user)
         if (!token || !next) throw new ApiError('Resposta de login inválida.', 0)
+        if (android && typeof body.data.installation === 'string') {
+          await SecureStore.setItemAsync(INSTALLATION_KEY, body.data.installation)
+        }
         await setToken(token)
         await clearModule()
-        const list = await loadModules()
+        const result = await loadModules()
         setUser(next)
-        setModules(list)
+        setList(result)
         setSelectedModule(null)
       },
       async logout() {
@@ -137,26 +165,40 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           await clearModule()
           await clearLastModule()
           setUser(null)
-          setModules([])
+          setList(emptyList)
           setSelectedModule(null)
         }
       },
-      async selectModule(id) {
-        if (!modules.some((item) => item.id === id)) throw new Error('Módulo indisponível.')
-        setSelectedModule(id)
+      async reloadModules() {
+        const token = getToken()
+        if (!token) return
         try {
-          await setModule(id)
+          const result = await loadModules()
+          if (getToken() !== token) return
+          setList((current) => {
+            // Falha transitória não apaga módulos que a pessoa já está vendo.
+            if (result.modulesError && result.modulesError !== 'forbidden' && current.modules.length) {
+              return { modules: current.modules, modulesError: result.modulesError }
+            }
+            return result
+          })
         } catch (error) {
-          setSelectedModule(null)
-          throw error
+          // O cliente já encerrou a sessão quando a API respondeu com 401.
+          if (!(error instanceof ApiError && error.status === 401)) throw error
         }
+      },
+      async selectModule(id) {
+        if (!list.modules.some((item) => item.id === id)) throw new Error('Módulo indisponível.')
+        const token = getToken()
+        await setModule(id)
+        if (token && token === getToken()) setSelectedModule(id)
       },
       async leaveModule() {
         setSelectedModule(null)
         await clearModule()
       },
     }),
-    [modules, ready, selectedModule, user],
+    [list, ready, selectedModule, user],
   )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>

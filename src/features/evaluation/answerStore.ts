@@ -1,4 +1,4 @@
-﻿import type { Question } from '../../api/types'
+import type { Question } from '../../api/types'
 
 export type AnswerValue = string | string[] | undefined
 

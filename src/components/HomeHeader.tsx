@@ -1,36 +1,131 @@
-import type { ReactNode } from 'react'
-import { StyleSheet, Text, View } from 'react-native'
+import { useEffect, useState, type ReactNode } from 'react'
+import { Animated, Easing, StyleSheet, Text, View, useAnimatedValue } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { Layers, Plus } from 'lucide-react-native'
+import { FilePlus2, Plus } from 'lucide-react-native'
+import { ModulosIcon } from './SighospIcons'
 import { contentFrame, useLayout } from '../layout'
-import { PressableScale } from './motion'
+import { PressableScale, useReduceMotion } from './motion'
 import { BrandBackdrop } from './BrandBackdrop'
-import { colors, font, radius } from '../theme'
+import { PrimaryButton } from './ui'
+import { InboxBell } from './Inbox'
+import { useCreateLead } from '../navigation/createLead'
+import { colors, font, motion, radius, typography } from '../theme'
 
 const TOUCH = 48
+const easeOut = Easing.bezier(0.22, 1, 0.36, 1)
 export const MODULE_SHEET_RADIUS = radius.xl
 
 export type HomeSummary = { today: number; drafts: number; starred?: number }
 
 export type HomeStatTarget = 'Avaliacoes' | 'Rascunhos' | 'Estrelas'
 
+export type HeaderDetailTone = 'default' | 'danger'
+
 export type ModuleAction = {
   label: string
+  compactLabel?: string
   accessibilityLabel: string
   onPress: () => void
+  icon?: 'create-form'
+}
+
+function HeaderDetail({ text, tone }: { text: string; tone: HeaderDetailTone }) {
+  const reduce = useReduceMotion()
+  const [shown, setShown] = useState({ text, tone })
+  const opacity = useAnimatedValue(1)
+  const display = reduce ? { text, tone } : shown
+
+  useEffect(() => {
+    if (reduce || (text === shown.text && tone === shown.tone)) {
+      opacity.stopAnimation()
+      opacity.setValue(1)
+      return
+    }
+    opacity.stopAnimation()
+    let cancelled = false
+    let settled = false
+    const fadeOut = Animated.timing(opacity, {
+      toValue: 0,
+      duration: motion.fast,
+      easing: easeOut,
+      useNativeDriver: motion.native,
+    })
+    const settle = () => {
+      if (cancelled || settled) return
+      settled = true
+      setShown({ text, tone })
+      Animated.timing(opacity, {
+        toValue: 1,
+        duration: motion.fast,
+        easing: easeOut,
+        useNativeDriver: motion.native,
+      }).start(({ finished }) => {
+        if (!finished) opacity.setValue(1)
+      })
+    }
+    fadeOut.start(({ finished }) => {
+      if (cancelled) return
+      if (!finished) {
+        opacity.setValue(1)
+        return
+      }
+      settle()
+    })
+    const fallback = setTimeout(settle, motion.fast * 2 + 80)
+    return () => {
+      cancelled = true
+      fadeOut.stop()
+      clearTimeout(fallback)
+      opacity.stopAnimation()
+      opacity.setValue(1)
+    }
+  }, [opacity, reduce, shown, text, tone])
+
+  return (
+    <Animated.Text
+      accessibilityLiveRegion="polite"
+      numberOfLines={2}
+      style={[styles.subtitle, { opacity: reduce ? 1 : opacity, color: display.tone === 'danger' ? colors.dangerOnDark : colors.onDarkMuted }]}
+    >
+      {display.text}
+    </Animated.Text>
+  )
+}
+
+/** Saída única do módulo: grade e o nome Módulos, alvo 48. */
+export function ModuleSwitch({ onPress }: { onPress: () => void }) {
+  const layout = useLayout()
+  return (
+    <>
+    {layout.innerWidth / layout.fontScale >= 330 && <InboxBell />}
+    <PressableScale
+      accessibilityHint="Volta para a lista de módulos"
+      accessibilityLabel="Módulos"
+      accessibilityRole="button"
+      hitSlop={6}
+      style={styles.moduleSwitch}
+      onPress={onPress}
+    >
+      <ModulosIcon color={colors.onDark} size={18} strokeWidth={2.15} />
+      <Text numberOfLines={1} style={styles.moduleSwitchText}>Módulos</Text>
+    </PressableScale>
+    </>
+  )
 }
 
 /** Cabeçalho das raízes do módulo: título, uma linha de contexto e as ações. */
 export function ModuleHeader({
   title,
   detail,
+  detailTone = 'default',
   onSwitchModule,
   action,
   bare = false,
   onHeight,
 }: {
   title: string
-  detail?: string
+  detail: string
+  detailTone?: HeaderDetailTone
   onSwitchModule: () => void
   action?: ModuleAction
   /** Sem fundo próprio: a faixa navy vem de quem envolve (painel dividido). */
@@ -40,6 +135,11 @@ export function ModuleHeader({
   const insets = useSafeAreaInsets()
   const layout = useLayout()
   const hasAction = Boolean(action)
+  const expandedAction = Boolean(action) && layout.innerWidth >= 500 * layout.fontScale
+  const ActionIcon = layout.isTablet ? FilePlus2 : Plus
+  const actionLabel = action ? (expandedAction ? action.label : (action.compactLabel ?? action.label)) : ''
+  const createLead = useCreateLead()
+  const actionSecondary = Boolean(action) && createLead
   return (
     <View
       onLayout={onHeight ? (event) => onHeight(event.nativeEvent.layout.height) : undefined}
@@ -52,36 +152,19 @@ export function ModuleHeader({
             <Text accessibilityRole="header" numberOfLines={2} style={[styles.title, layout.isTablet && styles.titleTablet]}>
               {title}
             </Text>
-            {detail ? (
-              <Text accessibilityLiveRegion="polite" numberOfLines={2} style={styles.subtitle}>
-                {detail}
-              </Text>
-            ) : null}
+            <HeaderDetail text={detail} tone={detailTone} />
           </View>
           <View style={styles.actions}>
             {action ? (
-              <PressableScale
-                accessibilityLabel={action.accessibilityLabel}
-                accessibilityRole="button"
-                hitSlop={6}
-                scaleTo={0.96}
-                style={styles.action}
+              <PrimaryButton
+                icon={action.icon === 'create-form' ? ActionIcon : undefined}
+                label={action.accessibilityLabel}
+                title={actionLabel}
+                tone={actionSecondary ? 'support' : 'solid'}
                 onPress={action.onPress}
-              >
-                {title === 'Formulários' ? <Plus accessible={false} color={colors.navy} size={18} strokeWidth={2.2} /> : null}
-                <Text numberOfLines={1} style={styles.actionText}>{title === 'Formulários' ? 'Novo' : action.label}</Text>
-              </PressableScale>
+              />
             ) : null}
-            <PressableScale
-              accessibilityHint="Volta para a lista de módulos"
-              accessibilityLabel="Trocar módulo"
-              accessibilityRole="button"
-              hitSlop={6}
-              style={styles.moduleSwitch}
-              onPress={onSwitchModule}
-            >
-              <Layers color={colors.white} size={18} strokeWidth={2.2} />
-            </PressableScale>
+            <ModuleSwitch onPress={onSwitchModule} />
           </View>
         </View>
       </View>
@@ -89,8 +172,18 @@ export function ModuleHeader({
   )
 }
 
-export function HomeHeader({ onSwitchModule, detail }: { onSwitchModule: () => void; detail: string; onOpenStat?: (target: HomeStatTarget) => void; summary?: HomeSummary | null }) {
-  return <ModuleHeader detail={detail} title="Visão geral" onSwitchModule={onSwitchModule} />
+export function HomeHeader({
+  onSwitchModule,
+  detail,
+  detailTone,
+}: {
+  onSwitchModule: () => void
+  detail: string
+  detailTone?: HeaderDetailTone
+  onOpenStat?: (target: HomeStatTarget) => void
+  summary?: HomeSummary | null
+}) {
+  return <ModuleHeader detail={detail} detailTone={detailTone} title="Início" onSwitchModule={onSwitchModule} />
 }
 
 export function HomeHeaderSpacer({ children }: { children: ReactNode }) {
@@ -122,28 +215,25 @@ const styles = StyleSheet.create({
   },
   topRowWithAction: { alignItems: 'flex-start' },
   headingBlock: { flex: 1, minWidth: 0, paddingTop: 2, paddingRight: 4 },
-  actions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  actions: { flexDirection: 'row', alignItems: 'center', gap: 8, flexShrink: 0 },
   moduleSwitch: {
-    width: TOUCH,
+    minWidth: TOUCH,
     height: TOUCH,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: 14,
-    backgroundColor: colors.navy,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: 'rgba(255,255,255,0.16)',
-  },
-  action: {
+    paddingHorizontal: 12,
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'center',
     gap: 6,
-    minHeight: TOUCH,
-    maxWidth: 112,
-    paddingHorizontal: 12,
-    borderRadius: radius.pill,
-    backgroundColor: colors.white,
+    borderRadius: radius.lg,
+    backgroundColor: colors.darkLift,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.darkLiftStrong,
   },
-  actionText: { flexShrink: 1, color: colors.navy, fontFamily: font.semibold, fontSize: 15, lineHeight: 20, textAlign: 'center' },
+  moduleSwitchText: {
+    color: colors.onDark,
+    fontFamily: font.semibold,
+    fontSize: typography.label.fontSize,
+  },
   title: {
     color: colors.white,
     fontFamily: font.extrabold,
@@ -158,9 +248,9 @@ const styles = StyleSheet.create({
   subtitle: {
     color: colors.onDarkMuted,
     fontFamily: font.medium,
-    fontSize: 15,
-    lineHeight: 21,
+    ...typography.secondary,
     marginTop: 6,
+    minHeight: typography.secondary.lineHeight,
   },
   sheet: {
     marginTop: -20,

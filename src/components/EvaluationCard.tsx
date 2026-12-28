@@ -2,7 +2,7 @@ import { StyleSheet, Text, View } from 'react-native'
 import { ChevronRight, ClipboardCheck } from 'lucide-react-native'
 import { evaluationSubtitle, evaluationTitle, identificationOf, shortDate, upper, type Evaluation } from '../api/types'
 import { FadeIn, PressableScale } from './motion'
-import { colors, font, listSurface } from '../theme'
+import { colors, font, listSurface, typography } from '../theme'
 
 function when(value: string | null | undefined): string {
   if (!value) return '—'
@@ -105,17 +105,17 @@ const styles = StyleSheet.create({
   },
   avatar: { width: 40, height: 40, borderRadius: 12, backgroundColor: colors.navySoft, alignItems: 'center', justifyContent: 'center' },
   avatarDraft: { backgroundColor: colors.warnSoft },
-  rail: { width: 3, alignSelf: 'stretch', borderRadius: 2, backgroundColor: colors.navySoft, marginVertical: 2 },
+  rail: { width: 3, alignSelf: 'stretch', borderRadius: 2, backgroundColor: colors.line, marginVertical: 2 },
   railDraft: { backgroundColor: colors.warn },
   copy: { flex: 1, minWidth: 0 },
   top: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  title: { flex: 1, color: colors.ink, fontFamily: font.bold, fontSize: 15, letterSpacing: -0.2 },
-  titleDense: { fontSize: 14 },
-  date: { color: colors.muted, fontFamily: font.medium, fontSize: 12 },
-  subtitle: { color: colors.body, fontFamily: font.medium, fontSize: 13, marginTop: 2, marginRight: 18 },
-  subtitleDense: { fontSize: 12, color: colors.muted, marginTop: 1 },
+  title: { flex: 1, color: colors.ink, fontFamily: font.bold, fontSize: typography.itemTitle.fontSize },
+  titleDense: { fontSize: typography.secondary.fontSize },
+  date: { color: colors.muted, fontFamily: font.medium, fontSize: typography.meta.fontSize },
+  subtitle: { color: colors.body, fontFamily: font.medium, fontSize: typography.meta.fontSize, marginTop: 2, marginRight: 18 },
+  subtitleDense: { fontSize: typography.meta.fontSize, color: colors.muted, marginTop: 1 },
   metaRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 6, marginRight: 18 },
   draft: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999, backgroundColor: colors.warnSoft },
   draftDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: colors.warn },
-  draftText: { color: colors.warn, fontFamily: font.bold, fontSize: 11 },
+  draftText: { color: colors.warn, fontFamily: font.bold, fontSize: typography.micro.fontSize },
 })

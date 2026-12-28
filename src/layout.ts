@@ -33,8 +33,6 @@ export type LayoutMetrics = {
   innerWidth: number
   listColumns: 1 | 2
   listGap: number
-  moduleColumns: 2 | 3 | 4
-  modulePerPage: number
   tabBarMax: number
 }
 
@@ -54,6 +52,16 @@ export function isTabletWindow(width: number, height: number): boolean {
   return Math.min(width, height) >= 600 && width >= BREAKPOINT_TABLET
 }
 
+/** A mesma medida orienta a grade e a decisão de reservar espaço para filtros. */
+export function listMetrics(width: number, isTablet: boolean, fontScale: number) {
+  const gutter = width >= BREAKPOINT_TABLET ? GUTTER_TABLET : GUTTER_PHONE
+  const contentMax = isTablet ? CONTENT_MAX_TABLET : CONTENT_MAX_PHONE
+  const contentWidth = Math.min(width, contentMax)
+  const innerWidth = Math.max(0, contentWidth - gutter * 2)
+  const listColumns: 1 | 2 = innerWidth >= 560 * Math.max(1, fontScale) ? 2 : 1
+  return { gutter, contentMax, contentWidth, innerWidth, listColumns }
+}
+
 export function useLayout(): LayoutMetrics {
   const window = useWindowDimensions()
   const available = useContext(AvailableWidth)
@@ -62,14 +70,7 @@ export function useLayout(): LayoutMetrics {
     const width = available?.width ?? window.width
     const leading = available?.leading ?? 0
     const isTablet = isTabletWindow(window.width, window.height)
-    const gutter = width >= BREAKPOINT_TABLET ? GUTTER_TABLET : GUTTER_PHONE
-    const contentMax = isTablet ? CONTENT_MAX_TABLET : CONTENT_MAX_PHONE
-    const contentWidth = Math.min(width, contentMax)
-    const innerWidth = Math.max(0, contentWidth - gutter * 2)
     const fontScale = window.fontScale
-    const listColumns: 1 | 2 = innerWidth >= 560 * Math.max(1, fontScale) ? 2 : 1
-    const moduleColumns: 2 | 3 | 4 = innerWidth >= 900 * Math.max(1, fontScale) ? 4 : innerWidth >= 680 * Math.max(1, fontScale) ? 3 : 2
-    const modulePerPage = moduleColumns * 2
 
     return {
       width,
@@ -77,14 +78,8 @@ export function useLayout(): LayoutMetrics {
       height: window.height,
       fontScale,
       isTablet,
-      gutter,
-      contentMax,
-      contentWidth,
-      innerWidth,
-      listColumns,
+      ...listMetrics(width, isTablet, fontScale),
       listGap: LIST_GAP,
-      moduleColumns,
-      modulePerPage,
       tabBarMax: TAB_BAR_MAX_PHONE,
     }
   }, [available, window.width, window.height, window.fontScale])

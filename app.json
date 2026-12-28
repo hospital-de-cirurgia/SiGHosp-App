@@ -11,7 +11,7 @@
       "supportsTablet": true
     },
     "android": {
-      "package": "com.sighosp.formularios",
+      "package": "com.sighosp.app",
       "versionCode": 12,
       "permissions": [
         "REQUEST_INSTALL_PACKAGES"
@@ -34,12 +34,12 @@
         }
       ],
       "adaptiveIcon": {
-        "backgroundColor": "#25335D",
+        "backgroundColor": "#10182B",
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
-      "predictiveBackGestureEnabled": false
+      "predictiveBackGestureEnabled": true
     },
     "web": {
       "favicon": "./assets/favicon.png"

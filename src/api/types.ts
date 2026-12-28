@@ -14,6 +14,8 @@ export type InputType = (typeof INPUT_TYPES)[number]['value']
 
 export type User = {
   id: number
+  sector_id?: number | null
+  sector_name?: string | null
   name: string
   username: string
   email: string | null

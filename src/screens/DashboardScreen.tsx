@@ -1,5 +1,5 @@
 import { startTransition, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { FlatList, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { FlatList, Platform, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { ReportPreview, type ReportPreviewProps } from '../components/ReportPreview'
 import { alaPdfSource } from '../api/dashboards'
 import type { NativeStackScreenProps } from '@react-navigation/native-stack'
@@ -32,11 +32,11 @@ import { useAuth } from '../auth/AuthProvider'
 import { endOfDay, formatRange, startOfDay, type Range } from '../components/DateRange'
 import { afterUi, useReduceMotion } from '../components/motion'
 import { DashboardHeader } from '../components/DashboardHeader'
-import { AlertBox, EmptyState, FilterChip } from '../components/ui'
+import { AlertBox, EmptyState, FilterChip, PrimaryButton } from '../components/ui'
 import { contentFrame, useLayout } from '../layout'
 import type { DashboardsStack } from '../navigation/types'
 import { dashboardEntryKey, peekEntry } from '../modules/entry'
-import { colors, font, radius } from '../theme'
+import { colors, font, radius, typography } from '../theme'
 type Props = NativeStackScreenProps<DashboardsStack, 'Dashboard'>
 type Period = 'month' | '7d' | '30d' | 'lastMonth' | 'custom'
 const PERIODS: { key: Exclude<Period, 'custom'>; label: string }[] = [
@@ -100,7 +100,7 @@ export function DashboardScreen({ navigation, route }: Props) {
   })
   const [auditSectors, setAuditSectors] = useState<string[]>([])
   const [analysisFilter, setAnalysisFilter] = useState<AnalysisFilter>({ sectors: [], goals: [] })
-  const [loading, setLoading] = useState(true)
+  const [, setLoading] = useState(true)
   const [switching, setSwitching] = useState(false)
   const [quietUpdate, setQuietUpdate] = useState(false)
   const [refreshing, setRefreshing] = useState(false)
@@ -112,7 +112,9 @@ export function DashboardScreen({ navigation, route }: Props) {
   const inflight = useRef(new Map<string, Promise<TabData>>())
   const requestSeq = useRef(0)
   const dataRef = useRef<TabData | null>(null)
-  dataRef.current = data
+  useEffect(() => {
+    dataRef.current = data
+  }, [data])
 
   const range = useMemo(() => rangeFor(period, custom), [custom, period])
   const tab = dashboard?.tabs.find((item) => item.key === tabKey) ?? null
@@ -137,7 +139,12 @@ export function DashboardScreen({ navigation, route }: Props) {
   }, [id])
 
   useEffect(() => {
-    void loadDashboard()
+    const task = queueMicrotask(() => {
+      void loadDashboard()
+    })
+    return () => {
+      void task
+    }
   }, [loadDashboard])
 
   const ensureTab = useCallback((key: string, query: string, fresh = false) => {
@@ -226,7 +233,9 @@ export function DashboardScreen({ navigation, route }: Props) {
   )
 
   useEffect(() => {
-    void loadTab()
+    queueMicrotask(() => {
+      void loadTab()
+    })
   }, [loadTab])
 
   const refresh = useCallback(() => {
@@ -262,9 +271,12 @@ export function DashboardScreen({ navigation, route }: Props) {
     }
   }, [dashboard, exporting, historyFilter.goals, historyFilter.sectors, id, monthly, range, tabKey])
 
-  useEffect(() => {
+  const exportScope = `${tabKey}|${period}|${historyFilter.sectors.join(',')}|${historyFilter.goals.join(',')}`
+  const [exportScopeSeen, setExportScopeSeen] = useState(exportScope)
+  if (exportScope !== exportScopeSeen) {
+    setExportScopeSeen(exportScope)
     setExportError('')
-  }, [historyFilter.goals, historyFilter.sectors, period, tabKey])
+  }
 
   const selectTab = useCallback((key: string) => {
     const next = dashboard?.tabs.find((item) => item.key === key)
@@ -455,9 +467,7 @@ export function DashboardScreen({ navigation, route }: Props) {
           {error ? (
             <View style={styles.alert}>
               <AlertBox tone="error" message={error} />
-              <Pressable accessibilityRole="button" style={styles.retry} onPress={refresh}>
-                <Text style={styles.retryText}>Tentar de novo</Text>
-              </Pressable>
+              <PrimaryButton title="Tentar novamente" tone="soft" onPress={refresh} />
             </View>
           ) : null}
           {(switching || quietUpdate) && !refreshing ? <DashboardUpdating /> : null}
@@ -508,14 +518,14 @@ export function DashboardScreen({ navigation, route }: Props) {
                   ) : null}
                 </View>
               }
-              refreshControl={<PullRefreshControl refreshing={refreshing} onRefresh={refresh} />}
+              refreshControl={<PullRefreshControl align="viewport" refreshing={refreshing} onRefresh={refresh} />}
               renderItem={({ item, index }) => <GoalChartCard goal={item} reduceMotion={reduceMotion || index > 0} />}
               style={styles.fill}
             />
           ) : (
           <ScrollView
             contentContainerStyle={styles.scroll}
-            refreshControl={<PullRefreshControl refreshing={refreshing} onRefresh={refresh} />}
+            refreshControl={<PullRefreshControl align="viewport" refreshing={refreshing} onRefresh={refresh} />}
             showsVerticalScrollIndicator={false}
             style={styles.fill}
           >
@@ -562,14 +572,12 @@ function GoalSeparator() {
 
 const styles = StyleSheet.create({
   page: { flex: 1, backgroundColor: colors.page },
-  scroll: { paddingBottom: 48 },
+  scroll: { paddingBottom: 48, flexGrow: 1 },
   filterBar: { marginTop: -20, paddingTop: 14, paddingBottom: 6, backgroundColor: colors.page, borderTopLeftRadius: radius.xl, borderTopRightRadius: radius.xl, overflow: 'hidden' },
   body: { paddingTop: 8, position: 'relative' },
   fill: { flex: 1 },
   alert: { gap: 8, marginBottom: 12 },
-  retry: { alignSelf: 'flex-start', paddingVertical: 6, paddingHorizontal: 2 },
-  retryText: { color: colors.navy, fontFamily: font.bold, fontSize: 13 },
   sectionHead: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: 8, marginBottom: 10 },
-  sectionTitle: { color: colors.ink, fontFamily: font.bold, fontSize: 15 },
-  sectionHint: { color: colors.muted, fontFamily: font.medium, fontSize: 12 },
+  sectionTitle: { color: colors.ink, fontFamily: font.bold, fontSize: typography.section.fontSize },
+  sectionHint: { color: colors.muted, fontFamily: font.medium, fontSize: typography.meta.fontSize },
 })

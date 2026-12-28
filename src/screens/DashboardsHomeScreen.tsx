@@ -1,5 +1,5 @@
 import { useCallback, useRef, useState } from 'react'
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { ScrollView, StyleSheet, Text, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useFocusEffect, useNavigation } from '@react-navigation/native'
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack'
@@ -13,11 +13,11 @@ import { DashboardHeader } from '../components/DashboardHeader'
 import { DashboardCardIcon } from '../components/DashboardCardIcon'
 import { PullRefreshControl } from '../components/PullRefreshIndicator'
 import { PressableScale, Skeleton } from '../components/motion'
-import { AlertBox, EmptyState, useStatusBar } from '../components/ui'
+import { AlertBox, EmptyState, PrimaryButton, useStatusBar } from '../components/ui'
 import { cellWidth, useLayout } from '../layout'
 import { DASHBOARDS_KEY, ensureDashboards, peekEntry, reloadDashboards } from '../modules/entry'
 import type { DashboardsStack } from '../navigation/types'
-import { colors, font, radius, shadowSoft } from '../theme'
+import { colors, font, radius, shadowSoft, typography } from '../theme'
 
 type Nav = NativeStackNavigationProp<DashboardsStack, 'DashboardsHome'>
 const GRID_GAP = 16
@@ -61,7 +61,7 @@ export function DashboardsHomeScreen() {
       setLoading(false)
       setRefreshing(false)
     }
-  }, [navigation])
+  }, [])
 
   useFocusEffect(
     useCallback(() => {
@@ -91,9 +91,7 @@ export function DashboardsHomeScreen() {
         {error ? (
           <View style={styles.alert}>
             <AlertBox tone="error" message={error} />
-            <Pressable accessibilityRole="button" style={styles.retry} onPress={() => void load('focus')}>
-              <Text style={styles.retryText}>Tentar de novo</Text>
-            </Pressable>
+            <PrimaryButton title="Tentar novamente" tone="soft" onPress={() => void load('focus')} />
           </View>
         ) : null}
 
@@ -118,11 +116,13 @@ export function DashboardsHomeScreen() {
             ))}
           </View>
         ) : dashboards.length === 0 && !error ? (
-          <EmptyState
-            icon={LayoutDashboard}
-            message="Nenhum dashboard liberado"
-            hint="Peça ao administrador acesso aos dashboards dos formulários que você acompanha."
-          />
+          <View style={styles.emptyFill}>
+            <EmptyState
+              icon={LayoutDashboard}
+              message="Nenhum dashboard liberado"
+              hint="Peça ao administrador acesso aos dashboards dos formulários que você acompanha."
+            />
+          </View>
         ) : (
           <View style={styles.grid}>
             {dashboards.map((dashboard) => (
@@ -151,7 +151,7 @@ export function DashboardsHomeScreen() {
                   </View>
                   <View style={styles.cardFooter}>
                     <Text style={styles.openText}>Ver indicadores</Text>
-                    <View style={styles.openIcon}><ChevronRight color={colors.white} size={16} strokeWidth={2.5} /></View>
+                    <View style={styles.openIcon}><ChevronRight color={colors.accent} size={16} strokeWidth={2.5} /></View>
                   </View>
                 </PressableScale>
             ))}
@@ -168,27 +168,26 @@ const styles = StyleSheet.create({
   page: { flex: 1, backgroundColor: colors.page },
   sheet: { flexGrow: 1, minHeight: '100%', marginTop: -20, paddingTop: 18, backgroundColor: colors.page, borderTopLeftRadius: 24, borderTopRightRadius: 24, overflow: 'hidden' },
   alert: { gap: 8, marginBottom: 12 },
-  retry: { alignSelf: 'flex-start', paddingVertical: 6, paddingHorizontal: 2 },
-  retryText: { color: colors.navy, fontFamily: font.bold, fontSize: 13 },
+  emptyFill: { flexGrow: 1 },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: GRID_GAP, marginTop: 20 },
   skeletonGap: { marginTop: 8 },
   card: {
     ...shadowSoft,
-    backgroundColor: colors.white,
+    backgroundColor: colors.surface,
     borderWidth: 1,
-    borderColor: colors.lineSoft,
+    borderColor: colors.line,
     borderRadius: 20,
     gap: 12,
     padding: 16,
   },
   cardTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  countPill: { paddingHorizontal: 10, paddingVertical: 6, borderRadius: radius.pill, backgroundColor: colors.navySoft },
-  cardCount: { color: colors.navy, fontFamily: font.semibold, fontSize: 12 },
-  avatar: { width: 44, height: 44, borderRadius: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.navySoft },
+  countPill: { paddingHorizontal: 10, paddingVertical: 6, borderRadius: radius.pill, backgroundColor: colors.white },
+  cardCount: { color: colors.navy, fontFamily: font.semibold, fontSize: typography.meta.fontSize },
+  avatar: { width: 44, height: 44, borderRadius: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.white },
   cardCopy: { minHeight: 78 },
-  cardTitle: { color: colors.ink, fontFamily: font.bold, fontSize: 19, lineHeight: 24 },
-  cardMeta: { color: colors.muted, fontFamily: font.regular, fontSize: 13, lineHeight: 18, marginTop: 5 },
-  cardFooter: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', borderTopWidth: 1, borderTopColor: colors.lineSoft, paddingTop: 10 },
-  openText: { color: colors.navy, fontFamily: font.bold, fontSize: 14 },
+  cardTitle: { color: colors.ink, fontFamily: font.bold, ...typography.itemTitle },
+  cardMeta: { color: colors.muted, fontFamily: font.regular, ...typography.meta, marginTop: 5 },
+  cardFooter: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', borderTopWidth: 1, borderTopColor: colors.line, paddingTop: 10 },
+  openText: { color: colors.navy, fontFamily: font.bold, fontSize: typography.label.fontSize },
   openIcon: { width: 28, height: 28, borderRadius: 14, backgroundColor: colors.navy, alignItems: 'center', justifyContent: 'center' },
 })

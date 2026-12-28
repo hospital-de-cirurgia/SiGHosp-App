@@ -1,6 +1,7 @@
 import 'react-native-gesture-handler'
 import { Platform, Text, TextInput } from 'react-native'
 import { registerRootComponent } from 'expo'
+import App from './App'
 
 // No Android o texto nasce com folga interna e fica baixo em relação a ícones e botões.
 if (Platform.OS === 'android') {
@@ -10,8 +11,6 @@ if (Platform.OS === 'android') {
   text.defaultProps = { ...text.defaultProps, style: [text.defaultProps?.style, align] }
   input.defaultProps = { ...input.defaultProps, style: [input.defaultProps?.style, align] }
 }
-
-import App from './App'
 
 if (__DEV__) {
   const dump = (label: string, error: unknown) => {

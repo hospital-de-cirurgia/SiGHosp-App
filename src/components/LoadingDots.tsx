@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Animated, Easing, StyleSheet, Text, View } from 'react-native'
-import { colors, font, motion, radius } from '../theme'
+import { colors, font, motion, radius, typography } from '../theme'
 import { useReduceMotion } from './motion'
 
 export function LoadingDots({
@@ -74,16 +74,18 @@ export function LoadingDots({
 export function UpdatingStatus({
   label = 'Atualizando…',
   tone = 'soft',
+  align = 'start',
 }: {
   label?: string
   tone?: 'soft' | 'plain'
+  align?: 'start' | 'center'
 }) {
   return (
     <View
       accessibilityLiveRegion="polite"
       accessibilityRole="progressbar"
       accessibilityState={{ busy: true }}
-      style={[styles.status, tone === 'soft' && styles.statusSoft]}
+      style={[styles.status, tone === 'soft' && styles.statusSoft, align === 'center' && styles.statusCenter]}
     >
       <LoadingDots color={colors.navy} label={label} size="compact" />
       <Text style={styles.statusText}>{label}</Text>
@@ -107,5 +109,6 @@ const styles = StyleSheet.create({
     borderRadius: radius.pill,
     backgroundColor: colors.navySoft,
   },
-  statusText: { color: colors.navy, fontFamily: font.semibold, fontSize: 12.5 },
+  statusCenter: { alignSelf: 'center' },
+  statusText: { color: colors.navy, fontFamily: font.semibold, fontSize: typography.meta.fontSize },
 })

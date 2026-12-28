@@ -1,12 +1,12 @@
-import { memo, useMemo } from 'react'
+import { memo } from 'react'
 import { afterUi } from './motion'
 import { Pressable, ScrollView, StyleSheet, Text, View, type ViewStyle } from 'react-native'
 import { formatRate, goalColor, goalTitle, goalTarget, goalTargetLabel, numericMonth, shortMonth, type GoalRef, type SectorHistoryData, type Tally } from '../api/dashboards'
-import { goalIcon } from '../goalIcon'
+import { GoalGlyph } from '../goalIcons'
 import { DashedLine } from './DashedLine'
 import { GoalFlag } from './GoalFlag'
 import { AlertBox } from './ui'
-import { colors, font, radius, shadowSoft } from '../theme'
+import { colors, font, radius, shadowSoft, typography } from '../theme'
 
 export type SectorHistoryFilter = { sectors: string[]; goals: string[] }
 
@@ -120,7 +120,6 @@ export function SectorHistoryView({
 
   const hero = (
     <View style={[styles.hero, wide && styles.heroWide]}>
-      <View style={styles.heroGlow} />
       <Text style={styles.heroKicker}>PERCENTUAL DE CONFORMIDADE ALCANÇADA</Text>
       <Text style={styles.heroMonth}>{numericMonth(String(data.month ?? ''))}</Text>
       <Text adjustsFontSizeToFit minimumFontScale={0.6} numberOfLines={1} style={styles.heroValue}>
@@ -194,7 +193,6 @@ export function SectorHistoryView({
 const GoalBadge = memo(function GoalBadge({ goal, selected, wide, onPress }: { goal: GoalRef & Tally; selected: boolean; wide: boolean; onPress: () => void }) {
   const color = goalColor(goal)
   const target = goalTarget(goal)
-  const Glyph = goalIcon(goal)
   return (
     <Pressable
       accessibilityHint={selected ? 'Remove o filtro desta meta' : 'Filtra o histórico por esta meta'}
@@ -205,7 +203,7 @@ const GoalBadge = memo(function GoalBadge({ goal, selected, wide, onPress }: { g
       onPress={onPress}
     >
       <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={[styles.mark, !wide && styles.markPhone]}>
-        <Glyph size={wide ? 48 : 40} />
+        <GoalGlyph goal={goal} size={wide ? 48 : 40} />
       </View>
       <Text adjustsFontSizeToFit minimumFontScale={0.7} numberOfLines={1} style={[styles.badgeValue, { color: color.ink }]}>
         {formatRate(goal.rate)}
@@ -288,7 +286,7 @@ const TABULAR = { fontVariant: ['tabular-nums' as const] }
 const styles = StyleSheet.create({
   exportAlert: { marginBottom: 12 },
   notice: { marginBottom: 12, paddingVertical: 10, paddingHorizontal: 12, borderRadius: radius.md, backgroundColor: colors.warnSoft },
-  noticeText: { color: colors.warn, fontFamily: font.semibold, fontSize: 13, lineHeight: 18 },
+  noticeText: { color: colors.warn, fontFamily: font.semibold, ...typography.meta },
   top: { gap: 12, marginBottom: 18 },
   topWide: { flexDirection: 'row', alignItems: 'stretch' },
   hero: {
@@ -297,36 +295,28 @@ const styles = StyleSheet.create({
     paddingVertical: 22,
     paddingHorizontal: 18,
     borderRadius: radius.xl,
-    backgroundColor: colors.dark,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.line,
     overflow: 'hidden',
   },
   heroWide: { width: 300 },
-  heroGlow: {
-    position: 'absolute',
-    top: -90,
-    right: -70,
-    width: 220,
-    height: 220,
-    borderRadius: 110,
-    backgroundColor: 'rgba(143,163,212,0.14)',
-  },
   heroKicker: {
-    color: colors.onDark,
-    fontFamily: font.extrabold,
-    fontSize: 13,
+    color: colors.muted,
+    fontFamily: font.bold,
+    ...typography.meta,
     letterSpacing: 1.2,
-    lineHeight: 18,
     textAlign: 'center',
   },
   heroMonth: {
-    color: colors.onDark,
+    color: colors.ink,
     fontFamily: font.extrabold,
     fontSize: 30,
     marginTop: 10,
     ...TABULAR,
   },
   heroValue: {
-    color: colors.heroAccent,
+    color: colors.ink,
     fontFamily: font.extrabold,
     fontSize: 56,
     lineHeight: 64,
@@ -334,26 +324,24 @@ const styles = StyleSheet.create({
     ...TABULAR,
   },
   heroScope: {
-    color: colors.onDark,
+    color: colors.ink,
     fontFamily: font.extrabold,
-    fontSize: 18,
-    lineHeight: 23,
+    ...typography.section,
     letterSpacing: 0.8,
     marginTop: 2,
     textAlign: 'center',
   },
   heroMeta: {
-    color: colors.onDarkMuted,
+    color: colors.muted,
     fontFamily: font.medium,
-    fontSize: 13,
-    lineHeight: 18,
+    ...typography.meta,
     marginTop: 8,
     textAlign: 'center',
   },
   heroFlag: { marginTop: 10, alignSelf: 'stretch', alignItems: 'center' },
   historyFlag: { alignSelf: 'flex-start', marginBottom: 12 },
   card: {
-    backgroundColor: colors.white,
+    backgroundColor: colors.surface,
     borderRadius: radius.lg,
     padding: 16,
     borderWidth: StyleSheet.hairlineWidth,
@@ -366,13 +354,13 @@ const styles = StyleSheet.create({
   cardTitle: {
     color: colors.ink,
     fontFamily: font.bold,
-    fontSize: 12,
+    fontSize: typography.meta.fontSize,
     letterSpacing: 0.8,
   },
   cardHint: {
     color: colors.muted,
     fontFamily: font.medium,
-    fontSize: 12,
+    fontSize: typography.meta.fontSize,
     marginTop: 2,
   },
   chart: { flexDirection: 'row', gap: 6 },
@@ -425,11 +413,11 @@ const styles = StyleSheet.create({
   sectionTitle: {
     color: colors.ink,
     fontFamily: font.bold,
-    fontSize: 15,
+    fontSize: typography.section.fontSize,
     marginBottom: 10,
   },
   goals: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
-  empty: { color: colors.muted, fontFamily: font.medium, fontSize: 13 },
+  empty: { color: colors.muted, fontFamily: font.medium, fontSize: typography.meta.fontSize },
   badge: {
     backgroundColor: 'transparent',
     borderWidth: 1.5,
@@ -449,17 +437,16 @@ const styles = StyleSheet.create({
   markPhone: { width: 42, height: 42 },
   badgeValue: {
     fontFamily: font.extrabold,
-    fontSize: 22,
-    lineHeight: 26,
+    ...typography.pageTitle,
     ...TABULAR,
   },
   badgeLabel: {
     fontFamily: font.bold,
-    fontSize: 12,
+    fontSize: typography.meta.fontSize,
     letterSpacing: 0.5,
     marginTop: 2,
   },
   badgeFlag: { marginTop: 8 },
-  badgeName: { fontFamily: font.medium, fontSize: 12, lineHeight: 16, color: colors.body, textAlign: 'center', marginTop: 6, minHeight: 32 },
-  badgeTarget: { fontFamily: font.regular, fontSize: 12, lineHeight: 16, color: colors.muted, textAlign: 'center', marginTop: 6 },
+  badgeName: { fontFamily: font.medium, ...typography.meta, color: colors.body, textAlign: 'center', marginTop: 6, minHeight: 32 },
+  badgeTarget: { fontFamily: font.regular, ...typography.meta, color: colors.muted, textAlign: 'center', marginTop: 6 },
 })

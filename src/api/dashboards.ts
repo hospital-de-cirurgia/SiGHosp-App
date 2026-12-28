@@ -199,7 +199,7 @@ const GOAL_COLORS: Record<string, GoalColor> = {
   '6.2': { bar: '#e8590c', text: '#ffffff', ink: '#c2410c' },
 }
 
-const FALLBACK_COLOR: GoalColor = { bar: '#25335d', text: '#ffffff', ink: '#25335d' }
+const FALLBACK_COLOR: GoalColor = { bar: '#10182B', text: '#ffffff', ink: '#10182B' }
 
 /** Cor fixa por número da meta ("Meta 6.1" → laranja fraco). */
 export type GoalTarget = { min: number; excellence?: number }
@@ -296,7 +296,9 @@ type NativePdfModules = {
 /** Carrega os módulos de download e compartilhamento disponíveis no aplicativo. */
 function loadNativePdfModules(): NativePdfModules | null {
   try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports -- download nativo só entra quando o aparelho tem o módulo
     const FileSystem = require('expo-file-system/legacy') as typeof import('expo-file-system/legacy')
+    // eslint-disable-next-line @typescript-eslint/no-require-imports -- download nativo só entra quando o aparelho tem o módulo
     const Sharing = require('expo-sharing') as typeof import('expo-sharing')
     if (!FileSystem.cacheDirectory) return null
     return { FileSystem, Sharing }
@@ -334,6 +336,7 @@ async function exportAlaPdfNative(
 
     if (Platform.OS === 'android') {
       try {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports -- o visualizador de PDF é opcional nesta build
         const IntentLauncher = require('expo-intent-launcher') as typeof import('expo-intent-launcher')
         const contentUri = await native.FileSystem.getContentUriAsync(finalUri)
         await IntentLauncher.startActivityAsync('android.intent.action.VIEW', {

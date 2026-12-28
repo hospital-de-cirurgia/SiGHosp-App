@@ -1,26 +1,31 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native'
+import { FlatList, StyleSheet, View } from 'react-native'
 import { UpdatingStatus } from '../components/LoadingDots'
 import { useFocusEffect, useNavigation } from '@react-navigation/native'
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack'
-import { ArrowDownWideNarrow, Building2, ChevronDown, ChevronUp, FileText, Search, SlidersHorizontal } from 'lucide-react-native'
+import { FormulariosIcon, OrdenarIcon, SetorIcon, SituacaoIcon } from '../components/SighospIcons'
 import { api, errorText } from '../api/client'
 import { plural, type FormModel, type PageMeta, type Sector } from '../api/types'
 import { useAuth } from '../auth/AuthProvider'
 import { can, PERMS } from '../auth/permissions'
-import { MODULE_SHEET_RADIUS, ModuleHeader, ModuleSheet } from '../components/HomeHeader'
+import { MODULE_SHEET_RADIUS, ModuleHeader } from '../components/HomeHeader'
+import { findLayout, ListFindShell } from '../components/ListFindRail'
 import { FormCard, FormCardSkeleton } from '../components/FormCard'
 import { PullRefreshControl, PullRefreshIndicator } from '../components/PullRefreshIndicator'
-import { FadeIn, SlidingSegment } from '../components/motion'
-import { AlertBox, Choice, EmptyState, Field, PrimaryButton, useStatusBar } from '../components/ui'
-import { contentFrame, useLayout } from '../layout'
+import { choiceFilter, ListFilters, ListResultBar } from '../components/ListFilters'
+import { AlertBox, EmptyState, PrimaryButton, useStatusBar } from '../components/ui'
+import { useLayout } from '../layout'
 import type { FormsStack } from '../navigation/types'
+import { useReportCreateLead } from '../navigation/createLead'
 import { useModuleDockPadding } from '../navigation/moduleDock'
-import { colors, font } from '../theme'
+import { colors } from '../theme'
 
-type Filter = 'all' | 'active' | 'inactive'
-const FILTERS: Filter[] = ['all', 'active', 'inactive']
-const FILTER_LABEL: Record<Filter, string> = { all: 'Todos', active: 'Ativos', inactive: 'Inativos' }
+const DEFAULTS = { filter: 'all', sector: '', sort: 'recent' }
+const STATUS_OPTIONS = [
+  { value: 'all', label: 'Todos' },
+  { value: 'active', label: 'Ativos' },
+  { value: 'inactive', label: 'Inativos' },
+]
 const ALL_SECTORS = { value: '', label: 'Todos os setores' }
 const SORT_OPTIONS = [
   { value: 'recent', label: 'Mais novos' },
@@ -36,9 +41,8 @@ export function FormsScreen() {
   const navigation = useNavigation<NativeStackNavigationProp<FormsStack>>()
   const { leaveModule, user } = useAuth()
   const canManageForms = can(user, PERMS.formsManage)
-  const canEvaluate = can(user, PERMS.evaluationsManage)
   const paddingBottom = useModuleDockPadding()
-  const multiCol = layout.listColumns > 1
+  const { multiCol, frame } = findLayout(layout)
   const [rows, setRows] = useState<FormModel[]>([])
   const [meta, setMeta] = useState<PageMeta | null>(null)
   const [loading, setLoading] = useState(true)
@@ -49,12 +53,11 @@ export function FormsScreen() {
   const [pageError, setPageError] = useState('')
   const [query, setQuery] = useState('')
   const [term, setTerm] = useState('')
-  const [filter, setFilter] = useState<Filter>('all')
-  const [sector, setSector] = useState('')
-  const [sort, setSort] = useState('recent')
-  const [filtersOpen, setFiltersOpen] = useState(false)
+  const [filters, setFilters] = useState(DEFAULTS)
+  const { filter, sector, sort } = filters
   const [sectors, setSectors] = useState<Sector[]>([])
   const [counts, setCounts] = useState<{ active: number; total: number } | null>(null)
+  const [countsFailed, setCountsFailed] = useState(false)
   const pageRef = useRef(1)
   const loadingMoreRef = useRef(false)
   const shownKey = useRef<string | null>(null)
@@ -132,8 +135,9 @@ export function FormsScreen() {
     try {
       const body = await api<{ data: { active: number; total: number } }>('/api/v1/formularios/forms/summary')
       setCounts(body.data)
+      setCountsFailed(false)
     } catch {
-      /* mantém o último valor conhecido */
+      setCountsFailed(true)
     }
   }, [])
 
@@ -164,131 +168,103 @@ export function FormsScreen() {
     void fetchPage(pageRef.current + 1, 'append')
   }
 
-  function clearSearch() {
+  function clearFilters() {
     setQuery('')
     setTerm('')
-  }
-
-  function clearFilters() {
-    clearSearch()
-    setFilter('all')
-    setSector('')
-    setSort('recent')
+    setFilters(DEFAULTS)
   }
 
   const updating = loading || query.trim() !== term
   const initialLoading = loading && !hasLoaded && !term && filter === 'all' && !sector && sort === 'recent'
-  const filterCount = Number(Boolean(sector)) + Number(sort !== 'recent')
   const hasFilters = Boolean(term || sector || filter !== 'all' || sort !== 'recent')
+  useReportCreateLead(canManageForms && !hasFilters && !updating && !error && rows.length === 0)
   const sectorOptions = [ALL_SECTORS, ...sectors.map(({ id, name }) => ({ value: String(id), label: name }))]
-  const activeSector = sectorOptions.find((option) => option.value === sector)?.label
   const formCount = meta?.total ?? rows.length
   const totalLabel = filter === 'active'
     ? plural(formCount, 'formulário ativo', 'formulários ativos')
     : filter === 'inactive'
       ? plural(formCount, 'formulário inativo', 'formulários inativos')
       : plural(formCount, 'formulário', 'formulários')
-  const columns = multiCol ? layout.listColumns : 1
+  const summary = counts
+    ? `${plural(counts.active, 'ativo', 'ativos')} de ${counts.total} no catálogo`
+    : countsFailed
+      ? 'Não foi possível carregar o resumo do catálogo'
+      : 'Carregando o catálogo…'
+  const columns = multiCol ? 2 : 1
   const createForm = () => navigation.navigate('FormEditor', {})
+  const rail = (
+    <ListFilters
+      search={query}
+      placeholder="Nome ou setor"
+      searchLabel="Buscar formulários por nome ou setor"
+      maxLength={100}
+      onSearch={setQuery}
+      onSubmit={setTerm}
+      value={filters}
+      defaults={DEFAULTS}
+      onApply={setFilters}
+      fields={(current, change) => [
+        choiceFilter('Situação', SituacaoIcon, STATUS_OPTIONS, current.filter, (filter) => change({ ...current, filter })),
+        choiceFilter('Setor', SetorIcon, sectorOptions, current.sector, (sector) => change({ ...current, sector })),
+        choiceFilter('Ordenar por', OrdenarIcon, SORT_OPTIONS, current.sort, (sort) => change({ ...current, sort })),
+      ]}
+    />
+  )
 
   return (
     <View style={styles.page}>
       <ModuleHeader
         action={
           canManageForms
-            ? { label: 'Novo formulário', accessibilityLabel: 'Novo formulário', onPress: createForm }
+            ? { label: 'Novo formulário', compactLabel: 'Novo', accessibilityLabel: 'Novo formulário', icon: 'create-form', onPress: createForm }
             : undefined
         }
-        detail={counts ? `${plural(counts.active, 'ativo', 'ativos')} de ${counts.total}` : undefined}
+        detail={summary}
+        detailTone={!counts && countsFailed ? 'danger' : 'default'}
         title="Formulários"
         onSwitchModule={() => void leaveModule()}
       />
       <View style={styles.listFrame}>
+        <ListFindShell rail={rail}>
+        <ListResultBar
+          label={!updating && (!error || rows.length > 0) ? totalLabel : undefined}
+          status={updating && !initialLoading ? <UpdatingStatus label="Atualizando formulários" /> : null}
+          onClear={hasFilters ? clearFilters : undefined}
+        />
+        {error && !updating ? (
+          <View style={[frame, styles.feedback]}>
+            <AlertBox tone="error" message={error} />
+            <PrimaryButton size="sm" title="Tentar novamente" tone="soft" onPress={() => void onRefresh()} />
+          </View>
+        ) : null}
         <FlatList
           key={`forms-${columns}`}
           style={styles.list}
-          contentContainerStyle={{ paddingBottom }}
+          contentContainerStyle={{ paddingBottom, paddingTop: 8, flexGrow: 1 }}
           data={updating ? [] : rows}
           keyExtractor={(item) => String(item.id)}
           numColumns={columns}
-          columnWrapperStyle={multiCol ? [styles.columnRow, contentFrame(layout)] : undefined}
+          columnWrapperStyle={multiCol ? [styles.columnRow, frame] : undefined}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
           initialNumToRender={8}
           maxToRenderPerBatch={8}
           windowSize={9}
-          // Header com SlidingSegment: clipping no Android come o toque do filtro.
           removeClippedSubviews={false}
           onEndReached={onEndReached}
           onEndReachedThreshold={0.35}
           refreshControl={<PullRefreshControl refreshing={refreshing} onRefresh={() => void onRefresh()} />}
           ListHeaderComponent={
-            <ModuleSheet inList>
-              <FadeIn>
-                <View style={styles.toolbar}>
-                  <Field accessibilityLabel="Buscar formulários por nome ou setor" icon={Search} maxLength={100} placeholder="Buscar por nome ou setor" returnKeyType="search" value={query} onChangeText={setQuery} onClear={clearSearch} onSubmitEditing={() => setTerm(query.trim())} />
-                  <View style={styles.statusFilter}>
-                    <Text style={styles.filterLabel}>Situação</Text>
-                    <SlidingSegment
-                      compact
-                      options={FILTERS}
-                      value={filter}
-                      onChange={setFilter}
-                      render={(option, on) => <Text style={[styles.filterText, on && styles.filterTextOn]}>{FILTER_LABEL[option]}</Text>}
-                    />
-                  </View>
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityState={{ expanded: filtersOpen }}
-                    accessibilityLabel={`Filtros e ordenação${filterCount ? `, ${filterCount} ajustes aplicados` : ''}`}
-                    onPress={() => setFiltersOpen((open) => !open)}
-                    style={({ pressed }) => [styles.filterToggle, pressed && styles.filterTogglePressed]}
-                  >
-                    <SlidersHorizontal color={colors.navy} size={16} />
-                    <Text style={styles.filterToggleText}>Filtros{filterCount ? ` (${filterCount})` : ''}</Text>
-                    <Text style={styles.filterToggleHint}>Setor e ordenação</Text>
-                    {filtersOpen ? <ChevronUp color={colors.muted} size={16} /> : <ChevronDown color={colors.muted} size={16} />}
-                  </Pressable>
-                  {filtersOpen ? <View style={styles.filters}>
-                    <View style={styles.filterChoice}>
-                      <Choice icon={Building2} label="Setor" options={sectorOptions} placeholder={ALL_SECTORS.label} title="Filtrar por setor" value={sector} variant="chip" onChange={setSector} />
-                    </View>
-                    <View style={styles.filterChoice}>
-                      <Choice icon={ArrowDownWideNarrow} label="Ordenar" options={SORT_OPTIONS} title="Ordenar formulários" value={sort} variant="chip" onChange={setSort} />
-                    </View>
-                  </View> : null}
-                  <View style={styles.resultRow}>
-                    {updating && !initialLoading ? (
-                      <UpdatingStatus label="Atualizando formulários" />
-                    ) : !updating && (!error || rows.length > 0) ? (
-                      <Text accessibilityLiveRegion="polite" style={styles.resultText}>
-                        {activeSector && sector ? `${totalLabel} · ${activeSector}` : totalLabel}
-                      </Text>
-                    ) : null}
-                    {hasFilters && !updating ? (
-                      <PrimaryButton size="sm" title="Limpar filtros" tone="ghost" onPress={clearFilters} />
-                    ) : null}
-                  </View>
-                </View>
-              </FadeIn>
-
-              {error && !updating ? (
-                <View style={styles.feedback}>
-                  <AlertBox tone="error" message={error} />
-                  <PrimaryButton size="sm" title="Tentar novamente" tone="soft" onPress={() => void onRefresh()} />
-                </View>
-              ) : null}
-              {updating ? (
-                <View accessible accessibilityLabel="Carregando formulários" accessibilityRole="progressbar" style={styles.skeletonList}>
-                  {Array.from({ length: 4 }, (_, index) => (
-                    <FormCardSkeleton key={index} />
-                  ))}
-                </View>
-              ) : null}
-            </ModuleSheet>
+            updating ? (
+              <View accessible accessibilityLabel="Carregando formulários" accessibilityRole="progressbar" style={[frame, styles.skeletonList]}>
+                {Array.from({ length: 4 }, (_, index) => (
+                  <FormCardSkeleton key={index} />
+                ))}
+              </View>
+            ) : undefined
           }
           renderItem={({ item }) => (
-            <View style={[multiCol ? styles.listCell : contentFrame(layout), styles.listCellGap]}>
+            <View style={[multiCol ? styles.listCell : frame, styles.listCellGap]}>
               <FormCard
                 canManage={canManageForms}
                 item={item}
@@ -298,11 +274,11 @@ export function FormsScreen() {
           )}
           ListFooterComponent={
             !updating && loadingMore ? (
-              <View style={styles.footerLoad}>
-                <UpdatingStatus label="Carregando mais formulários" />
+              <View style={[frame, styles.footerLoad]}>
+                <UpdatingStatus align="center" label="Carregando mais formulários" />
               </View>
             ) : !updating && pageError ? (
-              <View style={[contentFrame(layout), styles.feedback]}>
+              <View style={[frame, styles.feedback]}>
                 <AlertBox tone="error" message={pageError} />
                 <PrimaryButton size="sm" title="Tentar novamente" tone="soft" onPress={() => void fetchPage(pageRef.current + 1, 'append')} />
               </View>
@@ -310,22 +286,25 @@ export function FormsScreen() {
           }
           ListEmptyComponent={
             updating || refreshing || error ? undefined : (
-              <View style={[contentFrame(layout), styles.feedback]}>
+              <View style={[frame, styles.emptyFill]}>
                 <EmptyState
-                  icon={FileText}
+                  icon={FormulariosIcon}
                   message={term ? `Nenhum formulário para “${term}”` : hasFilters ? 'Nenhum formulário com esses filtros' : 'Nenhum formulário disponível'}
                   hint={hasFilters ? 'Altere os filtros para ampliar a busca.' : undefined}
+                  action={
+                    hasFilters
+                      ? { title: 'Limpar filtros', tone: 'soft', onPress: clearFilters }
+                      : canManageForms
+                        ? { title: 'Criar formulário', onPress: createForm }
+                        : undefined
+                  }
                 />
-                {hasFilters ? (
-                  <PrimaryButton title="Limpar filtros" tone="soft" onPress={clearFilters} />
-                ) : canManageForms ? (
-                  <PrimaryButton title="Criar formulário" onPress={createForm} />
-                ) : null}
               </View>
             )
           }
         />
         <PullRefreshIndicator safeArea={false} visible={refreshing} />
+        </ListFindShell>
       </View>
     </View>
   )
@@ -335,28 +314,10 @@ const styles = StyleSheet.create({
   page: { flex: 1, position: 'relative', backgroundColor: colors.page },
   listFrame: { flex: 1, position: 'relative', marginTop: -20, backgroundColor: colors.page, borderTopLeftRadius: MODULE_SHEET_RADIUS, borderTopRightRadius: MODULE_SHEET_RADIUS, overflow: 'hidden' },
   list: { flex: 1 },
-  toolbar: { gap: 12, marginBottom: 8 },
-  filterToggle: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, minHeight: 48, paddingHorizontal: 12, paddingVertical: 12, borderRadius: 10, backgroundColor: colors.navyMist },
-  filterTogglePressed: { backgroundColor: colors.navySoft },
-  filterToggleText: { color: colors.navy, fontFamily: font.semibold, fontSize: 13 },
-  filterToggleHint: { flexGrow: 1, flexShrink: 1, color: colors.muted, fontFamily: font.regular, fontSize: 13, lineHeight: 18 },
-  statusFilter: { gap: 6 },
-  filterLabel: { color: colors.muted, fontFamily: font.semibold, fontSize: 12, lineHeight: 16, letterSpacing: 0.2 },
-  filters: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 },
-  filterChoice: { flexGrow: 1, flexBasis: 145, minWidth: 0 },
+  emptyFill: { flexGrow: 1 },
   feedback: { gap: 10, marginBottom: 12 },
-  filterText: { color: colors.muted, fontFamily: font.semibold, fontSize: 14, lineHeight: 20 },
-  filterTextOn: { color: colors.navy, fontFamily: font.bold },
-  resultRow: { minHeight: 32, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
-  resultText: {
-    color: colors.muted,
-    fontFamily: font.medium,
-    fontSize: 12,
-    lineHeight: 16,
-    letterSpacing: 0.1,
-  },
   columnRow: { gap: 12 },
-  listCell: { flex: 1, minWidth: 0 },
+  listCell: { flex: 1, minWidth: 0, alignSelf: 'stretch' },
   listCellGap: { marginBottom: 12 },
   skeletonList: { gap: 12, marginTop: 10 },
   footerLoad: { paddingVertical: 18, alignItems: 'center' },

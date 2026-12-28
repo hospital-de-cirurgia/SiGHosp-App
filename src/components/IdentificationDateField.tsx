@@ -4,7 +4,7 @@ import { CalendarDays, ChevronDown, X } from 'lucide-react-native'
 import { DateRangeSheet } from './DateRange'
 import { Field, FieldMessage } from './ui'
 import { PressableScale } from './motion'
-import { colors, font, radius } from '../theme'
+import { colors, font, radius, typography } from '../theme'
 
 export function identificationDateError(type: string, value: string): string | undefined {
   if (!value || (type !== 'date' && type !== 'datetime')) return undefined
@@ -100,10 +100,10 @@ const styles = StyleSheet.create({
   },
   calendarIcon: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center', borderRadius: 12, backgroundColor: colors.navySoft },
   dateCopy: { flex: 1, minWidth: 0, gap: 2 },
-  dateLabel: { color: colors.muted, fontFamily: font.medium, fontSize: 12, lineHeight: 16 },
-  dateValue: { color: colors.ink, fontFamily: font.semibold, fontSize: 15, lineHeight: 20 },
+  dateLabel: { color: colors.muted, fontFamily: font.medium, ...typography.meta },
+  dateValue: { color: colors.ink, fontFamily: font.semibold, ...typography.secondary },
   datePlaceholder: { color: colors.navy, fontFamily: font.bold },
   clearDate: { minHeight: 40, flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-end', gap: 6, marginRight: 4, paddingHorizontal: 8, borderRadius: radius.sm },
   clearDatePressed: { backgroundColor: colors.fill },
-  clearDateText: { color: colors.muted, fontFamily: font.semibold, fontSize: 13, lineHeight: 18 },
+  clearDateText: { color: colors.muted, fontFamily: font.semibold, ...typography.meta },
 })

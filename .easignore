@@ -1,0 +1,63 @@
+# Learn more https://docs.github.com/en/get-started/getting-started-with-git/ignoring-files
+
+# dependencies
+node_modules/
+
+# Expo
+.expo/
+dist/
+web-build/
+expo-env.d.ts
+
+# Native
+.kotlin/
+*.orig.*
+*.jks
+*.p8
+*.p12
+*.key
+*.mobileprovision
+
+# Metro
+.metro-health-check*
+
+# debug
+npm-debug.*
+yarn-debug.*
+yarn-error.*
+
+# macOS
+.DS_Store
+*.pem
+
+# local env files
+.env*.local
+google-services.json
+
+# typescript
+*.tsbuildinfo
+
+# generated native folders
+/ios
+/android
+
+# local tooling and drafts
+/tmp/
+/.idea/
+/design-preview/
+/opcoes-login-sighosp.html
+
+# Arquivos locais que não participam da compilação
+/.git/
+/.impeccable/
+/.claude/
+/tmp-apk/
+/tmp-*.sh
+/view.json
+/eas-dl*.*
+*firebase-adminsdk*.json
+*service-account*.json
+*serviceAccount*.json
+
+# Configuração do cliente Android, sem credenciais de servidor
+!/google-services.json

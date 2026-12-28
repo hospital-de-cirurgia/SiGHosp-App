@@ -1,46 +1,54 @@
-import { Platform } from 'react-native'
+import { Dimensions, Platform } from 'react-native'
 
 /**
- * Soft clinical navy — fonte única SIGHosp.
+ * SIGHosp 60-30-10 — fonte única de cor.
  *
- * Brand = navy. Não introduzir ciano/roxo/coral fora destes tokens.
- * Canvas claro (`page`) + cards `white`; navy só em ação / herói / badge.
- * Poços e chips off = `navySoft`. Listagens nunca usam navy sólido de fundo.
- * Login imersivo: `dark` + lifts + `onDark*` / `brandGlow`.
+ * 60% `#FFFFFF`: base (`page`, `white`), fundo geral e áreas de respiro.
+ * 30% `#10182B` (`navy`): títulos, textos, cabeçalho, rodapé e cartões escuros.
+ * 10% `#D4AF37` (`accent`): botões, ícones, links importantes e detalhes.
+ *
+ * Apoio: `#F4F6F8` (`surface`, seções e cartões claros), `#DCE1E8` (`line`, bordas e divisores),
+ * `#5C6472` (`muted`, texto secundário) e `#B8922E` (`accentDeep`, toque, seleção e ícones no claro).
+ *
+ * `accent` sobre branco não serve para texto nem ícone (contraste ~2,1:1): no claro ele é
+ * preenchimento com `onAccent` ou traço de detalhe; ícone e link dourados só sobre `navy`.
  */
 export const colors = {
-  // Brand
-  navy: '#25335d',
-  navyDeep: '#1a2547',
-  navySoft: '#e8ecf6',
-  navyMist: '#f0f3fa',
-  brandGlow: '#8fa3d4',
+  // Destaque
+  accent: '#D4AF37',
+  onAccent: '#10182B',
+  accentDeep: '#B8922E', // 2,9:1 no branco: estado e ícone decorativo, nunca texto
+
+  // Principal
+  navy: '#10182B',
+  navyDeep: '#10182B',
+  navySoft: '#eceef2',
+  navyMist: '#F4F6F8',
+  brandGlow: '#D4AF37',
 
   // Texto (sobre claro) — muted ≥4.5:1 em branco (WCAG AA)
-  ink: '#141a2e',
-  body: '#3b4256',
-  muted: '#5f677a',
-  faint: '#a9b0c0', // só decorativo / ícones; não usar em texto essencial
+  ink: '#10182B',
+  body: '#343b4f',
+  muted: '#5C6472',
+  faint: '#a7abb7', // só decorativo / ícones; não usar em texto essencial
 
-  // Superfície clara (gelo clínico)
-  line: '#dde3ef',
-  lineSoft: '#e8edf6',
-  fieldOutline: '#777d87',
-  fill: '#eef1f8',
-  page: '#f4f6f9',
+  // Superfície clara
+  line: '#DCE1E8',
+  lineSoft: '#DCE1E8',
+  fieldOutline: '#767b89',
+  fill: '#F4F6F8',
+  page: '#ffffff',
   white: '#ffffff',
-  surfaceRaised: '#f9fbff',
-  navigationSurface: '#f3f6fc',
-  navigationSelected: '#dfe8fa',
-  navigationTabSelected: '#c3d2f1',
-  navigationTabOutline: '#9db3df',
+  surfaceRaised: '#ffffff',
+  surface: '#F4F6F8', // cartões e seções claras
+  navigationSelected: '#eceef2',
 
-  // Superfície escura / imersiva
-  dark: '#121a33',
+  // Superfície escura
+  dark: '#10182B',
   darkLift: 'rgba(255,255,255,0.08)',
   darkLiftStrong: 'rgba(255,255,255,0.14)',
   onDark: '#ffffff',
-  onDarkMuted: 'rgba(255,255,255,0.62)',
+  onDarkMuted: 'rgba(255,255,255,0.68)',
   onDarkFaint: 'rgba(255,255,255,0.38)',
 
   // Estado
@@ -52,14 +60,13 @@ export const colors = {
   okSoft: '#e6f5ee',
   warn: '#8a5200', // ≥4.5:1 em branco e warnSoft
   warnSoft: '#fff4e0',
-  gold: '#d9a52f',
+  gold: '#D4AF37', // estrelas e linha de excelência
 
-  // Abas setoriais (mesmos valores do PDF)
-  heroAccent: '#ff8a3d', // percentual no herói navy
-  chartSoft: '#7795c9', // meses anteriores; o mês atual vai em navy ou na cor da meta
+  // Abas setoriais
+  chartSoft: '#8a91a6', // meses anteriores; o mês atual vai em navy ou na cor da meta
 
   /** @deprecated use `navy` */
-  blue: '#25335d',
+  blue: '#10182B',
 }
 
 export const font = {
@@ -71,10 +78,31 @@ export const font = {
   display: 'SourceSans3_800ExtraBold',
 }
 
+// Tablet (menor lado ≥ 600 dp) é lido à distância do braço: cada papel sobe um degrau.
+const screen = Dimensions.get('screen')
+const TABLET = Math.min(screen.width, screen.height) >= 600
+
+function step(phone: [number, number], tablet: [number, number]) {
+  const [fontSize, lineHeight] = TABLET ? tablet : phone
+  return { fontSize, lineHeight }
+}
+
+/** Escala por papel. Peso e cor ficam no estilo de quem usa; números grandes têm tamanho próprio. */
+export const typography = {
+  micro: step([11, 14], [12, 15]), // selos e eixos
+  meta: step([13, 18], [14, 19]), // datas, contagens, rótulos de campo
+  label: step([14, 20], [15, 20]), // botões, chips, segmentos, abas
+  secondary: step([15, 21], [16, 22]), // contexto, descrições, valores
+  body: step([16, 23], [17, 25]), // texto corrido e campos
+  itemTitle: step([17, 23], [18, 25]), // paciente, formulário, título de cartão
+  section: step([18, 24], [20, 26]), // título de seção
+  pageTitle: step([22, 28], [24, 30]), // topo de tela e de sheet
+}
+
 export const radius = { sm: 10, md: 14, lg: 18, xl: 24, pill: 999 }
 
 export const listSurface = {
-  backgroundColor: colors.surfaceRaised,
+  backgroundColor: colors.surface,
   borderColor: colors.line,
   borderWidth: 1,
   borderRadius: radius.lg,
@@ -82,7 +110,7 @@ export const listSurface = {
 
 /** Superfície compartilhada pelos cards de metas, em sintonia com o relatório. */
 export const goalCardSurface = {
-  backgroundColor: colors.surfaceRaised,
+  backgroundColor: colors.surface,
   borderColor: colors.line,
   borderWidth: 1,
   borderTopWidth: 3,
@@ -100,10 +128,10 @@ export const shadow = {
 /** Cards de lista / campos — alinhado a EvaluationCard */
 export const shadowSoft = {
   shadowColor: colors.navy,
-  shadowOpacity: 0.05,
+  shadowOpacity: 0.07,
   shadowRadius: 10,
   shadowOffset: { width: 0, height: 3 },
-  elevation: 1,
+  elevation: 2,
 }
 
 export const shadowStrong = {

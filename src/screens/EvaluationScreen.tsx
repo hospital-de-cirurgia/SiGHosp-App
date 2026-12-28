@@ -13,7 +13,7 @@ import {
   View,
   type ScrollViewInstance,
 } from 'react-native'
-import { FlashList, useRecyclingState, type FlashListRef, type ViewToken } from '@shopify/flash-list'
+import { FlashList, type FlashListRef, type ViewToken } from '@shopify/flash-list'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { BadgeCheck, Building2, CheckCircle2, ChevronDown, ChevronRight, ChevronUp, FileText, Hash, Info, MoreHorizontal, Trash2, User } from 'lucide-react-native'
 import { cachedCatalog, loadCatalog } from '../api/catalog'
@@ -70,7 +70,6 @@ import {
   isAnswered,
   isChoice,
   isNote,
-  isRiskGroup,
   isRiskGate,
   riskGate,
   riskItemsOpen,
@@ -81,7 +80,6 @@ import {
   titleOf,
   visibilityKey,
   VIEWABILITY,
-  type Group,
   type Row,
 } from '../features/evaluation/model'
 import { withKnownQuestions, viewFromEvaluation } from '../features/evaluation/data'
@@ -94,10 +92,22 @@ type Props = {
     replace: (screen: 'EvaluationEditor', params: EvaluationParams) => void
     setParams: (params: EvaluationParams) => void
     goBack: () => void
+    getParent?: () => { getState?: () => { index: number; routes: { name: string }[] } } | undefined
   }
 }
 
 type SavedSummary = { id: number; formId: number | null; form: string; sector: string; completedAt: string; kind: 'saved' | 'confirmed'; conformity?: ConformitySummary | null }
+
+function evaluationListBackLabel(navigation: Props['navigation']) {
+  const parent = navigation.getParent?.()
+  const state = parent?.getState?.()
+  const tab = state?.routes[state.index]?.name
+  if (tab === 'Inicio') return 'Início'
+  if (tab === 'Avaliacoes') return 'Avaliações'
+  if (tab === 'Rascunhos') return 'Rascunhos'
+  if (tab === 'Formularios') return 'Formulários'
+  return undefined
+}
 
 export function EvaluationScreen({ route, navigation }: Props) {
   const reduceMotion = useReduceMotion()
@@ -122,7 +132,6 @@ export function EvaluationScreen({ route, navigation }: Props) {
   const pending = busy !== null
   const [keyboardOpen, setKeyboardOpen] = useState(false)
   const keyboardOpenRef = useRef(false)
-  keyboardOpenRef.current = keyboardOpen
   const [loading, setLoading] = useState(!seed && !catalogSeed)
   const [loadingForm, setLoadingForm] = useState(false)
   const [advancing, setAdvancing] = useState(false)
@@ -154,12 +163,11 @@ export function EvaluationScreen({ route, navigation }: Props) {
   const advanceTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const stepAdvanceTask = useRef<ReturnType<typeof setTimeout> | null>(null)
   const pendingScroll = useRef<number | null>(null)
-  const storeRef = useRef<AnswerStore | null>(null)
-  if (!storeRef.current) storeRef.current = createAnswerStore(seed?.answers ?? {})
-  const store = storeRef.current
+  const [store] = useState<AnswerStore>(() => createAnswerStore(seed?.answers ?? {}))
   const formIdRef = useRef(formId)
-  formIdRef.current = formId
-  const insets = useSafeAreaInsets()
+  const seededRef = useRef(seeded)
+  const presetFormIdRef = useRef(route.params?.formId)
+  const changeFormRef = useRef<(nextId: string) => Promise<void>>(async () => undefined)
   const scroller = useRef<ScrollViewInstance>(null)
   const list = useRef<FlashListRef<Row>>(null)
   const questionOffsets = useRef(new Map<number, number>())
@@ -196,6 +204,15 @@ export function EvaluationScreen({ route, navigation }: Props) {
   }
 
   useEffect(() => {
+    keyboardOpenRef.current = keyboardOpen
+  }, [keyboardOpen])
+  useEffect(() => {
+    formIdRef.current = formId
+    seededRef.current = seeded
+    presetFormIdRef.current = route.params?.formId
+  }, [formId, route.params?.formId, seeded])
+
+  useEffect(() => {
     let active = true
     const hadCache = Boolean(editing && evaluationId && cachedEvaluation(evaluationId)?.form?.questions)
     async function load() {
@@ -210,7 +227,8 @@ export function EvaluationScreen({ route, navigation }: Props) {
           const detail = evaluation.form
           if (!detail?.questions) throw new Error('Formulário da avaliação indisponível.')
           setConfirmed(Boolean(evaluation.confirmed))
-          const unchanged = Boolean(hadCache && seeded && contentStamp(evaluation) === contentStamp(seeded))
+          const cached = seededRef.current
+          const unchanged = Boolean(hadCache && cached && contentStamp(evaluation) === contentStamp(cached))
           if (!unchanged) {
             const view = viewFromEvaluation(evaluation, detail)
             setForms([view.detail])
@@ -234,9 +252,9 @@ export function EvaluationScreen({ route, navigation }: Props) {
         setRecentIds(recent)
         setSectors(catalog.sectors)
         setForms(withKnownQuestions(formRows))
-        const preset = route.params?.formId
-        if (preset && formRows.some((form) => form.id === preset)) void changeForm(String(preset))
-        else if (!formId) setPicking(true)
+        const preset = presetFormIdRef.current
+        if (preset && formRows.some((form) => form.id === preset)) void changeFormRef.current(String(preset))
+        else if (!formIdRef.current) setPicking(true)
       } catch (caught) {
         if (active && !hadCache) setError(errorText(caught))
       } finally {
@@ -247,7 +265,7 @@ export function EvaluationScreen({ route, navigation }: Props) {
     return () => {
       active = false
     }
-  }, [editing, evaluationId])
+  }, [editing, evaluationId, store])
 
   useEffect(() => {
     const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow'
@@ -362,8 +380,9 @@ export function EvaluationScreen({ route, navigation }: Props) {
     [groups],
   )
   const answerTick = useSyncExternalStore(store.subscribeSummary, store.summary)
-  const openKey = useMemo(() => visibilityKey(groups, store), [groups, answerTick, store])
+  const openKey = useMemo(() => `${answerTick.answered}:${answerTick.pending}:${visibilityKey(groups, store)}`, [groups, answerTick, store])
   const counted = useMemo(() => {
+    void openKey
     const next: Question[] = []
     for (const group of groups) {
       for (const question of riskItemsOpen(group.items, store)) {
@@ -373,20 +392,20 @@ export function EvaluationScreen({ route, navigation }: Props) {
     }
     return next
   }, [groups, openKey, store])
-  const layout = useMemo(() => rowsOf(groups, collapsed, store, safetyChecklist), [groups, collapsed, openKey, safetyChecklist, store])
+  const layout = useMemo(() => {
+    void openKey
+    return rowsOf(groups, collapsed, store, safetyChecklist)
+  }, [groups, collapsed, openKey, safetyChecklist, store])
   const layoutRef = useRef(layout)
-  layoutRef.current = layout
   const groupsRef = useRef(groups)
-  groupsRef.current = groups
   const countedRef = useRef(counted)
-  countedRef.current = counted
   const focusedQuestion = useMemo(() => {
     if (focusedQuestionId === -1) return null
     if (focusedQuestionId !== null && layout.rows.some((row) => row.type === 'question' && row.question.id === focusedQuestionId)) return focusedQuestionId
+    void answerTick
     return counted.find((question) => !isAnswered(question, store.get(question.id)))?.id ?? null
   }, [answerTick, counted, focusedQuestionId, layout.rows, store])
   const collapsedRef = useRef(collapsed)
-  collapsedRef.current = collapsed
   const numbers = useMemo(() => {
     const map: Record<number, number> = {}
     let index = 0
@@ -405,6 +424,15 @@ export function EvaluationScreen({ route, navigation }: Props) {
   useEffect(() => {
     store.setQuestions(counted)
   }, [counted, store])
+  useEffect(() => {
+    layoutRef.current = layout
+    groupsRef.current = groups
+    countedRef.current = counted
+    collapsedRef.current = collapsed
+  }, [collapsed, counted, groups, layout])
+  useEffect(() => {
+    changeFormRef.current = changeForm
+  })
 
   function pendingItemsNow(): PendingItem[] {
     return counted
@@ -596,9 +624,11 @@ export function EvaluationScreen({ route, navigation }: Props) {
   }, [])
 
   const activeRef = useRef(activeSection)
-  activeRef.current = activeSection
-  const listFade = useRef(new Animated.Value(1)).current
+  const [listFade] = useState(() => new Animated.Value(1))
   const listShift = listFade.interpolate({ inputRange: [0, 1], outputRange: [10, 0] })
+  useEffect(() => {
+    activeRef.current = activeSection
+  }, [activeSection])
 
   const scrollListTo = useCallback((index: number, viewOffset: number, animated = true) => {
     const ref = list.current
@@ -611,18 +641,22 @@ export function EvaluationScreen({ route, navigation }: Props) {
     void ref.scrollToIndex({ index, animated: false, viewOffset: -viewOffset })
   }, [])
 
+  const scrollToQuestionRef = useRef<(id: number) => void>(() => undefined)
   const scrollToQuestion = useCallback((id: number) => {
     if (questionAccordion) setFocusedQuestionId(id)
     const group = groupsRef.current.find((item) => item.items.some((question) => question.id === id))
     if (group && collapsedRef.current[group.key]) {
       setCollapsed((current) => ({ ...current, [group.key]: false }))
-      setTimeout(() => scrollToQuestion(id), 60)
+      setTimeout(() => scrollToQuestionRef.current(id), 60)
       return
     }
     const index = layoutRef.current.byQuestion.get(id)
     if (index === undefined) return
     scrollListTo(index, (questionOffsets.current.get(id) ?? 0) - 8, true)
   }, [questionAccordion, scrollListTo])
+  useEffect(() => {
+    scrollToQuestionRef.current = scrollToQuestion
+  }, [scrollToQuestion])
 
   const scrollToSection = useCallback((index: number) => {
     clearAdvance()
@@ -647,7 +681,7 @@ export function EvaluationScreen({ route, navigation }: Props) {
     })
   }, [clearAdvance, listFade, scrollListTo])
 
-  const onViewable = useRef(({ viewableItems }: { viewableItems: ViewToken<Row>[] }) => {
+  const [onViewable] = useState(() => ({ viewableItems }: { viewableItems: ViewToken<Row>[] }) => {
     if (Date.now() < sectionLock.current) return
     const top = viewableItems.find((token) => token.isViewable)?.item
     if (!top) return
@@ -662,7 +696,7 @@ export function EvaluationScreen({ route, navigation }: Props) {
       if (Date.now() < sectionLock.current) return
       setActiveSection(current)
     }, 80)
-  }).current
+  })
 
   const releaseSectionLock = useCallback(() => {
     sectionLock.current = 0
@@ -857,7 +891,6 @@ export function EvaluationScreen({ route, navigation }: Props) {
       return form?.active ? [form] : []
     }).slice(0, 3)
   }, [forms, recentIds])
-  const sectorLabel = upper(sectors.find((sector) => String(sector.id) === sectorId)?.name) || 'SEM SETOR'
   const bedMark =
     idFields
       .map((field) => {
@@ -914,9 +947,9 @@ export function EvaluationScreen({ route, navigation }: Props) {
                 icon={MoreHorizontal}
                 label="Mais ações"
                 size="md"
-                style={[wideActions ? styles.footerCompactSecondary : styles.footerSecondary, tabletActions && styles.footerSecondaryTablet]}
+                style={[wideActions ? styles.footerCompactSecondary : styles.footerSecondary]}
                 title="Mais ações"
-                tone={tabletActions ? 'ghost' : 'soft'}
+                tone="soft"
                 onPress={() => setMoreActionsOpen(true)}
               />
             ) : null}
@@ -926,9 +959,9 @@ export function EvaluationScreen({ route, navigation }: Props) {
                 label={busy === 'draft' ? 'Salvando rascunho' : 'Salvar rascunho'}
                 loading={busy === 'draft'}
                 size="md"
-                style={[wideActions ? styles.footerCompactSecondary : styles.footerSecondary, tabletActions && styles.footerSecondaryTablet]}
+                style={[wideActions ? styles.footerCompactSecondary : styles.footerSecondary]}
                 title={busy === 'draft' ? 'Salvando…' : 'Salvar rascunho'}
-                tone={tabletActions ? 'ghost' : 'soft'}
+                tone="soft"
                 onPress={() => void saveDraft()}
               />
             ) : null}
@@ -936,8 +969,8 @@ export function EvaluationScreen({ route, navigation }: Props) {
         ) : null}
         <PrimaryButton
           disabled={pending || !selected}
-          size={tabletActions ? 'md' : 'lg'}
-          style={[tabletActions && styles.footerPrimaryTablet, wideActions && styles.footerPrimaryWide]}
+          size="lg"
+          style={[wideActions && styles.footerPrimaryWide]}
           title="Revisar respostas"
           onPress={reviewAnswers}
         />
@@ -954,6 +987,7 @@ export function EvaluationScreen({ route, navigation }: Props) {
         variant="navy"
         kicker={identifying ? title : answeringKicker}
         title={identifying ? 'Identificar' : 'Responder'}
+        backLabel={identifying ? evaluationListBackLabel(navigation) : 'Identificar'}
         right={<EvaluationStepProgress step={identifying ? 1 : 2} />}
         onBack={() => {
           if (advanced || advancing) goToStep(1)

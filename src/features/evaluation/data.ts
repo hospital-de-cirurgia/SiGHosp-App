@@ -1,4 +1,4 @@
-﻿import { cachedForm } from '../../api/formCache'
+import { cachedForm } from '../../api/formCache'
 import {
   checkboxValues,
   identificationFieldsOf,

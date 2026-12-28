@@ -1,6 +1,6 @@
 import { StyleSheet, Text, View } from 'react-native'
 import { formatRate } from '../api/dashboards'
-import { colors, font } from '../theme'
+import { colors, font, typography } from '../theme'
 
 export type RankRow = { key: string; label: string; rate: number; yes: number; base: number; color?: string }
 
@@ -39,9 +39,9 @@ const styles = StyleSheet.create({
   root: { gap: 14 },
   row: { gap: 6 },
   head: { flexDirection: 'row', alignItems: 'baseline', gap: 8 },
-  label: { flex: 1, minWidth: 0, color: colors.ink, fontFamily: font.semibold, fontSize: 13, lineHeight: 17 },
-  value: { color: colors.ink, fontFamily: font.bold, fontSize: 13, ...TABULAR },
-  base: { minWidth: 44, textAlign: 'right', color: colors.muted, fontFamily: font.medium, fontSize: 11, ...TABULAR },
-  track: { height: 14, borderRadius: 7, backgroundColor: colors.fill, overflow: 'hidden', justifyContent: 'center' },
+  label: { flex: 1, minWidth: 0, color: colors.ink, fontFamily: font.semibold, ...typography.meta },
+  value: { color: colors.ink, fontFamily: font.bold, fontSize: typography.meta.fontSize, ...TABULAR },
+  base: { minWidth: 44, textAlign: 'right', color: colors.muted, fontFamily: font.medium, fontSize: typography.micro.fontSize, ...TABULAR },
+  track: { height: 14, borderRadius: 7, backgroundColor: colors.line, overflow: 'hidden', justifyContent: 'center' },
   fill: { height: 14, borderRadius: 7 },
 })

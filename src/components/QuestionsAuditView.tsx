@@ -10,7 +10,7 @@ import { AuditBodySkeleton } from './DashboardLoading'
 import { PullRefreshControl } from './PullRefreshIndicator'
 import { EmptyState } from './ui'
 import { useLayout } from '../layout'
-import { colors, font, radius, shadowSoft } from '../theme'
+import { colors, font, radius, shadowSoft, typography } from '../theme'
 
 const GRID_GAP = 12
 const NA_RING = '#c9a227'
@@ -26,7 +26,7 @@ type Props = {
 export function QuestionsAuditView({ data, busy, refreshing = false, onRefresh }: Props) {
   const layout = useLayout()
   const columns = layout.listColumns
-  const sectors = Array.isArray(data.sectors) ? data.sectors : []
+  const sectors = useMemo(() => (Array.isArray(data.sectors) ? data.sectors : []), [data.sectors])
   const questions = (Array.isArray(data.questions) ? data.questions : []).filter((item) => item.yes + item.no + item.na > 0)
   const units = useMemo(
     () =>
@@ -46,7 +46,7 @@ export function QuestionsAuditView({ data, busy, refreshing = false, onRefresh }
   const empty = data.evaluations === 0 && questions.length === 0
 
   const refresh = onRefresh ? (
-    <PullRefreshControl refreshing={refreshing} onRefresh={onRefresh} />
+    <PullRefreshControl align="viewport" refreshing={refreshing} onRefresh={onRefresh} />
   ) : undefined
 
   const header = (
@@ -141,13 +141,13 @@ function rateColor(rate: number | null): string {
 const styles = StyleSheet.create({
   root: { flex: 1, gap: 16 },
   fill: { flex: 1 },
-  scroll: { paddingBottom: 28 },
+  scroll: { paddingBottom: 28, flexGrow: 1 },
   list: { paddingBottom: 28 },
   header: { gap: 16, paddingBottom: 4 },
   cell: { flex: 1, padding: GRID_GAP / 2 },
-  sectionTitle: { color: colors.ink, fontFamily: font.bold, fontSize: 16, letterSpacing: -0.2, marginTop: 4 },
+  sectionTitle: { color: colors.ink, fontFamily: font.bold, fontSize: typography.section.fontSize, marginTop: 4 },
   unitCard: {
-    backgroundColor: colors.white,
+    backgroundColor: colors.surface,
     borderRadius: radius.lg,
     padding: 16,
     borderWidth: StyleSheet.hairlineWidth,
@@ -155,7 +155,7 @@ const styles = StyleSheet.create({
     ...shadowSoft,
   },
   qCard: {
-    backgroundColor: colors.white,
+    backgroundColor: colors.surface,
     borderRadius: radius.lg,
     padding: 14,
     borderWidth: StyleSheet.hairlineWidth,
@@ -163,11 +163,11 @@ const styles = StyleSheet.create({
     gap: 12,
     ...shadowSoft,
   },
-  qTitle: { color: colors.ink, fontFamily: font.semibold, fontSize: 13, lineHeight: 18 },
+  qTitle: { color: colors.ink, fontFamily: font.semibold, ...typography.meta },
   qBody: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   legend: { flex: 1, minWidth: 0, gap: 6 },
   legendRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   legendDot: { width: 8, height: 8, borderRadius: 4 },
-  legendLabel: { flex: 1, minWidth: 0, color: colors.muted, fontFamily: font.medium, fontSize: 11 },
-  legendValue: { color: colors.ink, fontFamily: font.semibold, fontSize: 11, ...TABULAR },
+  legendLabel: { flex: 1, minWidth: 0, color: colors.muted, fontFamily: font.medium, fontSize: typography.micro.fontSize },
+  legendValue: { color: colors.ink, fontFamily: font.semibold, fontSize: typography.micro.fontSize, ...TABULAR },
 })

@@ -1,7 +1,7 @@
-import { memo, useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useEffect, useMemo, useState } from 'react'
 import { Animated, Easing, StyleSheet, Text, View } from 'react-native'
 import { formatRate, goalColor, goalTitle, type Goal, type GoalColor, type GoalSector } from '../api/dashboards'
-import { goalIcon } from '../goalIcon'
+import { GoalGlyph } from '../goalIcons'
 import { plural } from '../api/types'
 import { DashedLine } from './DashedLine'
 import { GoalFlag } from './GoalFlag'
@@ -22,7 +22,6 @@ type Props = { goal: Goal; reduceMotion: boolean }
 export const GoalChartCard = memo(function GoalChartCard({ goal, reduceMotion }: Props) {
   const phone = !useLayout().isTablet
   const color = goalColor(goal)
-  const Glyph = goalIcon(goal)
   const sectors = useMemo(
     () => goal.sectors.filter((sector) => sector.rate != null).sort((a, b) => (b.rate as number) - (a.rate as number) || a.name.localeCompare(b.name, 'pt-BR')),
     [goal.sectors],
@@ -31,7 +30,7 @@ export const GoalChartCard = memo(function GoalChartCard({ goal, reduceMotion }:
     <View style={[styles.card, { borderTopColor: color.ink }]}>
       <View style={styles.head}>
         <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={styles.badge}>
-          <Glyph size={42} />
+          <GoalGlyph goal={goal} size={42} />
         </View>
         <View style={styles.copy}>
           <Text accessibilityRole="header" numberOfLines={2} style={styles.title}>
@@ -126,7 +125,7 @@ function ColumnChart({ sectors, color, reduceMotion }: { sectors: GoalSector[]; 
 function Column({ sector, color, width, delay, reduceMotion }: { sector: GoalSector; color: GoalColor; width: number; delay: number; reduceMotion: boolean }) {
   const rate = sector.rate ?? 0
   const height = Math.max((rate / 100) * PLOT, 3)
-  const grow = useRef(new Animated.Value(reduceMotion ? height : 0)).current
+  const [grow] = useState(() => new Animated.Value(reduceMotion ? height : 0))
   useEffect(() => {
     if (reduceMotion) {
       grow.setValue(height)

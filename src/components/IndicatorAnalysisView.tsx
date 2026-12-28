@@ -16,7 +16,7 @@ import { GoalFlag } from './GoalFlag'
 import { KpiHero } from './KpiHero'
 import { RankBars } from './RankBars'
 import { MultipleChoice } from './ui'
-import { colors, font, radius, shadowSoft } from '../theme'
+import { colors, font, radius, shadowSoft, typography } from '../theme'
 import { afterUi } from './motion'
 import { useLayout } from '../layout'
 
@@ -33,10 +33,9 @@ export function IndicatorAnalysisView({ data, busy, filter, onFilter }: Props) {
   const { innerWidth, fontScale } = useLayout()
   const sideBySide = innerWidth >= 800 * Math.max(1, fontScale)
   const [expandedIndicator, setExpandedIndicator] = useState('')
-  const sectors = Array.isArray(data.sectors) ? data.sectors : []
-  const goals = Array.isArray(data.goals) ? data.goals : []
+  const goals = useMemo(() => (Array.isArray(data.goals) ? data.goals : []), [data.goals])
   const bySector = Array.isArray(data.by_sector) ? data.by_sector : []
-  const history = Array.isArray(data.history) ? data.history : []
+  const history = useMemo(() => (Array.isArray(data.history) ? data.history : []), [data.history])
   const goalOptions = useMemo(
     () => (Array.isArray(data.goal_options) ? data.goal_options : []).map((goal) => ({ value: goal.key, label: goal.short })),
     [data.goal_options],
@@ -425,7 +424,7 @@ const styles = StyleSheet.create({
   splitWide: { flexDirection: 'row', alignItems: 'flex-start' },
   splitCard: { flex: 1, minWidth: 0 },
   card: {
-    backgroundColor: colors.white,
+    backgroundColor: colors.surface,
     borderRadius: radius.lg,
     padding: 16,
     borderWidth: StyleSheet.hairlineWidth,
@@ -434,8 +433,8 @@ const styles = StyleSheet.create({
     marginTop: 12,
   },
   cardHead: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 10, marginBottom: 12 },
-  cardTitle: { flex: 1, minWidth: 0, color: colors.ink, fontFamily: font.bold, fontSize: 15, lineHeight: 20 },
-  empty: { color: colors.muted, fontFamily: font.medium, fontSize: 13 },
+  cardTitle: { flex: 1, minWidth: 0, color: colors.ink, fontFamily: font.bold, ...typography.itemTitle },
+  empty: { color: colors.muted, fontFamily: font.medium, fontSize: typography.meta.fontSize },
   tableCard: { padding: 0, overflow: 'hidden' },
   tableToolbar: {
     flexDirection: 'row',
@@ -450,17 +449,17 @@ const styles = StyleSheet.create({
   tableToolbarCopy: { flex: 1, minWidth: 0, gap: 6 },
   tableToolbarTitle: { color: colors.ink, fontFamily: font.bold, fontSize: 15, lineHeight: 20 },
   groupPressed: { opacity: 0.65 },
-  questionGroup: { backgroundColor: colors.navyMist, paddingHorizontal: 12 },
+  questionGroup: { backgroundColor: colors.white, paddingHorizontal: 12 },
   questionRow: { paddingVertical: 12, gap: 8, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.line },
-  questionText: { color: colors.ink, fontFamily: font.semibold, fontSize: 14, lineHeight: 20 },
+  questionText: { color: colors.ink, fontFamily: font.semibold, ...typography.label },
   questionMetrics: { flexDirection: 'row', gap: 6 },
   questionMetric: { flex: 1, minWidth: 0 },
-  questionMetricLabel: { color: colors.muted, fontFamily: font.semibold, fontSize: 11 },
-  questionMetricValue: { color: colors.ink, fontFamily: font.bold, fontSize: 13, ...TABULAR },
+  questionMetricLabel: { color: colors.muted, fontFamily: font.semibold, fontSize: typography.micro.fontSize },
+  questionMetricValue: { color: colors.ink, fontFamily: font.bold, fontSize: typography.meta.fontSize, ...TABULAR },
   tableEmpty: { padding: 16 },
   tableRow: { flexDirection: 'row', alignItems: 'center', minHeight: 44, backgroundColor: colors.white },
   tableHead: { minHeight: 36, backgroundColor: colors.navy },
-  tableZebra: { backgroundColor: colors.page },
+  tableZebra: { backgroundColor: colors.navyMist },
   tableTotal: { backgroundColor: colors.navyMist, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.line },
   tableMeta: { flex: 1.5, minWidth: 0, color: colors.ink, fontFamily: font.semibold, fontSize: 12, lineHeight: 16, paddingHorizontal: 10, paddingVertical: 8 },
   tableLabel: { flex: 1.5, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 8, paddingVertical: 8 },

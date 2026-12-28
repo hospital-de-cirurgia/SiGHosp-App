@@ -4,7 +4,7 @@ import * as Haptics from 'expo-haptics'
 import { Activity, BarChart3, Building2, ClipboardCheck, FileText, Hand, Hospital, LayoutDashboard, type LucideIcon } from 'lucide-react-native'
 import type { DashboardTabRef } from '../api/dashboards'
 import { useLayout } from '../layout'
-import { colors, font, radius } from '../theme'
+import { colors, font, radius, typography } from '../theme'
 import { useReduceMotion } from './motion'
 
 const TAB_ICONS: Record<string, LucideIcon> = {
@@ -123,7 +123,7 @@ function TabFace({ tab, active, compact }: TabFaceProps) {
   return (
     <>
       <View style={[styles.icon, active && styles.activeIcon]}>
-        <Glyph accessible={false} color={active ? colors.navy : colors.white} size={17} strokeWidth={1.9} />
+        <Glyph accessible={false} color={active ? colors.accent : colors.white} size={17} strokeWidth={1.9} />
       </View>
       <Text style={[styles.label, compact && styles.labelCompact, active && styles.activeLabel]}>{tab.name}</Text>
       {active ? <View pointerEvents="none" style={styles.marker} /> : null}
@@ -153,13 +153,13 @@ const styles = StyleSheet.create({
   },
   tabGrow: { flex: 1, minWidth: 0 },
   tabCompact: { flexDirection: 'column', gap: 5, paddingHorizontal: 5 },
-  activeTab: { backgroundColor: colors.navyMist, borderColor: colors.navigationTabOutline },
+  activeTab: { backgroundColor: colors.navyMist, borderColor: colors.accentDeep },
   pressedTab: { backgroundColor: colors.darkLiftStrong },
   focusedTab: { borderColor: colors.brandGlow },
   icon: { width: 29, height: 29, borderRadius: 9, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.darkLift },
-  activeIcon: { backgroundColor: colors.navigationSelected },
-  label: { flexShrink: 1, color: colors.white, fontFamily: font.semibold, fontSize: 14, lineHeight: 18 },
-  labelCompact: { textAlign: 'center', fontSize: 13, lineHeight: 16 },
+  activeIcon: { backgroundColor: colors.navy },
+  label: { flexShrink: 1, color: colors.white, fontFamily: font.semibold, ...typography.label },
+  labelCompact: { textAlign: 'center', ...typography.meta },
   activeLabel: { color: colors.navy, fontFamily: font.bold },
-  marker: { position: 'absolute', bottom: 0, left: 10, right: 10, height: 3, borderTopLeftRadius: 3, borderTopRightRadius: 3, backgroundColor: colors.navy },
+  marker: { position: 'absolute', bottom: 0, left: 10, right: 10, height: 3, borderTopLeftRadius: 3, borderTopRightRadius: 3, backgroundColor: colors.accentDeep },
 })

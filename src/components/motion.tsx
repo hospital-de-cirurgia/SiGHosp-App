@@ -1,4 +1,4 @@
-import { createContext, startTransition, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
+import { createContext, startTransition, useContext, useEffect, useState, type ReactNode } from 'react'
 import { AccessibilityInfo, Animated, Easing, Pressable, StyleSheet, View, type LayoutChangeEvent, type PressableProps, type StyleProp, type ViewStyle } from 'react-native'
 import { LinearGradient } from 'expo-linear-gradient'
 import { colors, motion } from '../theme'
@@ -84,17 +84,19 @@ export function PressableScale({
   style,
   scaleTo = 0.97,
   disabled,
+  pressedStyle,
   ...props
-}: Omit<PressableProps, 'style' | 'children'> & { children: ReactNode; style?: StyleProp<ViewStyle>; scaleTo?: number }) {
+}: Omit<PressableProps, 'style' | 'children'> & { children: ReactNode; style?: StyleProp<ViewStyle>; scaleTo?: number; pressedStyle?: ViewStyle }) {
   const reduce = useReduceMotion()
+  const [down, setDown] = useState(false)
   const [scale] = useState(() => new Animated.Value(1))
   const to = (value: number) => {
     if (!reduce) Animated.spring(scale, { toValue: value, speed: 40, bounciness: value === 1 ? 6 : 0, useNativeDriver: motion.native }).start()
   }
   const [outer, inner] = splitLayout(style)
   return (
-    <Pressable disabled={disabled} style={({ pressed }) => [outer, reduce && pressed && styles.pressed]} onPressIn={() => to(scaleTo)} onPressOut={() => to(1)} {...props}>
-      <Animated.View style={[inner, outer.flex != null || outer.flexGrow != null ? styles.pressFill : null, !reduce && { transform: [{ scale }] }]}>{children}</Animated.View>
+    <Pressable disabled={disabled} style={({ pressed }) => [outer, reduce && pressed && styles.pressed]} onPressIn={() => { setDown(true); to(scaleTo) }} onPressOut={() => { setDown(false); to(1) }} {...props}>
+      <Animated.View style={[inner, outer.flex != null || outer.flexGrow != null ? styles.pressFill : null, !reduce && { transform: [{ scale }] }, down && pressedStyle]}>{children}</Animated.View>
     </Pressable>
   )
 }
@@ -181,7 +183,7 @@ export function Skeleton({
 
 export function ProgressBar({ value, height = 6, tone = colors.navy }: { value: number; height?: number; tone?: string }) {
   const [width, setWidth] = useState(0)
-  const fill = useRef(new Animated.Value(value)).current
+  const [fill] = useState(() => new Animated.Value(value))
   useEffect(() => {
     Animated.timing(fill, { toValue: value, duration: motion.slow, easing: easeOut, useNativeDriver: motion.native }).start()
   }, [fill, value])
@@ -194,7 +196,7 @@ export function ProgressBar({ value, height = 6, tone = colors.navy }: { value: 
 }
 
 export function Toggle({ value, onChange, disabled, label }: { value: boolean; onChange: (value: boolean) => void; disabled?: boolean; label?: string }) {
-  const progress = useRef(new Animated.Value(value ? 1 : 0)).current
+  const [progress] = useState(() => new Animated.Value(value ? 1 : 0))
   useEffect(() => {
     Animated.spring(progress, { toValue: value ? 1 : 0, speed: 24, bounciness: 6, useNativeDriver: motion.native }).start()
   }, [progress, value])

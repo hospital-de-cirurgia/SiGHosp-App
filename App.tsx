@@ -5,9 +5,10 @@ import { createNativeStackNavigator, type NativeStackNavigationOptions } from '@
 import { StatusBar } from 'expo-status-bar'
 import { useFonts } from 'expo-font'
 import { SourceSans3_400Regular, SourceSans3_500Medium, SourceSans3_600SemiBold, SourceSans3_700Bold, SourceSans3_800ExtraBold } from '@expo-google-fonts/source-sans-3'
-import { ClipboardList, FilePenLine, FileText, Home, Plus } from 'lucide-react-native'
+import { AvaliacoesIcon, FormulariosIcon, InicioIcon, NovaAvaliacaoIcon, RascunhosIcon } from './src/components/SighospIcons'
 import * as Haptics from 'expo-haptics'
-import { Animated, Keyboard, Platform, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native'
+import { Keyboard, Platform, StyleSheet, Text, View, useWindowDimensions } from 'react-native'
+import Reanimated, { Easing, useAnimatedStyle, useSharedValue, withSpring, withTiming } from 'react-native-reanimated'
 import { GestureHandlerRootView } from 'react-native-gesture-handler'
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { api } from './src/api/client'
@@ -20,6 +21,7 @@ import { ForgotPasswordScreen } from './src/screens/ForgotPasswordScreen'
 import { FormEditorScreen } from './src/screens/FormEditorScreen'
 import { FormsScreen } from './src/screens/FormsScreen'
 import { DashboardScreen } from './src/screens/DashboardScreen'
+import { InboxProvider } from './src/components/Inbox'
 import { DashboardsHomeScreen } from './src/screens/DashboardsHomeScreen'
 import { HomeScreen } from './src/screens/HomeScreen'
 import { LoginScreen } from './src/screens/LoginScreen'
@@ -31,11 +33,12 @@ import { ResetPasswordScreen } from './src/screens/ResetPasswordScreen'
 import { MODULE_DASHBOARDS, MODULE_FORMULARIOS } from './src/api/types'
 import { DASHBOARDS_KEY, peekEntry } from './src/modules/entry'
 import type { DashboardSummary } from './src/api/dashboards'
+import { CreateLeadProvider, useCreateLead } from './src/navigation/createLead'
 import { MODULE_NAV_RAIL_MARGIN, MODULE_NAV_RAIL_SPACE, MODULE_NAV_RAIL_WIDTH, MODULE_TAB_BAR_HEIGHT, moduleDockBottom } from './src/navigation/moduleDock'
-import { FadeIn, MotionPreferenceProvider, useReduceMotion } from './src/components/motion'
+import { FadeIn, MotionPreferenceProvider, PressableScale, useReduceMotion } from './src/components/motion'
 import { IntroSplash } from './src/components/IntroSplash'
 import { isTabletWindow, LayoutWidth, useLayout } from './src/layout'
-import { colors, font, motion } from './src/theme'
+import { colors, font, motion, radius, typography } from './src/theme'
 
 const AuthStackNav = createNativeStackNavigator<AuthStack>()
 const HomeStackNav = createNativeStackNavigator<HomeStack>()
@@ -49,31 +52,67 @@ const authScreenOptions: NativeStackNavigationOptions = {
   headerShown: false,
   animation: 'fade',
   animationDuration: 220,
-  contentStyle: { backgroundColor: colors.dark },
+  contentStyle: { backgroundColor: colors.page },
 }
 
 const screenOptions: NativeStackNavigationOptions = {
   headerShown: false,
-  animation: 'fade',
-  animationDuration: 220,
+  animation: 'slide_from_right',
   contentStyle: { backgroundColor: colors.page },
 }
 
 const tabIcon = {
-  Inicio: Home,
-  Avaliacoes: ClipboardList,
-  Salvos: FilePenLine,
-  Formularios: FileText,
+  Inicio: InicioIcon,
+  Avaliacoes: AvaliacoesIcon,
+  Rascunhos: RascunhosIcon,
+  Formularios: FormulariosIcon,
 } as const
 
 const tabLabel: Record<string, string> = {
   Inicio: 'Início',
   Avaliacoes: 'Avaliações',
-  Salvos: 'Rascunhos',
+  Rascunhos: 'Rascunhos',
   Formularios: 'Formulários',
 }
 
+const tabLabelShort: Record<string, string> = {
+  Inicio: 'Início',
+  Avaliacoes: 'Aval.',
+  Rascunhos: 'Rasc.',
+  Formularios: 'Form.',
+}
+
 const ISLAND_MAX = 520
+const INDICATOR_WIDTH = 28
+const INDICATOR_SPRING = { damping: 24, stiffness: 280, mass: 0.9, overshootClamping: true }
+const EASE_OUT = Easing.bezier(0.23, 1, 0.32, 1)
+
+function NovaCreateButton({
+  tablet,
+  support,
+  onPress,
+}: {
+  tablet: boolean
+  support: boolean
+  onPress: () => void
+}) {
+  const ink = support ? colors.onDarkMuted : colors.accent
+  return (
+    <PressableScale
+      accessibilityHint="Começa uma nova avaliação"
+      accessibilityLabel="Nova avaliação"
+      accessibilityRole="button"
+      onPress={onPress}
+      pressedStyle={styles.novaCreateDown}
+      style={[styles.novaCreate, tablet ? styles.novaCreateRail : styles.novaCreateIsland]}
+    >
+      <NovaAvaliacaoIcon color={ink} size={22} strokeWidth={2.25} />
+      <Text numberOfLines={tablet ? 2 : 1} style={[styles.novaCreateLabel, tablet && styles.novaCreateLabelRail, { color: ink }]}>
+        {tablet ? 'Nova avaliação' : 'Nova'}
+      </Text>
+    </PressableScale>
+  )
+}
 
 function DraftBadge({ count }: { count: number }) {
   return (
@@ -120,6 +159,7 @@ function FloatingTabBar({ state, navigation }: BottomTabBarProps) {
   const layout = useLayout()
   const { user } = useAuth()
   const canEvaluate = can(user, PERMS.evaluationsManage)
+  const createLead = useCreateLead()
   const reduceMotion = useReduceMotion()
   const keyboardOpen = useKeyboardVisible()
   const [tabFrames, setTabFrames] = useState<Record<string, { pos: number; size: number }>>({})
@@ -130,36 +170,64 @@ function FloatingTabBar({ state, navigation }: BottomTabBarProps) {
 
   const tablet = layout.isTablet
   const frame = tabFrames[currentRoute.key]
-  const indicatorX = frame ? (tablet ? frame.pos : frame.pos + (frame.size - 24) / 2) : null
+  const indicatorX = frame ? (tablet ? frame.pos : frame.pos + (frame.size - INDICATOR_WIDTH) / 2) : null
+  const keyboardGone = keyboardOpen && !tablet
+  const gone = hidden || keyboardGone
 
   function measureTab(key: string, pos: number, size: number) {
     setTabFrames((current) => (current[key]?.pos === pos && current[key]?.size === size ? current : { ...current, [key]: { pos, size } }))
   }
 
-  const [slide] = useState(() => new Animated.Value(0))
-  const [indicatorOpacity] = useState(() => new Animated.Value(0))
+  const slide = useSharedValue(0)
+  const indicatorOpacity = useSharedValue(0)
+  const dockHide = useSharedValue(0)
   const placed = useRef(false)
+
+  useEffect(() => {
+    placed.current = false
+  }, [tablet])
 
   useEffect(() => {
     const visible = indicatorX !== null ? 1 : 0
     if (indicatorX !== null && (reduceMotion || !placed.current)) {
       placed.current = true
-      slide.setValue(indicatorX)
-      indicatorOpacity.setValue(1)
+      slide.set(indicatorX)
+      indicatorOpacity.set(1)
       return
     }
     if (reduceMotion) {
-      indicatorOpacity.setValue(visible)
+      indicatorOpacity.set(visible)
+      if (indicatorX !== null) slide.set(indicatorX)
       return
     }
-    const animations = [Animated.timing(indicatorOpacity, { toValue: visible, duration: 160, useNativeDriver: motion.native })]
-    if (indicatorX !== null) animations.push(Animated.spring(slide, { toValue: indicatorX, damping: 24, stiffness: 280, mass: 0.9, useNativeDriver: motion.native }))
-    const animation = Animated.parallel(animations)
-    animation.start()
-    return () => animation.stop()
-  }, [indicatorX, indicatorOpacity, reduceMotion, slide])
+    indicatorOpacity.set(withTiming(visible, { duration: motion.fast, easing: EASE_OUT }))
+    if (indicatorX !== null) slide.set(withSpring(indicatorX, INDICATOR_SPRING))
+  }, [indicatorOpacity, indicatorX, reduceMotion, slide])
 
-  if (hidden || (keyboardOpen && !tablet)) return null
+  useEffect(() => {
+    // Teclado some e volta o tempo todo: a ilha acompanha sem atraso.
+    if (keyboardGone) {
+      dockHide.set(1)
+      return
+    }
+    if (reduceMotion) {
+      dockHide.set(hidden ? 1 : 0)
+      return
+    }
+    dockHide.set(withTiming(hidden ? 1 : 0, { duration: hidden ? motion.fast : motion.base, easing: EASE_OUT }))
+  }, [dockHide, hidden, keyboardGone, reduceMotion])
+
+  const indicatorStyle = useAnimatedStyle(() => ({
+    opacity: indicatorOpacity.get(),
+    transform: tablet ? [{ translateY: slide.get() }] : [{ translateX: slide.get() }],
+  }))
+  const dockStyle = useAnimatedStyle(() => {
+    const hide = dockHide.get()
+    return {
+      opacity: 1 - hide,
+      transform: tablet ? [{ translateX: hide * -18 }] : [{ translateY: hide * 18 }],
+    }
+  })
 
   function openNewEvaluation() {
     if (Platform.OS !== 'web') void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined)
@@ -168,14 +236,14 @@ function FloatingTabBar({ state, navigation }: BottomTabBarProps) {
 
   function renderTabletTab(route: (typeof state.routes)[number]) {
     const active = currentRoute.key === route.key
-    const Icon = tabIcon[route.name as keyof typeof tabIcon] ?? Home
-    const label = tabLabel[route.name] ?? route.name
-    const showDrafts = route.name === 'Salvos' && draftCount > 0
+    const Icon = tabIcon[route.name as keyof typeof tabIcon] ?? InicioIcon
+    const fullLabel = tabLabel[route.name] ?? route.name
+    const showDrafts = route.name === 'Rascunhos' && draftCount > 0
     return (
-      <Pressable
+      <PressableScale
         key={route.key}
-        accessibilityHint={route.name === 'Salvos' ? 'Avaliações ainda não concluídas' : undefined}
-        accessibilityLabel={showDrafts ? `${label}, ${draftCount} rascunho${draftCount === 1 ? '' : 's'}` : label}
+        accessibilityHint={route.name === 'Rascunhos' ? 'Avaliações ainda não concluídas' : undefined}
+        accessibilityLabel={showDrafts ? `${fullLabel}, ${draftCount} rascunho${draftCount === 1 ? '' : 's'}` : fullLabel}
         accessibilityRole="tab"
         accessibilityState={{ selected: active }}
         onPress={() => {
@@ -185,31 +253,31 @@ function FloatingTabBar({ state, navigation }: BottomTabBarProps) {
           navigation.navigate(route.name)
         }}
         onLayout={(event) => measureTab(route.key, event.nativeEvent.layout.y, event.nativeEvent.layout.height)}
-        style={({ pressed }) => [styles.railTab, pressed && styles.tabPressed]}
+        style={styles.railTab}
       >
         <View>
-          <Icon color={active ? colors.navy : colors.muted} size={22} strokeWidth={active ? 2.5 : 2} />
+          <Icon color={active ? colors.onDark : colors.onDarkMuted} size={24} strokeWidth={active ? 2.4 : 2.15} />
           {showDrafts ? <DraftBadge count={draftCount} /> : null}
         </View>
-        <Text maxFontSizeMultiplier={1.2} numberOfLines={1} style={[styles.railTabLabel, active && styles.tabLabelOn]}>
-          {label}
+        <Text numberOfLines={2} style={[styles.railTabLabel, active && styles.tabLabelOn]}>
+          {fullLabel}
         </Text>
-      </Pressable>
+      </PressableScale>
     )
   }
 
   function renderTab(route: (typeof state.routes)[number]) {
     const active = currentRoute.key === route.key
-    const Icon = tabIcon[route.name as keyof typeof tabIcon] ?? Home
+    const Icon = tabIcon[route.name as keyof typeof tabIcon] ?? InicioIcon
     const fullLabel = tabLabel[route.name] ?? route.name
     let label = fullLabel
-    if (layout.width < 360) label = ({ Avaliacoes: 'Aval.', Salvos: 'Rasc.', Formularios: 'Form.' }[route.name] ?? fullLabel)
+    if (layout.width < 400) label = tabLabelShort[route.name] ?? fullLabel
     else if (layout.width < 420 && route.name === 'Formularios') label = 'Form.'
-    const showDrafts = route.name === 'Salvos' && draftCount > 0
+    const showDrafts = route.name === 'Rascunhos' && draftCount > 0
     return (
-      <Pressable
+      <PressableScale
         key={route.key}
-        accessibilityHint={route.name === 'Salvos' ? 'Avaliações ainda não concluídas' : undefined}
+        accessibilityHint={route.name === 'Rascunhos' ? 'Avaliações ainda não concluídas' : undefined}
         accessibilityLabel={showDrafts ? `${fullLabel}, ${draftCount} rascunho${draftCount === 1 ? '' : 's'}` : fullLabel}
         accessibilityRole="tab"
         accessibilityState={{ selected: active }}
@@ -220,64 +288,67 @@ function FloatingTabBar({ state, navigation }: BottomTabBarProps) {
           navigation.navigate(route.name)
         }}
         onLayout={(event) => measureTab(route.key, event.nativeEvent.layout.x, event.nativeEvent.layout.width)}
-        style={({ pressed }) => [styles.tab, pressed && styles.tabPressed]}
+        style={styles.tab}
       >
         <View>
-          <Icon color={active ? colors.navy : colors.muted} size={tablet ? 21 : 22} strokeWidth={active ? 2.5 : 2} />
+          <Icon color={active ? colors.onDark : colors.onDarkMuted} size={24} strokeWidth={active ? 2.4 : 2.15} />
           {showDrafts ? <DraftBadge count={draftCount} /> : null}
         </View>
-        <Text maxFontSizeMultiplier={1.2} numberOfLines={1} style={[styles.tabLabel, active && styles.tabLabelOn]}>
+        <Text numberOfLines={1} style={[styles.tabLabel, active && styles.tabLabelOn]}>
           {label}
         </Text>
-      </Pressable>
+      </PressableScale>
     )
   }
 
   if (tablet) {
     return (
-      <View
-        pointerEvents="box-none"
-        style={[styles.railDock, { left: insets.left + MODULE_NAV_RAIL_MARGIN, top: insets.top + MODULE_NAV_RAIL_MARGIN, bottom: insets.bottom + MODULE_NAV_RAIL_MARGIN }]}
+      <Reanimated.View
+        accessibilityElementsHidden={gone}
+        importantForAccessibility={gone ? 'no-hide-descendants' : 'auto'}
+        pointerEvents={gone ? 'none' : 'box-none'}
+        style={[styles.railDock, { left: insets.left + MODULE_NAV_RAIL_MARGIN, top: insets.top + MODULE_NAV_RAIL_MARGIN, bottom: insets.bottom + MODULE_NAV_RAIL_MARGIN }, dockStyle]}
       >
         <View style={styles.rail}>
           {canEvaluate ? (
             <>
-              <Pressable
-                accessibilityHint="Começa uma nova avaliação"
-                accessibilityLabel="Nova avaliação"
-                accessibilityRole="button"
-                style={({ pressed }) => [styles.railAction, pressed && styles.newEvaluationPressed]}
-                onPress={openNewEvaluation}
-              >
-                <Plus color={colors.white} size={22} strokeWidth={2.5} />
-              </Pressable>
+              <View style={styles.railCreate}>
+                <NovaCreateButton support={createLead} tablet onPress={openNewEvaluation} />
+              </View>
               <View style={styles.railDivider} />
             </>
           ) : null}
           <View accessibilityRole="tablist" style={styles.railItems}>
             {indicatorX !== null ? (
-              <Animated.View
+              <Reanimated.View
                 pointerEvents="none"
-                style={[styles.railIndicator, { height: frame?.size ?? 0, opacity: indicatorOpacity, transform: [{ translateY: slide }] }]}
-              />
+                style={[styles.railIndicator, { height: frame?.size ?? 0 }, indicatorStyle]}
+              >
+                <View style={styles.railIndicatorMark} />
+              </Reanimated.View>
             ) : null}
             {state.routes.map(renderTabletTab)}
           </View>
         </View>
-      </View>
+      </Reanimated.View>
     )
   }
 
   return (
-    <View pointerEvents="box-none" style={[styles.dock, { paddingBottom: moduleDockBottom(insets.bottom) }]}>
+    <Reanimated.View
+      accessibilityElementsHidden={gone}
+      importantForAccessibility={gone ? 'no-hide-descendants' : 'auto'}
+      pointerEvents={gone ? 'none' : 'box-none'}
+      style={[styles.dock, { paddingBottom: moduleDockBottom(insets.bottom) }, dockStyle]}
+    >
       <View pointerEvents="box-none" style={[styles.dockColumn, { maxWidth: ISLAND_MAX }]}>
         <View style={styles.island}>
           <View style={styles.track}>
             <View accessibilityRole="tablist" style={styles.tablistRow}>
               {indicatorX !== null ? (
-                <Animated.View
+                <Reanimated.View
                   pointerEvents="none"
-                  style={[styles.indicator, { opacity: indicatorOpacity, transform: [{ translateX: slide }] }]}
+                  style={[styles.indicator, indicatorStyle]}
                 />
               ) : null}
               {state.routes.slice(0, 2).map(renderTab)}
@@ -286,21 +357,13 @@ function FloatingTabBar({ state, navigation }: BottomTabBarProps) {
             </View>
             {canEvaluate ? (
               <View pointerEvents="box-none" style={styles.createOverlay}>
-                <Pressable
-                  accessibilityHint="Começa uma nova avaliação"
-                  accessibilityLabel="Nova avaliação"
-                  accessibilityRole="button"
-                  style={({ pressed }) => [styles.newEvaluation, pressed && styles.newEvaluationPressed]}
-                  onPress={openNewEvaluation}
-                >
-                  <Plus color={colors.white} size={21} strokeWidth={2.5} />
-                </Pressable>
+                <NovaCreateButton support={createLead} tablet={false} onPress={openNewEvaluation} />
               </View>
             ) : null}
           </View>
         </View>
       </View>
-    </View>
+    </Reanimated.View>
   )
 }
 
@@ -403,7 +466,7 @@ function AppTabs() {
       >
         <Tabs.Screen name="Inicio" component={HomeNav} options={{ title: 'Início' }} />
         <Tabs.Screen name="Avaliacoes" component={SavedNav} options={{ title: 'Avaliações' }} />
-        <Tabs.Screen name="Salvos" component={LibraryNav} options={{ title: tabLabel.Salvos }} />
+        <Tabs.Screen name="Rascunhos" component={LibraryNav} options={{ title: tabLabel.Rascunhos }} />
         <Tabs.Screen name="Formularios" component={FormsNav} options={{ title: 'Formulários' }} />
       </Tabs.Navigator>
     </LayoutWidth>
@@ -418,6 +481,7 @@ function useOrientationPolicy() {
     // O app já instalado não tem esse módulo nativo; ele chega com a build nova.
     // Carregar sob demanda evita derrubar o bundle atual enquanto ela não termina.
     try {
+      // eslint-disable-next-line @typescript-eslint/no-require-imports -- o módulo nativo só existe na build nova
       const ScreenOrientation = require('expo-screen-orientation') as typeof import('expo-screen-orientation')
       void ScreenOrientation.lockAsync(tablet ? ScreenOrientation.OrientationLock.DEFAULT : ScreenOrientation.OrientationLock.PORTRAIT_UP).catch(() => undefined)
     } catch {
@@ -464,7 +528,9 @@ function Gate({ fontsReady }: { fontsReady: boolean }) {
           importantForAccessibility={introVisible ? 'no-hide-descendants' : 'auto'}
           pointerEvents={introVisible ? 'none' : 'auto'}
         >
-          {release.status === 'required' ? <UpdateRequiredScreen policy={release.policy} /> : user ? <ModuleStage /> : <AuthNav />}
+          {release.status === 'required' ? <UpdateRequiredScreen policy={release.policy} /> : user ? (
+            <InboxProvider key={user.id} userId={user.id}><ModuleStage /></InboxProvider>
+          ) : <AuthNav />}
         </View>
       ) : null}
       {introVisible ? <IntroSplash ready={appReady} onDone={finishIntro} /> : null}
@@ -512,10 +578,12 @@ export default function App() {
       <SafeAreaProvider>
         <AuthProvider>
           <MotionPreferenceProvider>
+            <CreateLeadProvider>
             <NavigationContainer linking={linking} theme={navTheme}>
               <StatusBar style="dark" />
               <Gate fontsReady={fontsLoaded || Boolean(fontError)} />
             </NavigationContainer>
+            </CreateLeadProvider>
           </MotionPreferenceProvider>
         </AuthProvider>
       </SafeAreaProvider>
@@ -534,82 +602,80 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   dockColumn: { position: 'relative', width: '100%' },
-  newEvaluation: {
-    width: 48,
-    height: 40,
-    borderRadius: 14,
-    backgroundColor: colors.navy,
+  novaCreate: {
     alignItems: 'center',
     justifyContent: 'center',
-    shadowColor: colors.navy,
-    shadowOpacity: 0.24,
-    shadowRadius: 8,
-    shadowOffset: { width: 0, height: 3 },
-    elevation: 4,
+    gap: 4,
+    borderRadius: radius.lg,
+    backgroundColor: colors.darkLift,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.darkLiftStrong,
   },
-  newEvaluationPressed: { transform: [{ scale: 0.95 }] },
+  novaCreateIsland: { width: 56, height: 56, minWidth: 48, minHeight: 48 },
+  novaCreateRail: { width: 100, minHeight: 72, paddingHorizontal: 8, paddingVertical: 8 },
+  novaCreateDown: { backgroundColor: colors.darkLiftStrong },
+  novaCreateLabel: {
+    fontFamily: font.semibold,
+    fontSize: typography.label.fontSize,
+    lineHeight: typography.label.lineHeight,
+    textAlign: 'center',
+  },
+  novaCreateLabelRail: { width: '100%' },
   island: {
     width: '100%',
     height: MODULE_TAB_BAR_HEIGHT,
-    borderRadius: 22,
+    borderRadius: 24,
     paddingHorizontal: 8,
     justifyContent: 'center',
-    backgroundColor: colors.navigationSurface,
-    borderWidth: 1,
-    borderColor: colors.line,
+    backgroundColor: colors.navy,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.darkLiftStrong,
     shadowColor: colors.navy,
     shadowOpacity: 0.1,
-    shadowRadius: 15,
-    shadowOffset: { width: 0, height: 6 },
+    shadowRadius: 16,
+    shadowOffset: { width: 0, height: 8 },
     elevation: 4,
   },
   track: { flex: 1, alignSelf: 'stretch', position: 'relative' },
   tablistRow: { flex: 1, flexDirection: 'row', position: 'relative' },
-  createSlot: { width: 56 },
+  createSlot: { width: 68 },
   createOverlay: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center' },
   indicator: {
     position: 'absolute',
-    top: 0,
+    top: 4,
     left: 0,
-    width: 24,
-    height: 2.5,
-    backgroundColor: colors.navy,
-    borderBottomLeftRadius: 3,
-    borderBottomRightRadius: 3,
+    width: INDICATOR_WIDTH,
+    height: 4,
+    backgroundColor: colors.accent,
+    borderRadius: 999,
   },
-  tab: { flex: 1, minWidth: 0, alignItems: 'center', justifyContent: 'center', gap: 4, paddingHorizontal: 2 },
-  tabPressed: { opacity: 0.6 },
-  tabLabel: { color: colors.muted, fontFamily: font.medium, fontSize: 10.5, lineHeight: 12, textAlign: 'center', width: '100%' },
-  tabLabelOn: { color: colors.navy, fontFamily: font.bold },
+  tab: { flex: 1, minWidth: 0, minHeight: 48, alignItems: 'center', justifyContent: 'center', gap: 4, paddingHorizontal: 2 },
+  tabLabel: { color: colors.onDarkMuted, fontFamily: font.medium, fontSize: typography.label.fontSize, textAlign: 'center', width: '100%' },
+  tabLabelOn: { color: colors.onDark, fontFamily: font.semibold },
   railDock: { position: 'absolute', zIndex: 10, width: MODULE_NAV_RAIL_WIDTH, justifyContent: 'center' },
   rail: {
     width: MODULE_NAV_RAIL_WIDTH,
     alignItems: 'center',
     paddingVertical: 8,
     borderRadius: 28,
-    backgroundColor: colors.navigationSurface,
-    borderWidth: 1,
-    borderColor: colors.line,
+    backgroundColor: colors.navy,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.darkLiftStrong,
     shadowColor: colors.navy,
     shadowOpacity: 0.1,
-    shadowRadius: 15,
-    shadowOffset: { width: 0, height: 6 },
+    shadowRadius: 16,
+    shadowOffset: { width: 0, height: 8 },
     elevation: 8,
   },
-  railAction: {
-    width: 56,
-    height: 48,
+  railCreate: {
     marginTop: 4,
-    borderRadius: 16,
-    backgroundColor: colors.navy,
-    alignItems: 'center',
-    justifyContent: 'center',
   },
-  railDivider: { width: 32, height: StyleSheet.hairlineWidth, marginVertical: 10, backgroundColor: colors.line },
+  railDivider: { width: 48, height: StyleSheet.hairlineWidth, marginVertical: 12, backgroundColor: colors.darkLiftStrong },
   railItems: { width: '100%', alignItems: 'center', gap: 4, position: 'relative' },
-  railIndicator: { position: 'absolute', top: 0, width: 64, borderRadius: 18, backgroundColor: colors.navySoft },
-  railTab: { width: 64, minHeight: 60, alignItems: 'center', justifyContent: 'center', gap: 4, paddingHorizontal: 2 },
-  railTabLabel: { color: colors.muted, fontFamily: font.semibold, fontSize: 11, lineHeight: 13, textAlign: 'center', width: '100%' },
+  railIndicator: { position: 'absolute', top: 0, width: 100, borderRadius: 16, backgroundColor: colors.darkLiftStrong, overflow: 'hidden' },
+  railIndicatorMark: { position: 'absolute', left: 0, top: 16, bottom: 16, width: 4, borderRadius: 2, backgroundColor: colors.accent },
+  railTab: { width: 100, minHeight: 72, alignItems: 'center', justifyContent: 'center', gap: 4, paddingVertical: 8, paddingHorizontal: 4 },
+  railTabLabel: { color: colors.onDarkMuted, fontFamily: font.medium, fontSize: typography.label.fontSize, textAlign: 'center', width: '100%' },
   badge: {
     position: 'absolute',
     top: -4,
@@ -617,12 +683,12 @@ const styles = StyleSheet.create({
     minWidth: 16,
     height: 16,
     paddingHorizontal: 4,
-    borderRadius: 999,
+    borderRadius: 8,
     backgroundColor: colors.warnSoft,
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1.5,
-    borderColor: colors.navigationSurface,
+    borderColor: colors.navy,
   },
   badgeText: { color: colors.warn, fontFamily: font.bold, fontSize: 10, lineHeight: 12 },
 })

@@ -1,6 +1,6 @@
 import { StyleSheet, Text, View } from 'react-native'
 import { goalFlagLabel, goalStanding, goalStandingLabel, goalTarget, type GoalRef } from '../api/dashboards'
-import { colors, font, radius } from '../theme'
+import { colors, font, radius, typography } from '../theme'
 
 type Props = {
   rate: number | null
@@ -31,5 +31,5 @@ const danger = { flag: { backgroundColor: colors.dangerSoft }, text: { color: co
 const styles = StyleSheet.create({
   flag: { alignSelf: 'flex-start', borderRadius: radius.pill, paddingHorizontal: 8, paddingVertical: 3 },
   center: { alignSelf: 'center' },
-  text: { fontFamily: font.bold, fontSize: 11, lineHeight: 14, textAlign: 'center' },
+  text: { fontFamily: font.bold, ...typography.micro, textAlign: 'center' },
 })

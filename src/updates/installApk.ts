@@ -1,8 +1,8 @@
 import { Platform } from 'react-native'
+import * as Application from 'expo-application'
 import * as FileSystem from 'expo-file-system/legacy'
 import * as IntentLauncher from 'expo-intent-launcher'
 
-const PACKAGE = 'com.sighosp.formularios'
 const APK_NAME = 'sighosp-update.apk'
 
 /** Permite que o instalador do Android leia o arquivo baixado. */
@@ -32,9 +32,11 @@ export async function installApk(fileUri: string): Promise<'installer' | 'permis
       type: 'application/vnd.android.package-archive',
     })
     return 'installer'
-  } catch {
+  } catch (error) {
+    const packageName = Application.applicationId
+    if (!packageName) throw error
     await IntentLauncher.startActivityAsync('android.settings.MANAGE_UNKNOWN_APP_SOURCES', {
-      data: `package:${PACKAGE}`,
+      data: `package:${packageName}`,
     })
     return 'permission'
   }

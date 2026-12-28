@@ -1,9 +1,9 @@
-import { memo, useCallback, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { FlatList, Modal, Pressable, StyleSheet, Text, TextInput, View, useWindowDimensions, type ListRenderItem } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Check, Search, Star, X } from 'lucide-react-native'
 import { upper, type FormModel } from '../api/types'
-import { colors, font, radius, shadowStrong } from '../theme'
+import { colors, font, radius, shadowStrong, typography } from '../theme'
 import { PressableScale, Skeleton } from './motion'
 
 type Props = {
@@ -64,8 +64,10 @@ export function FormPicker({ open, forms, value, loading = false, recentIds = []
 
   const onChangeRef = useRef(onChange)
   const onCloseRef = useRef(onClose)
-  onChangeRef.current = onChange
-  onCloseRef.current = onClose
+  useEffect(() => {
+    onChangeRef.current = onChange
+    onCloseRef.current = onClose
+  }, [onChange, onClose])
   const pick = useCallback((formId: number) => {
     onChangeRef.current(String(formId))
     setQuery('')
@@ -211,7 +213,7 @@ const styles = StyleSheet.create({
   },
   grabber: { alignSelf: 'center', width: 42, height: 4, borderRadius: 999, backgroundColor: colors.line, marginBottom: 10 },
   head: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, paddingBottom: 10 },
-  title: { flex: 1, color: colors.ink, fontFamily: font.display, fontSize: 20 },
+  title: { flex: 1, color: colors.ink, fontFamily: font.display, fontSize: typography.pageTitle.fontSize },
   close: { width: 48, height: 48, borderRadius: 12, backgroundColor: colors.fill, alignItems: 'center', justifyContent: 'center' },
   clearSearch: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center', borderRadius: radius.sm },
   search: {
@@ -228,7 +230,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
   },
   searchFocus: { borderBottomColor: colors.navy },
-  searchInput: { flex: 1, minWidth: 0, color: colors.ink, fontFamily: font.regular, fontSize: 16, paddingVertical: 12 },
+  searchInput: { flex: 1, minWidth: 0, color: colors.ink, fontFamily: font.regular, fontSize: typography.body.fontSize, paddingVertical: 12 },
   searchSkeleton: { flex: 1 },
   searchDisabled: { opacity: 0.85 },
   list: { flex: 1, minHeight: 0, paddingHorizontal: 4 },
@@ -245,12 +247,11 @@ const styles = StyleSheet.create({
   },
   loadingCopy: { flex: 1, gap: 8 },
   sectionHead: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 12, marginTop: 6, marginBottom: 8 },
-  sectionTitle: { color: colors.navy, fontFamily: font.semibold, fontSize: 14, lineHeight: 20 },
+  sectionTitle: { color: colors.navy, fontFamily: font.semibold, ...typography.label },
   group: {
     color: colors.muted,
     fontFamily: font.bold,
-    fontSize: 13,
-    lineHeight: 19,
+    ...typography.meta,
     marginTop: 14,
     marginBottom: 8,
     marginHorizontal: 12,
@@ -267,9 +268,9 @@ const styles = StyleSheet.create({
   },
   rowOn: { backgroundColor: colors.navyMist },
   rowCopy: { flex: 1, gap: 2 },
-  rowTitle: { color: colors.ink, fontFamily: font.semibold, fontSize: 16, lineHeight: 23 },
+  rowTitle: { color: colors.ink, fontFamily: font.semibold, ...typography.itemTitle },
   rowTitleOn: { color: colors.navy },
-  rowMeta: { color: colors.muted, fontFamily: font.regular, fontSize: 13, lineHeight: 18 },
+  rowMeta: { color: colors.muted, fontFamily: font.regular, ...typography.meta },
   check: { width: 28, height: 28, borderRadius: 14, backgroundColor: colors.navy, alignItems: 'center', justifyContent: 'center' },
-  empty: { color: colors.muted, fontFamily: font.medium, fontSize: 14, textAlign: 'center', paddingVertical: 28 },
+  empty: { color: colors.muted, fontFamily: font.medium, fontSize: typography.secondary.fontSize, textAlign: 'center', paddingVertical: 28 },
 })

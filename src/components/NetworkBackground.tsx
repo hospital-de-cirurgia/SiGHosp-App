@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import {
   AccessibilityInfo,
   Animated,
@@ -142,11 +142,11 @@ export function NetworkBackground({ tone = 'dark' }: { tone?: 'dark' | 'light' }
         vignette: colors.dark,
       }
 
-  const phase = useRef(new Animated.Value(0)).current
-  const drift = useRef(new Animated.Value(0)).current
-  const driftFar = useRef(new Animated.Value(0)).current
-  const glow = useRef(new Animated.Value(0)).current
-  const twinkle = useRef(new Animated.Value(0)).current
+  const [phase] = useState(() => new Animated.Value(0))
+  const [drift] = useState(() => new Animated.Value(0))
+  const [driftFar] = useState(() => new Animated.Value(0))
+  const [glow] = useState(() => new Animated.Value(0))
+  const [twinkle] = useState(() => new Animated.Value(0))
 
   const far = useMemo(() => seedConstellation(size.width, size.height, 14, 2, 150, 2), [size.width, size.height])
   const nearA = useMemo(() => seedConstellation(size.width, size.height, 22, 5, 128, 3), [size.width, size.height])

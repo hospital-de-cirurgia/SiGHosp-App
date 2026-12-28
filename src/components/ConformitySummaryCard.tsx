@@ -1,8 +1,8 @@
-﻿import { useState } from 'react'
+import { useState } from 'react'
 import { Check, Minus, X } from 'lucide-react-native'
 import { StyleSheet, Text, View, useWindowDimensions } from 'react-native'
 import type { ConformitySummary } from '../api/types'
-import { colors, font, radius } from '../theme'
+import { colors, font, radius, typography } from '../theme'
 
 export function ConformitySummaryCard({ summary }: { summary?: ConformitySummary | null }) {
   const [width, setWidth] = useState(0)
@@ -76,25 +76,25 @@ export function ConformitySummaryCard({ summary }: { summary?: ConformitySummary
 }
 
 const styles = StyleSheet.create({
-  card: { backgroundColor: colors.white, borderColor: colors.line, borderWidth: 1, borderRadius: radius.lg, overflow: 'hidden' },
+  card: { backgroundColor: colors.surface, borderColor: colors.line, borderWidth: 1, borderRadius: radius.lg, overflow: 'hidden' },
   result: { paddingHorizontal: 12, paddingTop: 12, flexDirection: 'row', alignItems: 'center', gap: 16 },
   resultStacked: { flexDirection: 'column', alignItems: 'stretch', gap: 8 },
   resultCopy: { flex: 1, minWidth: 0, gap: 8 },
-  title: { color: colors.navy, fontFamily: font.semibold, fontSize: 14, lineHeight: 20 },
+  title: { color: colors.navy, fontFamily: font.semibold, ...typography.itemTitle },
   rate: { color: colors.navy, fontFamily: font.bold, fontSize: 32, lineHeight: 40, fontVariant: ['tabular-nums'] },
-  unit: { color: colors.muted, fontFamily: font.medium, fontSize: 18 },
-  empty: { color: colors.muted, fontFamily: font.regular, fontSize: 12, lineHeight: 16 },
-  emptyCard: { backgroundColor: colors.surfaceRaised, borderRadius: radius.md, padding: 12, gap: 6 },
-  emptyCount: { color: colors.body, fontFamily: font.semibold, fontSize: 12, lineHeight: 16 },
-  track: { height: 5, borderRadius: radius.pill, backgroundColor: colors.navySoft, overflow: 'hidden' },
+  unit: { color: colors.muted, fontFamily: font.medium, fontSize: typography.body.fontSize },
+  empty: { color: colors.muted, fontFamily: font.regular, ...typography.meta },
+  emptyCard: { backgroundColor: colors.white, borderRadius: radius.md, padding: 12, gap: 6 },
+  emptyCount: { color: colors.body, fontFamily: font.semibold, ...typography.meta },
+  track: { height: 5, borderRadius: radius.pill, backgroundColor: colors.line, overflow: 'hidden' },
   fill: { height: '100%', borderRadius: radius.pill, backgroundColor: colors.navy },
   counts: { flexDirection: 'row', margin: 12, gap: 8 },
   countsStacked: { flexDirection: 'column' },
-  metric: { flex: 1, minWidth: 0, alignItems: 'center', gap: 4, paddingHorizontal: 6, paddingVertical: 8, borderRadius: radius.sm, backgroundColor: colors.surfaceRaised },
+  metric: { flex: 1, minWidth: 0, alignItems: 'center', gap: 4, paddingHorizontal: 6, paddingVertical: 8, borderRadius: radius.sm, backgroundColor: colors.white },
   metricStacked: { flex: 0, flexDirection: 'row', alignItems: 'center' },
   icon: { width: 24, height: 24, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
   metricTop: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center', gap: 4 },
-  value: { color: colors.ink, fontFamily: font.bold, fontSize: 20, lineHeight: 24, fontVariant: ['tabular-nums'] },
-  label: { color: colors.body, fontFamily: font.semibold, fontSize: 12, lineHeight: 16, textAlign: 'center' },
+  value: { color: colors.ink, fontFamily: font.bold, ...typography.pageTitle, fontVariant: ['tabular-nums'] },
+  label: { color: colors.body, fontFamily: font.semibold, ...typography.meta, textAlign: 'center' },
   labelStacked: { flex: 1 },
 })

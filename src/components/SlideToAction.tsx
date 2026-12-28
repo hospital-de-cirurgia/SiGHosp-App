@@ -2,10 +2,10 @@ import { useEffect, useRef, useState } from 'react'
 import {
   Animated,
   Easing,
-  PanResponder,
   StyleSheet,
   Text,
   View,
+  type GestureResponderEvent,
   type LayoutChangeEvent,
   type StyleProp,
   type ViewStyle,
@@ -13,7 +13,7 @@ import {
 import { ChevronRight } from 'lucide-react-native'
 import { tap } from './answer'
 import { LoadingDots } from './LoadingDots'
-import { colors, font, motion } from '../theme'
+import { colors, font, motion, typography } from '../theme'
 
 type Props = {
   label?: string
@@ -43,15 +43,23 @@ export function SlideToAction({
   const [width, setWidth] = useState(0)
   const [labelWidth, setLabelWidth] = useState(0)
   const max = Math.max(width - THUMB - PAD * 2, 0)
-  const x = useRef(new Animated.Value(0)).current
-  const shine = useRef(new Animated.Value(0)).current
+  const [x] = useState(() => new Animated.Value(0))
+  const [shine] = useState(() => new Animated.Value(0))
   const armed = useRef(false)
   const locked = useRef(false)
   const start = useRef(0)
   const maxRef = useRef(0)
   const blocked = useRef(false)
-  maxRef.current = max
-  blocked.current = Boolean(disabled || loading)
+  const onConfirmRef = useRef(onConfirm)
+  const touchX = useRef(0)
+  const lastDx = useRef(0)
+  const lastT = useRef(0)
+  const vx = useRef(0)
+  useEffect(() => {
+    maxRef.current = max
+    blocked.current = Boolean(disabled || loading)
+    onConfirmRef.current = onConfirm
+  }, [disabled, loading, max, onConfirm])
 
   function home() {
     locked.current = false
@@ -63,7 +71,7 @@ export function SlideToAction({
     locked.current = true
     Animated.timing(x, { toValue: maxRef.current, duration: 160, easing: Easing.out(Easing.cubic), useNativeDriver: false }).start(() => {
       tap(true)
-      void Promise.resolve(onConfirm()).catch(() => home())
+      void Promise.resolve(onConfirmRef.current()).catch(() => home())
     })
   }
 
@@ -73,11 +81,13 @@ export function SlideToAction({
       x.setValue(maxRef.current)
       return
     }
-    home()
-  }, [loading, resetKey])
+    locked.current = false
+    armed.current = false
+    Animated.spring(x, { toValue: 0, speed: 20, bounciness: 7, useNativeDriver: false }).start()
+  }, [loading, resetKey, x])
 
   useEffect(() => {
-    if (blocked.current || !labelWidth) return
+    if (disabled || loading || !labelWidth) return
     shine.setValue(0)
     const loop = Animated.loop(
       Animated.sequence([
@@ -89,39 +99,9 @@ export function SlideToAction({
     return () => loop.stop()
   }, [disabled, loading, labelWidth, shine])
 
-  const pan = useRef(
-    PanResponder.create({
-      onStartShouldSetPanResponder: () => !blocked.current && !locked.current && maxRef.current > 0,
-      onMoveShouldSetPanResponder: (_, g) => !blocked.current && !locked.current && Math.abs(g.dx) > 3,
-      onPanResponderTerminationRequest: () => false,
-      onPanResponderGrant: () => {
-        x.stopAnimation((value) => {
-          start.current = value
-        })
-        tap()
-      },
-      onPanResponderMove: (_, g) => {
-        if (locked.current) return
-        const next = Math.min(Math.max(start.current + g.dx, 0), maxRef.current)
-        x.setValue(next)
-        const ratio = maxRef.current ? next / maxRef.current : 0
-        if (ratio >= THRESHOLD && !armed.current) {
-          armed.current = true
-          tap()
-        } else if (ratio < THRESHOLD - 0.1) armed.current = false
-      },
-      onPanResponderRelease: (_, g) => {
-        if (locked.current) return
-        const next = Math.min(Math.max(start.current + g.dx, 0), maxRef.current)
-        const ratio = maxRef.current ? next / maxRef.current : 0
-        if (ratio >= THRESHOLD || (g.vx > 0.8 && ratio > 0.5)) finish()
-        else home()
-      },
-      onPanResponderTerminate: () => {
-        if (!locked.current) home()
-      },
-    }),
-  ).current
+  function dragDx(event: GestureResponderEvent) {
+    return event.nativeEvent.pageX - touchX.current
+  }
 
   const range = Math.max(max, 1)
   const labelOpacity = x.interpolate({ inputRange: [0, range * 0.45], outputRange: [1, 0], extrapolate: 'clamp' })
@@ -155,7 +135,50 @@ export function SlideToAction({
         </View>
       </Animated.View>
 
-      <Animated.View {...pan.panHandlers} style={[styles.thumb, { transform: [{ translateX: x }] }]}>
+      <Animated.View
+        style={[styles.thumb, { transform: [{ translateX: x }] }]}
+        onTouchStart={(event) => {
+          touchX.current = event.nativeEvent.pageX
+          lastDx.current = 0
+          lastT.current = Date.now()
+          vx.current = 0
+        }}
+        onStartShouldSetResponder={() => !blocked.current && !locked.current && maxRef.current > 0}
+        onMoveShouldSetResponder={(event) => !blocked.current && !locked.current && Math.abs(dragDx(event)) > 3}
+        onResponderTerminationRequest={() => false}
+        onResponderGrant={() => {
+          x.stopAnimation((value) => {
+            start.current = value
+          })
+          tap()
+        }}
+        onResponderMove={(event) => {
+          if (locked.current) return
+          const dx = dragDx(event)
+          const now = Date.now()
+          vx.current = (dx - lastDx.current) / Math.max(now - lastT.current, 1)
+          lastDx.current = dx
+          lastT.current = now
+          const next = Math.min(Math.max(start.current + dx, 0), maxRef.current)
+          x.setValue(next)
+          const ratio = maxRef.current ? next / maxRef.current : 0
+          if (ratio >= THRESHOLD && !armed.current) {
+            armed.current = true
+            tap()
+          } else if (ratio < THRESHOLD - 0.1) armed.current = false
+        }}
+        onResponderRelease={(event) => {
+          if (locked.current) return
+          const dx = dragDx(event)
+          const next = Math.min(Math.max(start.current + dx, 0), maxRef.current)
+          const ratio = maxRef.current ? next / maxRef.current : 0
+          if (ratio >= THRESHOLD || (vx.current > 0.8 && ratio > 0.5)) finish()
+          else home()
+        }}
+        onResponderTerminate={() => {
+          if (!locked.current) home()
+        }}
+      >
         {loading ? <LoadingDots /> : <ChevronRight color={colors.navy} size={26} strokeWidth={2.5} />}
       </Animated.View>
     </View>
@@ -183,7 +206,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     paddingLeft: THUMB,
   },
-  label: { color: 'rgba(255,255,255,0.72)', fontFamily: font.semibold, fontSize: 17, letterSpacing: -0.2 },
+  label: { color: 'rgba(255,255,255,0.72)', fontFamily: font.semibold, fontSize: typography.itemTitle.fontSize, letterSpacing: -0.2 },
   labelShine: { color: colors.white },
   shineWindow: {
     position: 'absolute',

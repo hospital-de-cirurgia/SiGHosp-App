@@ -3,7 +3,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native'
 import { CalendarDays, ChevronDown } from 'lucide-react-native'
 import { DateRangeSheet, formatRange, type DatePreset, type Range } from './DateRange'
 import { PressableScale } from './motion'
-import { colors, font, radius } from '../theme'
+import { colors, font, radius, typography } from '../theme'
 
 type PeriodOption<T extends string> = { key: T; label: string }
 
@@ -40,7 +40,7 @@ export function DashboardPeriodBar<T extends string>({
         accessibilityLabel={`Período: ${title}, ${formatRange(range)}`}
         accessibilityRole="button"
         accessibilityState={{ expanded: open }}
-        hitSlop={6}
+        hitSlop={0}
         scaleTo={0.97}
         style={styles.trigger}
         onPress={() => setOpen(true)}
@@ -129,13 +129,13 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 6,
     maxWidth: '100%',
-    minHeight: 34,
+    minHeight: 48,
     paddingHorizontal: 10,
     paddingVertical: 6,
     borderRadius: radius.pill,
     backgroundColor: colors.navySoft,
   },
-  triggerText: { flexShrink: 1, color: colors.navy, fontFamily: font.bold, fontSize: 13 },
+  triggerText: { flexShrink: 1, color: colors.navy, fontFamily: font.bold, fontSize: typography.meta.fontSize },
   triggerSep: { color: colors.muted, fontFamily: font.medium },
   triggerRange: { color: colors.body, fontFamily: font.medium },
   toolbar: {
@@ -145,7 +145,7 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   actions: { flexDirection: 'row', alignItems: 'center', gap: 8, marginLeft: 'auto' },
-  clear: { minHeight: 34, justifyContent: 'center', paddingHorizontal: 4 },
-  clearText: { color: colors.navy, fontFamily: font.semibold, fontSize: 13, textDecorationLine: 'underline' },
+  clear: { minHeight: 48, justifyContent: 'center', paddingHorizontal: 4 },
+  clearText: { color: colors.navy, fontFamily: font.semibold, fontSize: typography.meta.fontSize, textDecorationLine: 'underline' },
   pressed: { opacity: 0.7 },
 })

@@ -1,4 +1,4 @@
-﻿import { useEffect, useRef, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { AccessibilityInfo, Animated, Easing, StyleSheet, View } from 'react-native'
 import { Skeleton } from './motion'
 import { UpdatingStatus } from './LoadingDots'
@@ -20,8 +20,8 @@ export function DashboardUpdating({ label = 'Atualizando indicadores' }: { label
 
 /** Entrada suave quando os dados chegam (troca de aba ou primeira carga). */
 export function Reveal({ children }: { children: ReactNode }) {
-  const opacity = useRef(new Animated.Value(0)).current
-  const shift = useRef(new Animated.Value(8)).current
+  const [opacity] = useState(() => new Animated.Value(0))
+  const [shift] = useState(() => new Animated.Value(8))
   useEffect(() => {
     let cancelled = false
     void AccessibilityInfo.isReduceMotionEnabled().then((reduce) => {
@@ -246,11 +246,11 @@ export function HistoryBodySkeleton({ wide, compact = false }: { wide: boolean; 
   )
   const hero = (
     <View style={[styles.historyHero, wide && styles.historyHeroWide]}>
-      <Skeleton height={12} tone="dark" width="78%" />
-      <Skeleton height={12} style={styles.gap8} tone="dark" width="52%" />
-      <Skeleton height={28} radius={8} style={styles.gap16} tone="dark" width={120} />
-      <Skeleton height={52} radius={10} style={styles.gap12} tone="dark" width={180} />
-      <Skeleton height={16} style={styles.gap12} tone="dark" width={110} />
+      <Skeleton height={12} width="78%" />
+      <Skeleton height={12} style={styles.gap8} width="52%" />
+      <Skeleton height={28} radius={8} style={styles.gap16} width={120} />
+      <Skeleton height={52} radius={10} style={styles.gap12} width={180} />
+      <Skeleton height={16} style={styles.gap12} width={110} />
     </View>
   )
   return (
@@ -278,19 +278,19 @@ export function HistoryBodySkeleton({ wide, compact = false }: { wide: boolean; 
 export function HygieneBodySkeleton() {
   return (
     <View accessibilityLabel="Carregando higiene das mãos" accessibilityRole="progressbar">
-      <View style={[styles.card, styles.hygieneHero, styles.cardGap]}>
+      <View style={[styles.card, styles.cardGap]}>
         <View style={styles.row}>
-          <Skeleton height={40} radius={12} tone="dark" width={40} />
+          <Skeleton height={40} radius={12} width={40} />
           <View style={styles.grow}>
-            <Skeleton height={14} tone="dark" width="70%" />
-            <Skeleton height={11} style={styles.gap8} tone="dark" width="42%" />
+            <Skeleton height={14} width="70%" />
+            <Skeleton height={11} style={styles.gap8} width="42%" />
           </View>
         </View>
-        <Skeleton height={44} radius={10} style={styles.gap16} tone="dark" width={120} />
-        <Skeleton height={10} style={styles.gap12} tone="dark" width="100%" />
+        <Skeleton height={44} radius={10} style={styles.gap16} width={120} />
+        <Skeleton height={10} style={styles.gap12} width="100%" />
         <View style={[styles.row, styles.gap16]}>
-          <Skeleton height={28} radius={8} tone="dark" width="46%" />
-          <Skeleton height={28} radius={8} tone="dark" width="46%" />
+          <Skeleton height={28} radius={8} width="46%" />
+          <Skeleton height={28} radius={8} width="46%" />
         </View>
       </View>
 
@@ -349,7 +349,7 @@ export function HygieneSkeleton() {
 }
 
 const surface = {
-  backgroundColor: colors.white,
+  backgroundColor: colors.surface,
   borderRadius: radius.lg,
   borderWidth: StyleSheet.hairlineWidth,
   borderColor: colors.line,
@@ -372,7 +372,7 @@ const styles = StyleSheet.create({
   tile: {
     flex: 1,
     minWidth: 0,
-    backgroundColor: colors.page,
+    backgroundColor: colors.white,
     borderRadius: radius.md,
     padding: 10,
   },
@@ -399,7 +399,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.navy,
   },
   tableRow: { minHeight: 40, alignItems: 'center', paddingHorizontal: 10, gap: 8 },
-  tableZebra: { backgroundColor: colors.page },
+  tableZebra: { backgroundColor: colors.navyMist },
   top: { gap: 12, marginBottom: 18 },
   topWide: { flexDirection: 'row', alignItems: 'stretch' },
   historyHero: {
@@ -408,7 +408,9 @@ const styles = StyleSheet.create({
     paddingVertical: 24,
     paddingHorizontal: 18,
     borderRadius: radius.xl,
-    backgroundColor: colors.dark,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.line,
   },
   historyHeroWide: { width: 300 },
   compareRows: { gap: 14 },
@@ -423,7 +425,6 @@ const styles = StyleSheet.create({
     paddingBottom: 14,
   },
   diamond: { transform: [{ rotate: '45deg' }] },
-  hygieneHero: { backgroundColor: colors.navy, borderColor: colors.navyDeep },
   hygieneGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
   hygieneHalf: { flexGrow: 1, flexBasis: '46%', marginBottom: 0 },
 })

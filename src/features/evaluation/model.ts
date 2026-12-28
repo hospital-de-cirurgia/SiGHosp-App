@@ -1,4 +1,4 @@
-﻿import { groupKeyOf, isBooleanCheckbox, isNoteQuestion, optionLabels, upper, type Evaluation, type Question, type QuestionGroupType } from '../../api/types'
+import { groupKeyOf, isBooleanCheckbox, isNoteQuestion, optionLabels, upper, type Evaluation, type Question, type QuestionGroupType } from '../../api/types'
 import type { AnswerStore } from './answerStore'
 export type AnswerState = Record<number, string | string[]>
 export type Group = { key: string; name: string | null; slim: string | null; groupType: QuestionGroupType; items: Question[]; scored: Question[] }

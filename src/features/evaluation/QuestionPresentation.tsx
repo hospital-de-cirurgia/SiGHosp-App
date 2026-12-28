@@ -1,5 +1,5 @@
-﻿import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
-import { Animated, Easing, Pressable, Text, TextInput, View, type TextInputProps } from 'react-native'
+import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { Animated, Easing, Text, TextInput, View, type TextInputProps } from 'react-native'
 import Svg, { Circle } from 'react-native-svg'
 import { Check, ChevronDown, Plus, ShieldAlert } from 'lucide-react-native'
 import { useRecyclingState } from '@shopify/flash-list'
@@ -18,7 +18,6 @@ import type { Group } from './model'
 import {
   countDone,
   isAnswered,
-  isButtons,
   isChoice,
   isNote,
   isRiskGroup,
@@ -33,7 +32,6 @@ import {
   SectionHeader,
   SectionTabs,
   answerLabel,
-  answerTone,
   tap,
   type SectionSummary,
 } from '../../components/answer'
@@ -67,7 +65,7 @@ function RiskGateSwitch({
   onToggle: () => void
 }) {
   const reduceMotion = useReduceMotion()
-  const progress = useRef(new Animated.Value(on ? 1 : 0)).current
+  const [progress] = useState(() => new Animated.Value(on ? 1 : 0))
   useEffect(() => {
     const target = on ? 1 : 0
     if (reduceMotion) {
@@ -152,7 +150,7 @@ export function LiveProgress({
           done: countDone(riskItemsOpen(group.scored, store), store),
           total: riskItemsOpen(group.scored, store).length,
         })),
-    [groups, store, summary],
+    [groups, store],
   )
   const progress = summary.total ? summary.answered / summary.total : 0
   const progressPercent = Math.round(progress * 100)
@@ -279,6 +277,8 @@ export const GroupHead = memo(function GroupHead({
   onToggleNote: (id: number) => void
 }) {
   const gate = riskGate(group.items)
+  const visible = riskItemsOpen(group.scored, store)
+  const done = useGroupDone(store, visible)
   if (gate) {
     return (
       <RiskGroupHead
@@ -306,8 +306,6 @@ export const GroupHead = memo(function GroupHead({
     )
   }
 
-  const visible = riskItemsOpen(group.scored, store)
-  const done = useGroupDone(store, visible)
   const goalLabel = group.slim || group.name || ''
   const number = goalNumber({ short: goalLabel, name: goalLabel })
   const GoalGlyph = number ? goalIcon({ short: `Meta ${number}`, name: goalLabel }) : undefined
@@ -501,7 +499,7 @@ export const QuestionSlot = memo(function QuestionSlot({
   const missing = showErrors && question.required && !answered
   const riskChild = isRiskGroup(group.groupType) && !isRiskGate(question)
   const summary = compactAnswer(question, value)
-  const bodyOpacity = useRef(new Animated.Value(!accordion || focused ? 1 : 0)).current
+  const [bodyOpacity] = useState(() => new Animated.Value(!accordion || focused ? 1 : 0))
   useEffect(() => {
     bodyOpacity.stopAnimation()
     if (!accordion) {
@@ -613,9 +611,7 @@ function AnswerInput({ style, onFocus, onBlur, value, onChangeText, commitOnBlur
   const [focused, setFocused] = useState(false)
   const [local, setLocal] = useState(typeof value === 'string' ? value : '')
   const valueText = typeof value === 'string' ? value : ''
-  useEffect(() => {
-    if (!focused) setLocal(valueText)
-  }, [valueText, focused])
+  if (!focused && local !== valueText) setLocal(valueText)
   return (
     <TextInput
       placeholderTextColor={colors.muted}

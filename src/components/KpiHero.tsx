@@ -2,7 +2,7 @@ import { StyleSheet, Text, View } from 'react-native'
 import { useLayout } from '../layout'
 import { ClipboardPen, ShieldCheck, ShieldX } from 'lucide-react-native'
 import { formatRate, type Tally } from '../api/dashboards'
-import { colors, font, listSurface, radius } from '../theme'
+import { colors, font, listSurface, radius, typography } from '../theme'
 
 type Props = {
   title: string
@@ -56,7 +56,7 @@ export function ConformityTiles({
     <View style={[styles.tiles, singleColumn && styles.tilesColumn, spaced && styles.tilesSpaced]}>
       <Tile icon={ShieldCheck} label="Conformes" hint={share(summary.yes, scored)} stacked={stacked} tint={colors.ok} soft={colors.okSoft} value={summary.yes} />
       <Tile icon={ShieldX} label="Não conformes" hint={share(summary.no, scored)} stacked={stacked} tint={colors.danger} soft={colors.dangerSoft} value={summary.no} />
-      <Tile icon={ClipboardPen} label={neutralLabel} hint={neutralHint} stacked={stacked} tint={colors.muted} soft={colors.fill} value={evaluations} />
+      <Tile icon={ClipboardPen} label={neutralLabel} hint={neutralHint} stacked={stacked} tint={colors.muted} soft={colors.white} value={evaluations} />
     </View>
   )
 }
@@ -114,8 +114,8 @@ const styles = StyleSheet.create({
   },
   head: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
   copy: { flex: 1, minWidth: 0 },
-  title: { color: colors.ink, fontFamily: font.bold, fontSize: 16, lineHeight: 20 },
-  period: { color: colors.muted, fontFamily: font.medium, fontSize: 13, lineHeight: 18, marginTop: 2 },
+  title: { color: colors.ink, fontFamily: font.bold, ...typography.itemTitle },
+  period: { color: colors.muted, fontFamily: font.medium, ...typography.meta, marginTop: 2 },
   value: {
     color: colors.ink,
     fontFamily: font.extrabold,
@@ -136,9 +136,9 @@ const styles = StyleSheet.create({
   },
   tileTop: { flexDirection: 'row', alignItems: 'flex-start', gap: 6, minHeight: 32 },
   tileTopStacked: { flexDirection: 'column', alignItems: 'center', minHeight: 48 },
-  tileLabel: { flex: 1, minWidth: 0, color: colors.ink, fontFamily: font.semibold, fontSize: 12, lineHeight: 15 },
+  tileLabel: { flex: 1, minWidth: 0, color: colors.ink, fontFamily: font.semibold, ...typography.meta },
   tileLabelStacked: { flex: 0, width: '100%', textAlign: 'center', minHeight: 30 },
   tileCenter: { textAlign: 'center' },
-  tileValue: { width: '100%', fontFamily: font.extrabold, fontSize: 20, lineHeight: 24, marginTop: 8, ...TABULAR },
-  tileHint: { width: '100%', color: colors.muted, fontFamily: font.medium, fontSize: 11, lineHeight: 14, marginTop: 2 },
+  tileValue: { width: '100%', fontFamily: font.extrabold, ...typography.pageTitle, marginTop: 8, ...TABULAR },
+  tileHint: { width: '100%', color: colors.muted, fontFamily: font.medium, ...typography.micro, marginTop: 2 },
 })

@@ -1,8 +1,8 @@
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useLayout } from '../layout'
 
-export const MODULE_TAB_BAR_HEIGHT = 62
-export const MODULE_NAV_RAIL_WIDTH = 80
+export const MODULE_TAB_BAR_HEIGHT = 64
+export const MODULE_NAV_RAIL_WIDTH = 112
 export const MODULE_NAV_RAIL_MARGIN = 12
 /** Faixa reservada à esquerda no tablet: margem + ilha. O gutter do conteúdo vem depois. */
 export const MODULE_NAV_RAIL_SPACE = MODULE_NAV_RAIL_MARGIN + MODULE_NAV_RAIL_WIDTH

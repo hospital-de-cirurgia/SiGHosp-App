@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from 'react'
 import { useFocusEffect } from '@react-navigation/native'
 import { setStatusBarStyle } from 'expo-status-bar'
 import {
@@ -18,13 +18,21 @@ import {
   type ViewStyle,
 } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { AlertCircle, Check, CheckCircle2, ChevronDown, ChevronLeft, Inbox, Plus, Search, X, type LucideIcon } from 'lucide-react-native'
-import { afterUi, FadeIn, PressableScale, Skeleton, stagger } from './motion'
+import { AlertCircle, Check, CheckCircle2, ChevronDown, ChevronLeft, Inbox, Plus, Search, X } from 'lucide-react-native'
+import Reanimated, {
+  cancelAnimation,
+  Easing as ReanimatedEasing,
+  useAnimatedStyle,
+  useSharedValue,
+  withDelay,
+  withTiming,
+} from 'react-native-reanimated'
+import { afterUi, FadeIn, PressableScale, Skeleton, stagger, useReduceMotion } from './motion'
 import { LoadingDots } from './LoadingDots'
 import { useLayout } from '../layout'
-import { colors, font, motion, radius, shadowSoft, shadowStrong } from '../theme'
+import { colors, font, motion, radius, shadowSoft, shadowStrong, typography } from '../theme'
 
-export type Icon = LucideIcon
+export type Icon = ComponentType<{ color?: string; size?: number; strokeWidth?: number }>
 
 /** Tela no painel-cartão do tablet: status bar fica sobre a faixa navy de fora; o TopBar navy do detalhe continua azul. */
 export const InPaneContext = createContext(false)
@@ -74,10 +82,12 @@ export function ScreenHeading({ title, kicker, hint, action }: { title: string; 
   )
 }
 
-export function TopBar({ title, kicker, onBack, right, children, variant = 'light', contentMaxWidth }: {
+export function TopBar({ title, kicker, onBack, backLabel, right, children, variant = 'light', contentMaxWidth }: {
   title: string
   kicker?: string
   onBack: () => void
+  /** Nome do destino. Sem ele o voltar fica só o chevron, com o nome Voltar. */
+  backLabel?: string
   right?: ReactNode
   children?: ReactNode
   variant?: 'light' | 'navy'
@@ -86,13 +96,25 @@ export function TopBar({ title, kicker, onBack, right, children, variant = 'ligh
   const insets = useSafeAreaInsets()
   const inPane = useContext(InPaneContext)
   const navy = variant === 'navy'
+  const destination = backLabel?.trim()
   useStatusBar(navy || inPane ? 'light' : 'dark')
   return (
     <View style={[styles.topBar, navy && styles.topBarNavy, inPane && navy && styles.topBarNavyInPane, { paddingTop: insets.top + 8 }]}>
       <View style={[styles.topBarInner, contentMaxWidth ? { maxWidth: contentMaxWidth } : null]}>
         <View style={styles.topBarNav}>
-          <PressableScale accessibilityLabel="Voltar" accessibilityRole="button" hitSlop={4} onPress={onBack} style={[styles.back, navy && styles.backNavy]}>
-            <ChevronLeft color={navy ? colors.white : colors.navy} size={20} strokeWidth={2.25} />
+          <PressableScale
+            accessibilityLabel={destination ? `Voltar para ${destination}` : 'Voltar'}
+            accessibilityRole="button"
+            hitSlop={4}
+            onPress={onBack}
+            style={[styles.back, destination ? styles.backNamed : null, navy && styles.backNavy]}
+          >
+            <ChevronLeft color={navy ? colors.onDark : colors.navy} size={20} strokeWidth={2.15} />
+            {destination ? (
+              <Text numberOfLines={1} style={[styles.backLabel, navy && styles.backLabelNavy]}>
+                {destination}
+              </Text>
+            ) : null}
           </PressableScale>
           <View style={styles.topBarCopy}>
             {kicker ? (
@@ -124,22 +146,22 @@ export function Field({
   onBlur,
   onClear,
   ...props
-}: { label?: string; required?: boolean; hint?: string; error?: string; icon?: Icon; variant?: 'card' | 'fill' | 'plain'; onClear?: () => void } & TextInputProps) {
+}: { label?: string; required?: boolean; hint?: string; error?: string; icon?: Icon; variant?: 'card' | 'fill' | 'plain' | 'search'; onClear?: () => void } & TextInputProps) {
   const [focused, setFocused] = useState(false)
   const message = error || hint
   return (
-    <View style={styles.field}>
+    <View style={variant === 'search' ? undefined : styles.field}>
       {label ? <Label required={required} text={label} /> : null}
       <View
         style={[
           styles.box,
-          variantStyle(variant),
-          focused && !error && styles.boxFocus,
+          variant === 'search' ? styles.searchBox : variantStyle(variant),
+          focused && !error && (variant === 'search' ? styles.searchFocus : styles.boxFocus),
           error ? styles.boxError : null,
           props.multiline && styles.boxMulti,
         ]}
       >
-        {Glyph ? <Glyph color={error ? colors.danger : focused ? colors.navy : colors.faint} size={18} strokeWidth={2} /> : null}
+        {Glyph ? <Glyph color={error ? colors.danger : focused ? colors.navy : variant === 'search' ? colors.muted : colors.faint} size={18} strokeWidth={2.15} /> : null}
         <TextInput
           accessibilityHint={message}
           accessibilityLabel={label}
@@ -168,8 +190,8 @@ export function Field({
 
 export type Option = { value: string; label: string; hint?: string }
 const SEARCHABLE_OPTION_THRESHOLD = 8
-/** Chip visual de 36 com alvo de 48 (Android); só vertical, para não invadir o chip vizinho. */
-export const CHIP_HIT_SLOP = { top: 6, bottom: 6 }
+/** Folga extra no chip; o alvo mínimo do controle é 48. */
+export const CHIP_HIT_SLOP = { top: 4, bottom: 4 }
 
 export function Choice({
   label,
@@ -203,9 +225,7 @@ export function Choice({
   const empty = !current || current.value === ''
   const chip = variant === 'chip'
   const chipOn = chip && !empty
-  const message = error || hint
   const ink = error ? colors.danger : colors.navy
-  const searchable = options.length > SEARCHABLE_OPTION_THRESHOLD
   return (
     <View style={[styles.field, chip && styles.fieldChip]}>
       {label && !chip ? <Label required={required} text={label} /> : null}
@@ -227,38 +247,53 @@ export function Choice({
         <ChevronDown color={chipOn ? colors.navy : colors.muted} size={chip ? 14 : 18} strokeWidth={2.15} />
       </PressableScale>
       <FieldMessage error={error} hint={hint} />
-      <Sheet open={open} scroll={!searchable} title={title ?? label ?? 'Selecione'} onClose={() => setOpen(false)}>
-        {searchable ? (
-          <ChoiceList options={options} selectedValues={[value]} onPick={(next) => { onChange(next); setOpen(false) }} />
-        ) : (
-          options.map((option) => {
-            const selected = option.value === value
-            return (
-              <Pressable
-                key={option.value || 'empty'}
-                accessibilityRole="radio"
-                accessibilityState={{ selected }}
-                style={({ pressed }) => [styles.sheetItem, selected && styles.sheetItemOn, pressed && styles.sheetItemPressed]}
-                onPress={() => {
-                  onChange(option.value)
-                  setOpen(false)
-                }}
-              >
-                <View style={styles.sheetCopy}>
-                  <Text style={[styles.sheetText, selected && styles.sheetTextOn]}>{option.label}</Text>
-                  {option.hint ? <Text style={styles.sheetHint}>{option.hint}</Text> : null}
-                </View>
-                {selected ? (
-                  <View style={styles.sheetCheck}>
-                    <Check color={colors.white} size={14} strokeWidth={3} />
-                  </View>
-                ) : null}
-              </Pressable>
-            )
-          })
-        )}
-      </Sheet>
+      <ChoiceSheet open={open} title={title ?? label ?? 'Selecione'} options={options} value={value} onChange={onChange} onClose={() => setOpen(false)} />
     </View>
+  )
+}
+
+export function ChoiceSheet({ open, title, options, value, onChange, onClose, searchLabel }: {
+  open: boolean
+  title: string
+  searchLabel?: string
+  options: Option[]
+  value: string
+  onChange: (value: string) => void
+  onClose: () => void
+}) {
+  const searchable = options.length > SEARCHABLE_OPTION_THRESHOLD
+  return (
+    <Sheet open={open} scroll={!searchable} title={title} onClose={onClose}>
+      {searchable ? (
+        <ChoiceList searchLabel={searchLabel} options={options} selectedValues={[value]} onPick={(next) => { onChange(next); onClose() }} />
+      ) : (
+        options.map((option) => {
+          const selected = option.value === value
+          return (
+            <Pressable
+              key={option.value || 'empty'}
+              accessibilityRole="radio"
+              accessibilityState={{ checked: selected }}
+              style={({ pressed }) => [styles.sheetItem, selected && styles.sheetItemOn, pressed && styles.sheetItemPressed]}
+              onPress={() => {
+                onChange(option.value)
+                onClose()
+              }}
+            >
+              <View style={styles.sheetCopy}>
+                <Text style={[styles.sheetText, selected && styles.sheetTextOn]}>{option.label}</Text>
+                {option.hint ? <Text style={styles.sheetHint}>{option.hint}</Text> : null}
+              </View>
+              {selected ? (
+                <View style={styles.sheetCheck}>
+                  <Check color={colors.white} size={14} strokeWidth={3} />
+                </View>
+              ) : null}
+            </Pressable>
+          )
+        })
+      )}
+    </Sheet>
   )
 }
 
@@ -364,11 +399,12 @@ export function FilterChip({ label, title, options, values, icon: Glyph, disable
           accessibilityLabel={`Limpar filtro ${label}`}
           accessibilityRole="button"
           disabled={disabled}
-          hitSlop={8}
           style={({ pressed }) => [styles.filterChipClear, pressed && styles.filterChipClearPressed]}
           onPress={() => afterUi(() => onChange([]))}
         >
-          <X color={colors.navy} size={13} strokeWidth={2.8} />
+          <View style={styles.filterChipClearMark}>
+            <X color={colors.navy} size={13} strokeWidth={2.8} />
+          </View>
         </Pressable>
       ) : null}
       <Sheet
@@ -404,7 +440,12 @@ export function FilterChip({ label, title, options, values, icon: Glyph, disable
   )
 }
 
-function ChoiceList({ options, selectedValues, onPick, multiple = false }: {
+function choiceSearchKey(text: string) {
+  return text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('pt-BR')
+}
+
+function ChoiceList({ options, selectedValues, onPick, multiple = false, searchLabel }: {
+  searchLabel?: string
   options: Option[]
   selectedValues: string[]
   onPick: (value: string) => void
@@ -412,13 +453,22 @@ function ChoiceList({ options, selectedValues, onPick, multiple = false }: {
 }) {
   const [query, setQuery] = useState('')
   const filtered = useMemo(() => {
-    const term = query.trim().toLocaleLowerCase('pt-BR')
+    const key = searchLabel ? choiceSearchKey : (text: string) => text.toLocaleLowerCase('pt-BR')
+    const term = key(query.trim())
     if (!term) return options
-    return options.filter((option) => option.label.toLocaleLowerCase('pt-BR').includes(term))
-  }, [options, query])
+    return options.filter((option) => key(option.label).includes(term))
+  }, [options, query, searchLabel])
   return (
     <View style={styles.choiceList}>
-      <Field accessibilityLabel="Buscar opções" icon={Search} placeholder="Buscar opção" value={query} variant="fill" onChangeText={setQuery} />
+      <Field
+        accessibilityLabel={searchLabel ?? 'Buscar opções'}
+        icon={Search}
+        placeholder={searchLabel ?? 'Buscar opção'}
+        value={query}
+        variant={searchLabel ? 'search' : 'fill'}
+        onChangeText={setQuery}
+        onClear={searchLabel ? () => setQuery('') : undefined}
+      />
       <FlatList
         style={styles.choiceListFill}
         data={filtered}
@@ -426,7 +476,7 @@ function ChoiceList({ options, selectedValues, onPick, multiple = false }: {
         keyboardShouldPersistTaps="handled"
         initialNumToRender={14}
         windowSize={7}
-        ListEmptyComponent={multiple ? <Text style={styles.fieldHint}>Nenhuma opção encontrada.</Text> : undefined}
+        ListEmptyComponent={<Text style={styles.fieldHint}>Nenhuma opção encontrada.</Text>}
         renderItem={({ item }) => {
           const selected = selectedValues.includes(item.value)
           return (
@@ -464,17 +514,20 @@ export function Sheet({ open, title, onClose, onClosed, children, footer, scroll
   scroll?: boolean
 }) {
   const [mounted, setMounted] = useState(open)
-  const progress = useRef(new Animated.Value(0)).current
+  const [progress] = useState(() => new Animated.Value(0))
   const closedRef = useRef(onClosed)
-  closedRef.current = onClosed
+  useEffect(() => {
+    closedRef.current = onClosed
+  }, [onClosed])
   const { height } = useWindowDimensions()
   const layout = useLayout()
   const insets = useSafeAreaInsets()
   const dialog = layout.isTablet
 
+  if (open && !mounted) setMounted(true)
+
   useEffect(() => {
     if (open) {
-      setMounted(true)
       Animated.spring(progress, { toValue: 1, speed: 16, bounciness: 3, useNativeDriver: motion.native }).start()
     } else if (mounted) {
       Animated.timing(progress, { toValue: 0, duration: motion.fast + 40, easing: Easing.in(Easing.cubic), useNativeDriver: motion.native }).start(() => {
@@ -537,56 +590,83 @@ export function Card({ children, onPress, style, delay = 0 }: { children: ReactN
   )
 }
 
-export type ButtonTone = 'solid' | 'soft' | 'ghost' | 'inverse' | 'danger' | 'ok' | 'okSoft' | 'dangerSoft'
+export type ButtonTone = 'solid' | 'soft' | 'ghost' | 'danger' | 'ok' | 'okSoft' | 'dangerSoft' | 'support'
 
 function buttonInk(tone: ButtonTone): string {
-  if (tone === 'solid' || tone === 'danger' || tone === 'ok') return colors.white
+  if (tone === 'solid') return colors.onAccent
+  if (tone === 'danger' || tone === 'ok' || tone === 'support') return colors.white
   if (tone === 'dangerSoft') return colors.danger
-  if (tone === 'okSoft') return colors.ok
+  if (tone === 'okSoft') return colors.okStrong
   return colors.navy
 }
 
-/** CTA do app: solid = ação principal; soft = secundária; ok/danger = estado; dangerSoft = destrutiva leve. */
+function buttonIconInk(tone: ButtonTone): string {
+  if (tone === 'support') return colors.accent
+  return buttonInk(tone)
+}
+
+function buttonPressed(tone: ButtonTone) {
+  if (tone === 'solid') return styles.buttonSolidDown
+  if (tone === 'soft') return styles.buttonSoftDown
+  if (tone === 'ghost') return styles.buttonGhostDown
+  if (tone === 'danger') return styles.buttonDangerDown
+  if (tone === 'ok') return styles.buttonOkDown
+  if (tone === 'okSoft') return styles.buttonOkSoftDown
+  if (tone === 'support') return styles.buttonSupportDown
+  return styles.buttonDangerSoftDown
+}
+
+/** CTA do app: solid = ação principal; support = atalho no navy; soft = secundária; ok/danger = estado; dangerSoft = destrutiva leve. */
 export function PrimaryButton({
   title,
   onPress,
   disabled,
   icon: Glyph,
   iconEnd,
+  iconSize,
   tone = 'solid',
   size = 'md',
   style,
   label,
+  hint,
   loading,
+  stack,
 }: {
   title: string
   label?: string
+  hint?: string
   onPress: () => void
   disabled?: boolean
   icon?: Icon
   iconEnd?: boolean
+  iconSize?: number
   tone?: ButtonTone
   size?: 'sm' | 'md' | 'lg'
   style?: StyleProp<ViewStyle>
   loading?: boolean
+  stack?: boolean
 }) {
   const textColor = buttonInk(tone)
+  const iconColor = buttonIconInk(tone)
   const iconOnly = !title
   const glyph = Glyph ? (
-    <Glyph color={textColor} size={size === 'sm' ? 16 : 18} strokeWidth={2.25} />
+    <Glyph color={iconColor} size={iconSize ?? (size === 'sm' ? 16 : 18)} strokeWidth={2.25} />
   ) : null
   return (
     <PressableScale
+      accessibilityHint={hint}
       accessibilityLabel={label ?? title}
       accessibilityRole="button"
       accessibilityState={{ busy: Boolean(loading), disabled: Boolean(disabled || loading) }}
       disabled={disabled || loading}
+      pressedStyle={buttonPressed(tone)}
       style={[
         styles.button,
         styles[`button_${size}`],
         styles[`button_${tone}`],
         iconOnly && styles.buttonIconOnly,
         iconOnly && size === 'lg' && styles.buttonIconOnlyLg,
+        stack && styles.buttonStack,
         disabled && !loading && styles.disabled,
         loading && styles.busy,
         style,
@@ -599,7 +679,7 @@ export function PrimaryButton({
         <>
           {!iconEnd ? glyph : null}
           {title ? (
-            <Text numberOfLines={1} style={[styles.buttonText, size === 'sm' && styles.buttonTextSm, { color: textColor }]}>
+            <Text numberOfLines={2} style={[styles.buttonText, (size === 'sm' || stack) && styles.buttonTextSm, stack && styles.buttonTextStack, { color: textColor }]}>
               {title}
             </Text>
           ) : null}
@@ -623,20 +703,88 @@ export function FooterBar({ children }: { children: ReactNode }) {
 export function IconTile({ icon: Glyph, tone = 'navy' }: { icon: Icon; tone?: 'navy' | 'soft' }) {
   return (
     <View style={[styles.tile, tone === 'navy' ? styles.tileNavy : styles.tileSoft]}>
-      <Glyph color={tone === 'navy' ? colors.white : colors.navy} size={18} strokeWidth={2} />
+      <Glyph color={tone === 'navy' ? colors.accent : colors.navy} size={18} strokeWidth={2} />
     </View>
   )
 }
 
-export function EmptyState({ message, hint, icon: Glyph = Inbox }: { message: string; hint?: string; icon?: Icon }) {
+const emptyEase = ReanimatedEasing.bezier(0.23, 1, 0.32, 1)
+
+export function EmptyState({
+  message,
+  hint,
+  icon: Glyph = Inbox,
+  action,
+}: {
+  message: string
+  hint?: string
+  icon?: Icon
+  action?: { title: string; onPress: () => void; tone?: 'solid' | 'soft' }
+}) {
+  const reduce = useReduceMotion()
+  const mark = useSharedValue(1)
+  const rule = useSharedValue(1)
+  const copy = useSharedValue(1)
+
+  useEffect(() => {
+    if (reduce) {
+      mark.set(1)
+      rule.set(1)
+      copy.set(1)
+      return
+    }
+    mark.set(0)
+    rule.set(0)
+    copy.set(0)
+    mark.set(withTiming(1, { duration: motion.base, easing: emptyEase }))
+    rule.set(withDelay(70, withTiming(1, { duration: motion.slow, easing: emptyEase })))
+    copy.set(withDelay(140, withTiming(1, { duration: motion.base, easing: emptyEase })))
+    return () => {
+      cancelAnimation(mark)
+      cancelAnimation(rule)
+      cancelAnimation(copy)
+      mark.set(1)
+      rule.set(1)
+      copy.set(1)
+    }
+  }, [copy, hint, mark, message, reduce, rule])
+
+  const markStyle = useAnimatedStyle(() => ({
+    opacity: mark.get(),
+    transform: [{ scale: 0.96 + mark.get() * 0.04 }],
+  }))
+  const ruleStyle = useAnimatedStyle(() => ({
+    opacity: 0.35 + rule.get() * 0.65,
+    transform: [{ scaleX: rule.get() }],
+  }))
+  const copyStyle = useAnimatedStyle(() => ({
+    opacity: copy.get(),
+    transform: [{ translateY: (1 - copy.get()) * 8 }],
+  }))
+
   return (
-    <FadeIn style={styles.empty}>
-      <View style={styles.emptyIcon}>
-        <Glyph color={colors.navy} size={22} strokeWidth={1.75} />
+    <View style={styles.emptyWrap}>
+      <View style={styles.empty}>
+        <Reanimated.View style={markStyle}>
+          <Glyph color={colors.accentDeep} size={36} strokeWidth={2.15} />
+        </Reanimated.View>
+        <Reanimated.View style={[styles.emptyCopy, copyStyle]}>
+          <Text accessibilityRole="header" style={styles.emptyText}>{message}</Text>
+        </Reanimated.View>
+        <Reanimated.View style={[styles.emptyRule, ruleStyle]} />
+        <Reanimated.View style={[styles.emptyCopy, copyStyle]}>
+          {hint ? <Text style={styles.emptyHint}>{hint}</Text> : null}
+          {action ? (
+            <PrimaryButton
+              title={action.title}
+              tone={action.tone === 'soft' ? 'soft' : 'solid'}
+              onPress={action.onPress}
+              style={styles.emptyAction}
+            />
+          ) : null}
+        </Reanimated.View>
       </View>
-      <Text style={styles.emptyText}>{message}</Text>
-      {hint ? <Text style={styles.emptyHint}>{hint}</Text> : null}
-    </FadeIn>
+    </View>
   )
 }
 
@@ -685,10 +833,12 @@ export const layout = StyleSheet.create({
     paddingBottom: 140,
   },
   card: {
-    backgroundColor: colors.white,
+    backgroundColor: colors.surface,
     borderRadius: 20,
     padding: 16,
     marginBottom: 10,
+    borderWidth: 1,
+    borderColor: colors.line,
     ...shadowSoft,
   },
 })
@@ -697,36 +847,41 @@ const styles = StyleSheet.create({
   alert: { flexDirection: 'row', alignItems: 'center', gap: 10, borderRadius: radius.md, paddingVertical: 12, paddingHorizontal: 14, marginBottom: 12 },
   alertError: { backgroundColor: colors.dangerSoft },
   alertOk: { backgroundColor: colors.okSoft },
-  alertText: { flex: 1, fontFamily: font.semibold, fontSize: 13, lineHeight: 18 },
+  alertText: { flex: 1, fontFamily: font.semibold, ...typography.meta },
   headingBlock: { marginBottom: 18 },
   headingRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   headingCopy: { flex: 1 },
-  kicker: { color: colors.muted, fontFamily: font.bold, fontSize: 11, letterSpacing: 1.6, textTransform: 'uppercase', marginBottom: 4 },
+  kicker: { color: colors.muted, fontFamily: font.bold, fontSize: typography.micro.fontSize, letterSpacing: 1.6, textTransform: 'uppercase', marginBottom: 4 },
   heading: { color: colors.ink, fontFamily: font.display, fontSize: 30, letterSpacing: -0.6 },
-  hint: { color: colors.muted, fontFamily: font.medium, marginTop: 6, fontSize: 14, lineHeight: 20 },
+  hint: { color: colors.muted, fontFamily: font.medium, marginTop: 6, ...typography.secondary },
   topBar: { width: '100%', backgroundColor: colors.surfaceRaised, paddingHorizontal: 16, paddingBottom: 10, borderBottomWidth: 1, borderBottomColor: colors.line },
   topBarNavy: { backgroundColor: colors.navyDeep, borderBottomColor: colors.navyDeep, paddingBottom: 14 },
   topBarNavyInPane: { borderBottomWidth: 0, paddingBottom: 12 },
   topBarInner: { width: '100%', maxWidth: 720, alignSelf: 'center' },
   topBarNav: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  back: { width: 44, height: 44, borderRadius: radius.md, backgroundColor: colors.navigationSelected, alignItems: 'center', justifyContent: 'center' },
-  backNavy: { backgroundColor: colors.navy },
+  back: { minWidth: 48, height: 48, borderRadius: radius.md, backgroundColor: colors.navigationSelected, alignItems: 'center', justifyContent: 'center' },
+  backNamed: { flexDirection: 'row', paddingHorizontal: 8, gap: 2, maxWidth: 148 },
+  backNavy: { backgroundColor: colors.darkLiftStrong },
+  backLabel: { color: colors.navy, fontFamily: font.semibold, fontSize: typography.label.fontSize, flexShrink: 1 },
+  backLabelNavy: { color: colors.white },
   topBarNavRight: { minWidth: 40, alignItems: 'flex-end' },
   topBarCopy: { flex: 1, minWidth: 0 },
   topBarBelow: { width: '100%', marginTop: 8 },
-  topKicker: { color: colors.muted, fontFamily: font.semibold, fontSize: 12 },
+  topKicker: { color: colors.muted, fontFamily: font.semibold, fontSize: typography.meta.fontSize },
   topKickerNavy: { color: colors.brandGlow },
-  topTitle: { color: colors.navy, fontFamily: font.extrabold, fontSize: 22, letterSpacing: -0.4, lineHeight: 26 },
+  topTitle: { color: colors.navy, fontFamily: font.extrabold, ...typography.pageTitle, letterSpacing: -0.4 },
   topTitleNavy: { color: colors.white },
   field: { marginBottom: 16 },
   clearField: { width: 32, height: 32, alignItems: 'center', justifyContent: 'center' },
   fieldChip: { minWidth: 0, maxWidth: '100%', marginBottom: 0 },
-  label: { color: colors.muted, fontFamily: font.semibold, fontSize: 12, marginBottom: 8, letterSpacing: 0.2 },
+  label: { color: colors.muted, fontFamily: font.semibold, fontSize: typography.meta.fontSize, marginBottom: 8, letterSpacing: 0.2 },
   required: { color: colors.danger },
-  fieldHint: { color: colors.muted, fontFamily: font.medium, fontSize: 12, marginTop: 8 },
+  fieldHint: { color: colors.muted, fontFamily: font.medium, fontSize: typography.meta.fontSize, marginTop: 8 },
   fieldMessage: { minHeight: 40, flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 8, paddingHorizontal: 10, paddingVertical: 8, borderRadius: radius.sm, backgroundColor: colors.dangerSoft },
-  fieldMessageText: { flex: 1, color: colors.danger, fontFamily: font.semibold, fontSize: 13, lineHeight: 18 },
+  fieldMessageText: { flex: 1, color: colors.danger, fontFamily: font.semibold, ...typography.meta },
   box: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 56, borderRadius: radius.sm, paddingHorizontal: 12, borderWidth: 0, borderBottomWidth: 2, borderBottomColor: colors.line },
+  searchBox: { minHeight: 48, gap: 8, backgroundColor: colors.fill, borderWidth: 1, borderBottomWidth: 1, borderColor: colors.line, borderRadius: radius.md },
+  searchFocus: { borderColor: colors.navy, borderBottomColor: colors.navy, backgroundColor: colors.white },
   boxCard: { backgroundColor: colors.white },
   boxFill: { backgroundColor: colors.white },
   boxPlain: { backgroundColor: colors.white },
@@ -735,7 +890,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     alignSelf: 'flex-start',
     gap: 6,
-    minHeight: 44,
+    minHeight: 48,
     minWidth: 0,
     maxWidth: '100%',
     paddingHorizontal: 12,
@@ -748,17 +903,18 @@ const styles = StyleSheet.create({
   boxChipError: { borderColor: colors.danger },
   choiceTrigger: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 52, borderRadius: radius.md, paddingHorizontal: 14, borderWidth: 1, borderColor: colors.line },
   choiceError: { borderColor: colors.danger },
-  chipText: { flexShrink: 1, color: colors.body, fontFamily: font.semibold, fontSize: 13 },
+  chipText: { flexShrink: 1, color: colors.body, fontFamily: font.semibold, fontSize: typography.label.fontSize },
   chipTextOn: { color: colors.navy, fontFamily: font.bold },
-  filterChip: { flexDirection: 'row', alignItems: 'center', maxWidth: '100%', minHeight: 36, borderRadius: radius.pill, borderWidth: 1.5 },
+  filterChip: { flexDirection: 'row', alignItems: 'center', maxWidth: '100%', minHeight: 48, borderRadius: radius.pill, borderWidth: 1.5 },
   filterChipEmpty: { borderStyle: 'dashed', borderColor: colors.faint, backgroundColor: colors.white },
   filterChipOn: { borderColor: colors.navy, backgroundColor: colors.navySoft },
-  filterChipMain: { flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 1, minHeight: 36, paddingHorizontal: 12 },
+  filterChipMain: { flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 1, minHeight: 48, paddingHorizontal: 12 },
   filterChipMainOn: { paddingRight: 6 },
-  filterChipLabel: { color: colors.body, fontFamily: font.semibold, fontSize: 13.5 },
+  filterChipLabel: { color: colors.body, fontFamily: font.semibold, fontSize: typography.label.fontSize },
   filterChipLabelOn: { color: colors.muted },
-  filterChipValue: { flexShrink: 1, color: colors.navy, fontFamily: font.bold, fontSize: 13.5 },
-  filterChipClear: { width: 26, height: 26, borderRadius: 13, marginRight: 5, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.white },
+  filterChipValue: { flexShrink: 1, color: colors.navy, fontFamily: font.bold, fontSize: typography.label.fontSize },
+  filterChipClear: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center' },
+  filterChipClearMark: { width: 26, height: 26, borderRadius: 13, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.white },
   filterChipClearPressed: { opacity: 0.6 },
   filterSheetActions: { flexDirection: 'row', gap: 10, paddingTop: 10 },
   filterSheetClear: { flex: 1 },
@@ -766,22 +922,22 @@ const styles = StyleSheet.create({
   boxFocus: { borderBottomColor: colors.navy, backgroundColor: colors.white },
   boxError: { borderBottomColor: colors.danger, backgroundColor: colors.white },
   boxMulti: { alignItems: 'flex-start', paddingVertical: 12 },
-  input: { flex: 1, color: colors.ink, fontFamily: font.medium, fontSize: 15, paddingVertical: 12, outlineStyle: 'none' } as never,
+  input: { flex: 1, color: colors.ink, fontFamily: font.medium, ...typography.secondary, paddingVertical: 12, outlineStyle: 'none' } as never,
   inputMulti: { minHeight: 72, textAlignVertical: 'top', paddingVertical: 2 },
-  choiceText: { flex: 1, color: colors.ink, fontFamily: font.semibold, fontSize: 16, lineHeight: 22 },
+  choiceText: { flex: 1, color: colors.ink, fontFamily: font.semibold, ...typography.body },
   placeholder: { color: colors.muted, fontFamily: font.medium },
   disabled: { opacity: 0.5 },
   busy: { opacity: 0.85 },
   sheetRoot: { flex: 1, justifyContent: 'flex-end' },
   sheetRootDialog: { justifyContent: 'center', paddingHorizontal: 32 },
   sheetDialog: { borderRadius: 28, maxWidth: 640, paddingHorizontal: 20, paddingTop: 22 },
-  sheetTitleDialog: { fontSize: 22 },
+  sheetTitleDialog: { fontSize: typography.pageTitle.fontSize },
   backdrop: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: 'rgba(14, 20, 40, 0.45)' },
   sheet: { width: '100%', maxWidth: 720, alignSelf: 'center', backgroundColor: colors.white, borderTopLeftRadius: 28, borderTopRightRadius: 28, paddingHorizontal: 12, paddingTop: 10, ...shadowStrong },
   grabber: { alignSelf: 'center', width: 40, height: 5, borderRadius: 3, backgroundColor: colors.line, marginBottom: 12 },
   sheetTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 12, paddingBottom: 10 },
-  sheetTitle: { flex: 1, color: colors.ink, fontFamily: font.display, fontSize: 20 },
-  sheetClose: { width: 44, height: 44, borderRadius: radius.md, backgroundColor: colors.navyMist, alignItems: 'center', justifyContent: 'center' },
+  sheetTitle: { flex: 1, color: colors.ink, fontFamily: font.display, fontSize: typography.pageTitle.fontSize },
+  sheetClose: { width: 48, height: 48, borderRadius: radius.md, backgroundColor: colors.navyMist, alignItems: 'center', justifyContent: 'center' },
   sheetList: { flexGrow: 0 },
   sheetBody: { flex: 1, minHeight: 0 },
   sheetFooter: { flexShrink: 0, borderTopWidth: StyleSheet.hairlineWidth, borderColor: colors.line, paddingTop: 10 },
@@ -792,28 +948,38 @@ const styles = StyleSheet.create({
   sheetItemOn: { backgroundColor: colors.navySoft },
   sheetItemPressed: { backgroundColor: colors.fill },
   sheetCopy: { flex: 1 },
-  sheetText: { color: colors.body, fontFamily: font.medium, fontSize: 15, lineHeight: 20 },
+  sheetText: { color: colors.body, fontFamily: font.medium, ...typography.secondary },
   sheetTextOn: { color: colors.navy, fontFamily: font.bold },
-  sheetHint: { color: colors.muted, fontFamily: font.medium, fontSize: 12, marginTop: 2 },
+  sheetHint: { color: colors.muted, fontFamily: font.medium, fontSize: typography.meta.fontSize, marginTop: 2 },
   sheetCheck: { width: 22, height: 22, borderRadius: 11, backgroundColor: colors.navy, alignItems: 'center', justifyContent: 'center' },
   sheetCheckbox: { borderRadius: 5 },
   sheetCheckboxEmpty: { backgroundColor: colors.white, borderWidth: 1.5, borderColor: colors.fieldOutline },
   button: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, borderRadius: radius.lg, paddingHorizontal: 16 },
-  button_sm: { minHeight: 40, borderRadius: radius.md, paddingHorizontal: 12 },
+  buttonStack: { flexDirection: 'column', gap: 4, paddingHorizontal: 6, paddingVertical: 6 },
+  button_sm: { minHeight: 48, paddingHorizontal: 12 },
   button_md: { minHeight: 48 },
-  button_lg: { minHeight: 56, borderRadius: 20, paddingHorizontal: 18 },
-  button_solid: { backgroundColor: colors.navy, ...shadowStrong, shadowOpacity: 0.22 },
+  button_lg: { minHeight: 56, paddingHorizontal: 18 },
+  button_solid: { backgroundColor: colors.accent, ...shadowStrong, shadowOpacity: 0.16 },
+  buttonSolidDown: { backgroundColor: colors.accentDeep },
+  button_support: { backgroundColor: colors.darkLift, borderWidth: 1, borderColor: colors.accent },
+  buttonSupportDown: { backgroundColor: colors.darkLiftStrong },
   button_soft: { backgroundColor: colors.fill, borderWidth: 1.5, borderColor: colors.line },
+  buttonSoftDown: { backgroundColor: colors.navySoft },
   button_ghost: { backgroundColor: 'transparent' },
-  button_inverse: { backgroundColor: colors.white },
+  buttonGhostDown: { backgroundColor: colors.fill },
   button_danger: { backgroundColor: colors.danger, ...shadowStrong, shadowOpacity: 0.18 },
+  buttonDangerDown: { opacity: 0.88 },
   button_ok: { backgroundColor: colors.ok, ...shadowStrong, shadowOpacity: 0.18 },
+  buttonOkDown: { backgroundColor: colors.okStrong },
   button_dangerSoft: { backgroundColor: colors.dangerSoft, borderWidth: 1.5, borderColor: colors.dangerSoft },
+  buttonDangerSoftDown: { borderColor: colors.danger },
   button_okSoft: { backgroundColor: colors.okSoft, borderWidth: 1.5, borderColor: colors.okSoft },
+  buttonOkSoftDown: { borderColor: colors.okStrong },
   buttonIconOnly: { paddingHorizontal: 0, minWidth: 48 },
   buttonIconOnlyLg: { minWidth: 56 },
-  buttonText: { fontFamily: font.bold, fontSize: 15, flexShrink: 1 },
-  buttonTextSm: { fontSize: 13 },
+  buttonText: { fontFamily: font.bold, fontSize: typography.secondary.fontSize, flexShrink: 1, textAlign: 'center' },
+  buttonTextSm: { fontSize: typography.label.fontSize },
+  buttonTextStack: { fontSize: typography.micro.fontSize, lineHeight: typography.micro.lineHeight },
   footerBar: {
     width: '100%',
     paddingHorizontal: 16,
@@ -828,10 +994,17 @@ const styles = StyleSheet.create({
   tile: { width: 44, height: 44, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
   tileNavy: { backgroundColor: colors.navy },
   tileSoft: { backgroundColor: colors.navySoft },
-  empty: { alignItems: 'center', paddingVertical: 36, paddingHorizontal: 24, backgroundColor: colors.white, borderRadius: 20, ...shadowSoft },
-  emptyIcon: { width: 52, height: 52, borderRadius: 18, backgroundColor: colors.navySoft, alignItems: 'center', justifyContent: 'center', marginBottom: 14 },
-  emptyText: { color: colors.ink, fontFamily: font.bold, fontSize: 15, textAlign: 'center' },
-  emptyHint: { color: colors.muted, fontFamily: font.medium, fontSize: 13, textAlign: 'center', marginTop: 6, lineHeight: 19 },
+  emptyWrap: { width: '100%', flexGrow: 1, minHeight: 280, justifyContent: 'center', alignItems: 'center', paddingVertical: 24 },
+  empty: {
+    width: '100%',
+    maxWidth: 420,
+    alignItems: 'center',
+  },
+  emptyCopy: { width: '100%', alignItems: 'center' },
+  emptyText: { color: colors.ink, fontFamily: font.extrabold, ...typography.section, marginTop: 16, textAlign: 'center' },
+  emptyRule: { width: 28, height: 3, borderRadius: radius.pill, backgroundColor: colors.accent, marginTop: 12 },
+  emptyHint: { color: colors.muted, fontFamily: font.medium, ...typography.secondary, marginTop: 12, maxWidth: 320, textAlign: 'center' },
+  emptyAction: { marginTop: 20, alignSelf: 'center' },
   skeletonRow: { flexDirection: 'row', alignItems: 'center', gap: 14 },
   skeletonCopy: { flex: 1 },
   skeletonGap: { marginTop: 8 },

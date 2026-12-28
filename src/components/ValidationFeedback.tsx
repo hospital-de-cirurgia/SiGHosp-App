@@ -1,6 +1,6 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native'
 import { CircleAlert, CircleCheck, Info, ChevronRight } from 'lucide-react-native'
-import { colors, font, radius } from '../theme'
+import { colors, font, radius, typography } from '../theme'
 
 type Props = {
   compact?: boolean
@@ -51,7 +51,7 @@ const styles = StyleSheet.create({
   error: { backgroundColor: colors.dangerSoft },
   success: { backgroundColor: colors.okSoft },
   copy: { flex: 1, minWidth: 0, gap: 2 },
-  message: { fontFamily: font.semibold, fontSize: 13, lineHeight: 18 },
-  action: { fontFamily: font.bold, fontSize: 12, lineHeight: 17, textDecorationLine: 'underline' },
+  message: { fontFamily: font.semibold, ...typography.meta },
+  action: { fontFamily: font.bold, ...typography.meta, textDecorationLine: 'underline' },
   dimmed: { opacity: 0.65 },
 })

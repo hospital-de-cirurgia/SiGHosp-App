@@ -1,10 +1,10 @@
 import { memo, useEffect, useRef, useState, type ReactNode } from 'react'
-import { Animated, Easing, PanResponder, Pressable, StyleSheet, Text, View } from 'react-native'
+import { Animated, Easing, Pressable, StyleSheet, Text, useWindowDimensions, View, type GestureResponderEvent } from 'react-native'
 import * as Haptics from 'expo-haptics'
-import { BadgeCheck, ChevronRight, Star, StarOff, UserRound } from 'lucide-react-native'
-import { identificationFieldsOf, identificationOf, initials, upper, type Evaluation, type IdentificationFieldDef } from '../api/types'
-import { FadeIn } from './motion'
-import { colors, font, listSurface, radius } from '../theme'
+import { BadgeCheck, Star, StarOff, UserRound } from 'lucide-react-native'
+import { identificationFieldsOf, identificationOf, upper, type Evaluation, type IdentificationFieldDef } from '../api/types'
+import { FadeIn, useReduceMotion } from './motion'
+import { colors, font, listSurface, radius, typography } from '../theme'
 
 /** Fração da largura do card que arma a ação ao soltar. */
 const ARM_RATIO = 0.38
@@ -127,12 +127,15 @@ export const HomeEvaluationCard = memo(function HomeEvaluationCard({
   swipeEnabled = false,
   selected = false,
 }: CardProps) {
-  const x = useRef(new Animated.Value(0)).current
-  const armed = useRef(new Animated.Value(0)).current
+  const textScale = Math.max(1, useWindowDimensions().fontScale)
+  const [x] = useState(() => new Animated.Value(0))
+  const [armed] = useState(() => new Animated.Value(0))
   const [swiping, setSwiping] = useState(false)
   const [width, setWidth] = useState(FALLBACK_WIDTH)
+  const [cardId, setCardId] = useState(item.id)
+  const canStar = swipeEnabled && Boolean(onStar)
+  const canConfirm = swipeEnabled && Boolean(onConfirm) && item.status !== 'draft'
   const onPressRef = useRef(onPress)
-  onPressRef.current = onPress
   const widthRef = useRef(FALLBACK_WIDTH)
   const armedRef = useRef(false)
   const origin = useRef(0)
@@ -141,15 +144,20 @@ export const HomeEvaluationCard = memo(function HomeEvaluationCard({
   const locked = useRef(false)
   const onStarRef = useRef(onStar)
   const onConfirmRef = useRef(onConfirm)
-  const canStar = swipeEnabled && Boolean(onStar)
-  const canConfirm = swipeEnabled && Boolean(onConfirm) && item.status !== 'draft'
   const canStarRef = useRef(canStar)
   const canConfirmRef = useRef(canConfirm)
-  onStarRef.current = onStar
-  onConfirmRef.current = onConfirm
-  canStarRef.current = canStar
-  canConfirmRef.current = canConfirm
-
+  const touch = useRef({ x: 0, y: 0, t: 0, lastDx: 0, vx: 0 })
+  if (item.id !== cardId) {
+    setCardId(item.id)
+    setSwiping(false)
+  }
+  useEffect(() => {
+    onPressRef.current = onPress
+    onStarRef.current = onStar
+    onConfirmRef.current = onConfirm
+    canStarRef.current = canStar
+    canConfirmRef.current = canConfirm
+  }, [canConfirm, canStar, onConfirm, onPress, onStar])
   useEffect(() => {
     locked.current = false
     dragging.current = false
@@ -158,7 +166,6 @@ export const HomeEvaluationCard = memo(function HomeEvaluationCard({
     last.current = 0
     x.setValue(0)
     armed.setValue(0)
-    setSwiping(false)
   }, [item.id, x, armed])
 
   const patient = item.patient_name?.trim() || null
@@ -172,9 +179,10 @@ export const HomeEvaluationCard = memo(function HomeEvaluationCard({
   const draft = item.status === 'draft'
   const starred = Boolean(item.starred)
   const confirmed = Boolean(item.confirmed)
-  const pop = useRef(new Animated.Value(1)).current
-  const spin = useRef(new Animated.Value(0)).current
-  const burst = useRef(new Animated.Value(0)).current
+  const reduceMotion = useReduceMotion()
+  const [pop] = useState(() => new Animated.Value(1))
+  const [spin] = useState(() => new Animated.Value(0))
+  const [burst] = useState(() => new Animated.Value(0))
   const prevMark = useRef({ id: item.id, starred, confirmed })
   const [burstTone, setBurstTone] = useState<'star' | 'confirm'>('star')
 
@@ -187,6 +195,12 @@ export const HomeEvaluationCard = memo(function HomeEvaluationCard({
     if (!starChanged && !confirmChanged) return
     const marking = starChanged ? starred : confirmed
     setBurstTone(starChanged ? 'star' : 'confirm')
+    if (reduceMotion) {
+      pop.setValue(1)
+      spin.setValue(0)
+      burst.setValue(0)
+      return
+    }
 
     pop.setValue(marking ? 0.4 : 1)
     spin.setValue(marking ? -1 : 0)
@@ -209,7 +223,7 @@ export const HomeEvaluationCard = memo(function HomeEvaluationCard({
       clearTimeout(timer)
       run.stop()
     }
-  }, [item.id, starred, confirmed, pop, spin, burst])
+  }, [item.id, starred, confirmed, pop, spin, burst, reduceMotion])
 
   const popScale = pop
   const popRotate = spin.interpolate({ inputRange: [-1, 0], outputRange: ['-40deg', '0deg'] })
@@ -221,6 +235,7 @@ export const HomeEvaluationCard = memo(function HomeEvaluationCard({
   const author = item.author?.name?.trim() || null
   const sectorInMeta = Boolean(sector && patient)
   const swipeable = canStar || canConfirm
+  const customSlot = (typography.meta.lineHeight * 2 + typography.label.lineHeight * 2) * textScale + 16
 
   const a11yLabel = [
     `Avaliação ${item.id}`,
@@ -238,7 +253,7 @@ export const HomeEvaluationCard = memo(function HomeEvaluationCard({
     .filter(Boolean)
     .join(', ')
 
-  const setArmed = useRef((next: boolean) => {
+  function setArmed(next: boolean) {
     if (armedRef.current === next) return
     armedRef.current = next
     if (next) void Haptics.selectionAsync().catch(() => undefined)
@@ -248,9 +263,9 @@ export const HomeEvaluationCard = memo(function HomeEvaluationCard({
       easing: Easing.out(Easing.quad),
       useNativeDriver: true,
     }).start()
-  }).current
+  }
 
-  const settle = useRef((after?: () => void) => {
+  function settle(after?: () => void) {
     origin.current = 0
     last.current = 0
     setArmed(false)
@@ -264,9 +279,9 @@ export const HomeEvaluationCard = memo(function HomeEvaluationCard({
       locked.current = false
       after?.()
     })
-  }).current
+  }
 
-  const commit = useRef((kind: 'star' | 'confirm') => {
+  function commit(kind: 'star' | 'confirm') {
     if (locked.current) return
     locked.current = true
     const edge = kind === 'star' ? widthRef.current : -widthRef.current
@@ -281,61 +296,14 @@ export const HomeEvaluationCard = memo(function HomeEvaluationCard({
       else onConfirmRef.current?.()
       setTimeout(() => settle(), 120)
     })
-  }).current
+  }
 
-  const pan = useRef(
-    PanResponder.create({
-      onStartShouldSetPanResponder: () => false,
-      onMoveShouldSetPanResponder: (_, g) => {
-        if (locked.current) return false
-        const horizontal = Math.abs(g.dx) > 14 && Math.abs(g.dx) > Math.abs(g.dy) * 1.8
-        if (!horizontal) return false
-        if (g.dx > 0 && !canStarRef.current) return false
-        if (g.dx < 0 && !canConfirmRef.current) return false
-        return true
-      },
-      onPanResponderTerminationRequest: () => !dragging.current,
-      onPanResponderGrant: () => {
-        dragging.current = true
-        setSwiping(true)
-        x.stopAnimation((value) => {
-          const current = typeof value === 'number' ? value : last.current
-          origin.current = current
-          last.current = current
-        })
-      },
-      onPanResponderMove: (_, g) => {
-        if (locked.current) return
-        const full = widthRef.current
-        let next = origin.current + g.dx
-        if (!canStarRef.current && next > 0) next = 0
-        if (!canConfirmRef.current && next < 0) next = 0
-        next = Math.max(-full, Math.min(full, next))
-        last.current = next
-        x.setValue(next)
-        setArmed(Math.abs(next) >= full * ARM_RATIO)
-      },
-      onPanResponderRelease: (_, g) => {
-        dragging.current = false
-        if (locked.current) return
-        const value = last.current
-        const arm = widthRef.current * ARM_RATIO
-        if (canStarRef.current && value > 0 && (value >= arm || (g.vx > FLING_VELOCITY && value > FLING_MIN))) {
-          commit('star')
-          return
-        }
-        if (canConfirmRef.current && value < 0 && (value <= -arm || (g.vx < -FLING_VELOCITY && value < -FLING_MIN))) {
-          commit('confirm')
-          return
-        }
-        settle()
-      },
-      onPanResponderTerminate: () => {
-        dragging.current = false
-        if (!locked.current) settle()
-      },
-    }),
-  ).current
+  function touchDelta(event: GestureResponderEvent) {
+    return {
+      dx: event.nativeEvent.pageX - touch.current.x,
+      dy: event.nativeEvent.pageY - touch.current.y,
+    }
+  }
 
   const follow = Math.max(0, width - ICON_ZONE)
   const starLayer = x.interpolate({ inputRange: [0, 1], outputRange: [0, 1], extrapolate: 'clamp' })
@@ -356,10 +324,9 @@ export const HomeEvaluationCard = memo(function HomeEvaluationCard({
   const StarGlyph = starred ? StarOff : Star
 
   const headline = attendance || title
-  const context: string[] = []
-  if (attendance && patient) context.push(patient)
-  if (attendance && sector) context.push(sector)
-  else if (!attendance && sectorInMeta && sector) context.push(sector)
+  // Com atendimento na pílula, o paciente (ou o setor) continua sendo o título do cartão.
+  const subject = attendance ? patient || sector : null
+  const context = (attendance ? patient : sectorInMeta) ? sector : null
 
   const body = (
     <>
@@ -371,7 +338,7 @@ export const HomeEvaluationCard = memo(function HomeEvaluationCard({
               <Text numberOfLines={1} style={styles.bedValue}>{attendance}</Text>
             </View>
           ) : (
-            <Text numberOfLines={2} style={[styles.title, !patient && !sector && styles.titleMuted]}>
+            <Text numberOfLines={2} style={[styles.title, styles.titleSlot, !patient && !sector && styles.titleMuted]}>
               {headline}
             </Text>
           )}
@@ -382,6 +349,53 @@ export const HomeEvaluationCard = memo(function HomeEvaluationCard({
             </View>
           ) : null}
           {draft ? <View style={styles.draftTag}><Text style={styles.draftMark}>Rascunho</Text></View> : null}
+        </View>
+
+        {subject ? (
+          <Text numberOfLines={2} style={[styles.title, styles.subject]}>
+            {subject}
+          </Text>
+        ) : null}
+        {context ? (
+          <Text numberOfLines={2} style={styles.meta}>
+            {context}
+          </Text>
+        ) : null}
+
+        <View style={styles.formIdentity}>
+          <Text numberOfLines={3} style={[styles.formFoot, styles.formIdentityName]}>
+            {form ?? ' '}
+          </Text>
+        </View>
+        <View
+          accessibilityLabel={customFields.length ? 'Identificação adicional' : undefined}
+          style={[styles.customFields, { minHeight: customSlot }]}
+        >
+          {customFields.map(({ label, value }) => (
+            <View key={label} style={styles.customField}>
+              <Text numberOfLines={2} style={styles.customFieldLabel}>{label}</Text>
+              <Text numberOfLines={2} style={styles.customFieldValue}>{value}</Text>
+            </View>
+          ))}
+        </View>
+        {author || when ? (
+          <View style={styles.footer}>
+            {author ? (
+              <View style={styles.author}>
+                <View accessible={false} style={styles.authorMark}>
+                  <UserRound color={colors.navy} size={16} strokeWidth={2.2} />
+                </View>
+                <Text numberOfLines={1} style={styles.authorName}>{author}</Text>
+              </View>
+            ) : null}
+            {when ? <Text style={styles.time}>{when}</Text> : null}
+          </View>
+        ) : null}
+      </View>
+
+      <View style={styles.trailing}>
+        <View style={styles.trailingTop}>
+          <Text accessibilityLabel={`Avaliação número ${item.id}`} style={styles.evaluationId}>#{item.id}</Text>
           {confirmed && !draft ? (
             <View accessible accessibilityLabel="Avaliação confirmada" style={styles.confirmTag}>
               <BadgeCheck color={colors.ok} size={18} strokeWidth={2.2} />
@@ -394,48 +408,6 @@ export const HomeEvaluationCard = memo(function HomeEvaluationCard({
             </Animated.View>
           ) : null}
         </View>
-
-        {context.length ? (
-          <Text numberOfLines={2} style={styles.meta}>
-            {context.join(' · ')}
-          </Text>
-        ) : null}
-
-        <View style={styles.formIdentity}>
-          {form ? (
-            <Text numberOfLines={2} style={[styles.formFoot, styles.formIdentityName]}>
-              {form}
-            </Text>
-          ) : null}
-        </View>
-        {customFields.length ? (
-          <View accessibilityLabel="Identificação adicional" style={styles.customFields}>
-            {customFields.map(({ label, value }) => (
-              <View key={label} style={styles.customField}>
-                <Text numberOfLines={1} style={styles.customFieldLabel}>{label}</Text>
-                <Text numberOfLines={1} style={styles.customFieldValue}>{value}</Text>
-              </View>
-            ))}
-          </View>
-        ) : null}
-        {author || when ? (
-          <View style={styles.footer}>
-            {author ? (
-              <View style={styles.author}>
-                <View accessible={false} style={styles.authorMark}>
-                  <UserRound color={colors.navy} size={16} strokeWidth={2.2} />
-                </View>
-                <Text numberOfLines={2} style={styles.authorName}>{author}</Text>
-              </View>
-            ) : null}
-            {when ? <Text style={styles.time}>{when}</Text> : null}
-          </View>
-        ) : null}
-      </View>
-
-      <View style={styles.trailing}>
-        <Text accessibilityLabel={`Avaliação número ${item.id}`} style={styles.evaluationId}>#{item.id}</Text>
-        <ChevronRight color={colors.muted} size={16} strokeWidth={2.2} />
       </View>
     </>
   )
@@ -450,7 +422,7 @@ export const HomeEvaluationCard = memo(function HomeEvaluationCard({
           accessibilityLabel={a11yLabel}
           accessibilityRole="button"
           accessibilityState={{ selected }}
-          style={({ pressed }) => [styles.card, selected && styles.cardSelected, pressed && styles.cardPressed]}
+          style={({ pressed }) => [styles.card, styles.cardFill, selected && styles.cardSelected, pressed && styles.cardPressed]}
           onPress={() => onPressRef.current()}
         >
           {body}
@@ -462,7 +434,7 @@ export const HomeEvaluationCard = memo(function HomeEvaluationCard({
   return (
     <Wrap delay={delay}>
       <View
-        style={styles.shell}
+        style={[styles.shell, styles.cardFill]}
         onLayout={(event) => {
           const next = Math.round(event.nativeEvent.layout.width)
           if (next > 0 && next !== widthRef.current) {
@@ -475,8 +447,8 @@ export const HomeEvaluationCard = memo(function HomeEvaluationCard({
           <Animated.View pointerEvents="none" style={[styles.layer, styles.starBase, { opacity: starLayer }]}>
             <Animated.View style={[StyleSheet.absoluteFill, styles.starStrong, { opacity: armed }]} />
             <Animated.View style={[styles.actionSlot, { opacity: starIconIn, transform: [{ translateX: starIconX }, { scale: iconScale }] }]}>
-              <StarGlyph color={colors.white} fill={starred ? 'transparent' : colors.white} size={22} strokeWidth={2.2} />
-              <Text style={styles.actionLabel}>{starred ? 'Tirar estrela' : 'Estrela'}</Text>
+              <StarGlyph color={colors.onAccent} fill={starred ? 'transparent' : colors.onAccent} size={22} strokeWidth={2.2} />
+              <Text style={[styles.actionLabel, styles.actionLabelOnAccent]}>{starred ? 'Tirar estrela' : 'Estrela'}</Text>
             </Animated.View>
           </Animated.View>
         ) : null}
@@ -490,13 +462,79 @@ export const HomeEvaluationCard = memo(function HomeEvaluationCard({
           </Animated.View>
         ) : null}
 
-        <Animated.View style={{ transform: [{ translateX: x }] }} {...pan.panHandlers}>
+        <Animated.View
+          style={[styles.cardFill, { transform: [{ translateX: x }] }]}
+          onTouchStart={(event) => {
+            touch.current.x = event.nativeEvent.pageX
+            touch.current.y = event.nativeEvent.pageY
+            touch.current.t = Date.now()
+            touch.current.lastDx = 0
+            touch.current.vx = 0
+          }}
+          onStartShouldSetResponder={() => false}
+          onMoveShouldSetResponder={(event) => {
+            if (locked.current) return false
+            const { dx, dy } = touchDelta(event)
+            const horizontal = Math.abs(dx) > 14 && Math.abs(dx) > Math.abs(dy) * 1.8
+            if (!horizontal) return false
+            if (dx > 0 && !canStarRef.current) return false
+            if (dx < 0 && !canConfirmRef.current) return false
+            return true
+          }}
+          onResponderTerminationRequest={() => !dragging.current}
+          onResponderGrant={() => {
+            dragging.current = true
+            setSwiping(true)
+            x.stopAnimation((value) => {
+              const current = typeof value === 'number' ? value : last.current
+              origin.current = current
+              last.current = current
+            })
+          }}
+          onResponderMove={(event) => {
+            if (locked.current) return
+            const { dx } = touchDelta(event)
+            const now = Date.now()
+            const dt = Math.max(now - touch.current.t, 1)
+            touch.current.vx = (dx - touch.current.lastDx) / dt
+            touch.current.lastDx = dx
+            touch.current.t = now
+            const full = widthRef.current
+            let next = origin.current + dx
+            if (!canStarRef.current && next > 0) next = 0
+            if (!canConfirmRef.current && next < 0) next = 0
+            next = Math.max(-full, Math.min(full, next))
+            last.current = next
+            x.setValue(next)
+            setArmed(Math.abs(next) >= full * ARM_RATIO)
+          }}
+          onResponderRelease={() => {
+            dragging.current = false
+            if (locked.current) return
+            const value = last.current
+            const arm = widthRef.current * ARM_RATIO
+            const vx = touch.current.vx
+            if (canStarRef.current && value > 0 && (value >= arm || (vx > FLING_VELOCITY && value > FLING_MIN))) {
+              commit('star')
+              return
+            }
+            if (canConfirmRef.current && value < 0 && (value <= -arm || (vx < -FLING_VELOCITY && value < -FLING_MIN))) {
+              commit('confirm')
+              return
+            }
+            settle()
+          }}
+          onResponderTerminate={() => {
+            dragging.current = false
+            if (!locked.current) settle()
+          }}
+        >
           <Pressable
             accessibilityHint="Abre a avaliação. Deslize para a direita para estrela, para a esquerda para confirmar"
             accessibilityLabel={a11yLabel}
             accessibilityRole="button"
             accessibilityState={{ selected }}
-            style={({ pressed }) => [styles.card, selected && styles.cardSelected, pressed && styles.cardPressed]}
+            style={({ pressed }) => [styles.card, styles.cardFill, selected && styles.cardSelected, pressed && styles.cardPressed]}
             onPress={() => {
               if (dragging.current || locked.current || Math.abs(last.current) > 2) return
               onPressRef.current()
@@ -527,7 +565,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
   },
-  starBase: { backgroundColor: '#e8c46a', justifyContent: 'flex-start' },
+  starBase: { backgroundColor: colors.warnSoft, justifyContent: 'flex-start' },
   starStrong: { backgroundColor: colors.gold },
   confirmBase: { backgroundColor: colors.ok, justifyContent: 'flex-end' },
   confirmStrong: { backgroundColor: colors.ok },
@@ -537,7 +575,8 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 4,
   },
-  actionLabel: { color: colors.white, fontFamily: font.bold, fontSize: 11, letterSpacing: 0.1 },
+  actionLabel: { color: colors.white, fontFamily: font.bold, fontSize: typography.micro.fontSize, letterSpacing: 0.1 },
+  actionLabelOnAccent: { color: colors.onAccent },
   card: {
     ...listSurface,
     flexDirection: 'row',
@@ -547,8 +586,9 @@ const styles = StyleSheet.create({
     paddingVertical: 14,
     paddingHorizontal: 14,
   },
+  cardFill: { flexGrow: 1, alignSelf: 'stretch' },
   cardPressed: { opacity: 0.92 },
-  cardSelected: { borderColor: colors.navy, borderWidth: 1.5, backgroundColor: colors.navyMist },
+  cardSelected: { borderColor: colors.navy, borderWidth: 1.5, backgroundColor: colors.white },
   burst: {
     position: 'absolute',
     width: 18,
@@ -558,56 +598,59 @@ const styles = StyleSheet.create({
     borderColor: colors.gold,
   },
   confirmTag: { width: 28, height: 28, marginHorizontal: 0, alignItems: 'center', justifyContent: 'center', borderRadius: radius.pill, backgroundColor: colors.okSoft },
+  trailingTop: { alignItems: 'flex-end', gap: 6 },
   trailing: { alignSelf: 'stretch', alignItems: 'flex-end', justifyContent: 'space-between', paddingLeft: 2, paddingTop: 2 },
-  time: { color: colors.muted, fontFamily: font.medium, fontSize: 12, lineHeight: 17, fontVariant: ['tabular-nums'] },
-  copy: { flex: 1, minWidth: 0 },
+  time: { color: colors.muted, fontFamily: font.medium, ...typography.meta, fontVariant: ['tabular-nums'] },
+  copy: { flexGrow: 1, flexShrink: 1, minWidth: 0 },
   titleRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6 },
-  title: { flexShrink: 1, minWidth: 0, color: colors.navy, fontFamily: font.semibold, fontSize: 17, lineHeight: 23 },
+  title: { flexShrink: 1, minWidth: 0, color: colors.navy, fontFamily: font.semibold, ...typography.itemTitle },
+  titleSlot: { flexBasis: '100%' },
   bed: {
     flexDirection: 'row',
     alignItems: 'center',
     flexShrink: 1,
     maxWidth: '100%',
     gap: 4,
-    backgroundColor: colors.navyMist,
+    backgroundColor: colors.white,
     borderRadius: radius.pill,
     paddingVertical: 2,
     paddingLeft: 8,
     paddingRight: 8,
     minHeight: 28,
   },
-  bedLabel: { flexShrink: 1, color: colors.muted, fontFamily: font.medium, fontSize: 12, lineHeight: 16 },
-  bedValue: { flexShrink: 1, color: colors.navy, fontFamily: font.semibold, fontSize: 13, lineHeight: 18, fontVariant: ['tabular-nums'] },
+  bedLabel: { flexShrink: 1, color: colors.muted, fontFamily: font.medium, ...typography.meta },
+  bedValue: { flexShrink: 1, color: colors.navy, fontFamily: font.semibold, ...typography.meta, fontVariant: ['tabular-nums'] },
   statusMark: { width: 28, height: 28, borderRadius: radius.pill, backgroundColor: colors.warnSoft, alignItems: 'center', justifyContent: 'center' },
   titleMuted: { color: colors.body, fontFamily: font.semibold },
   draftTag: { minHeight: 28, justifyContent: 'center', paddingHorizontal: 9, borderRadius: radius.pill, backgroundColor: colors.warnSoft },
-  draftMark: { color: colors.warn, fontFamily: font.semibold, fontSize: 12, lineHeight: 16 },
+  draftMark: { color: colors.warn, fontFamily: font.semibold, ...typography.meta },
   marks: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6, marginTop: 4 },
   mark: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
     maxWidth: '100%',
-    backgroundColor: colors.navyMist,
+    backgroundColor: colors.white,
     borderRadius: radius.pill,
     paddingVertical: 2,
     paddingHorizontal: 8,
     minHeight: 28,
   },
-  markLabel: { flexShrink: 1, color: colors.muted, fontFamily: font.medium, fontSize: 12, lineHeight: 16 },
-  markValue: { flexShrink: 1, color: colors.navy, fontFamily: font.semibold, fontSize: 13, lineHeight: 18, fontVariant: ['tabular-nums'] },
-  meta: { color: colors.body, fontFamily: font.medium, fontSize: 14, lineHeight: 20, marginTop: 6 },
-  formFoot: { color: colors.muted, fontFamily: font.regular, fontSize: 13, lineHeight: 19, marginTop: 5 },
-  customFields: { flexDirection: 'row', flexWrap: 'wrap', gap: 0, marginTop: 10, paddingVertical: 8, borderTopWidth: StyleSheet.hairlineWidth, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: colors.lineSoft },
-  customField: { flexGrow: 1, flexShrink: 1, flexBasis: 112, minWidth: 0, gap: 2, paddingHorizontal: 8, paddingVertical: 3 },
-  customFieldLabel: { color: colors.muted, fontFamily: font.medium, fontSize: 12, lineHeight: 16 },
-  customFieldValue: { color: colors.ink, fontFamily: font.semibold, fontSize: 14, lineHeight: 19 },
+  markLabel: { flexShrink: 1, color: colors.muted, fontFamily: font.medium, ...typography.meta },
+  markValue: { flexShrink: 1, color: colors.navy, fontFamily: font.semibold, ...typography.meta, fontVariant: ['tabular-nums'] },
+  subject: { marginTop: 8 },
+  meta: { color: colors.muted, fontFamily: font.medium, ...typography.secondary, marginTop: 2 },
+  formFoot: { color: colors.muted, fontFamily: font.regular, ...typography.meta, marginTop: 5 },
+  customFields: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-start', gap: 0, marginTop: 10, paddingVertical: 8, borderTopWidth: StyleSheet.hairlineWidth, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: colors.lineSoft },
+  customField: { flexGrow: 1, flexShrink: 1, flexBasis: 112, minWidth: 0, gap: 2, paddingHorizontal: 8, paddingVertical: 3, justifyContent: 'flex-start' },
+  customFieldLabel: { color: colors.muted, fontFamily: font.medium, ...typography.meta },
+  customFieldValue: { color: colors.ink, fontFamily: font.semibold, ...typography.label },
   formIdentity: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', columnGap: 8, rowGap: 4 },
   formIdentityName: { flexGrow: 1, flexShrink: 1, flexBasis: 160 },
-  evaluationId: { color: colors.muted, fontFamily: font.semibold, fontSize: 12, lineHeight: 16, fontVariant: ['tabular-nums'], marginLeft: 'auto' },
-  footer: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', columnGap: 8, rowGap: 6, marginTop: 9, paddingTop: 8, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.lineSoft },
-  author: { flexDirection: 'row', alignItems: 'center', gap: 6, maxWidth: '100%', minHeight: 28, paddingRight: 8, paddingLeft: 2, borderRadius: radius.pill, backgroundColor: colors.navyMist },
+  evaluationId: { color: colors.muted, fontFamily: font.semibold, ...typography.meta, fontVariant: ['tabular-nums'], marginLeft: 'auto' },
+  footer: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', columnGap: 8, rowGap: 6, marginTop: 'auto', paddingTop: 8, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.lineSoft },
+  author: { flexDirection: 'row', alignItems: 'center', gap: 6, maxWidth: '100%', minHeight: 28, paddingRight: 8, paddingLeft: 2, borderRadius: radius.pill, backgroundColor: colors.white },
   authorMark: { width: 28, height: 28, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.navySoft },
   authorInitials: { color: colors.white, fontFamily: font.bold, fontSize: 11, lineHeight: 14 },
-  authorName: { flexShrink: 1, color: colors.ink, fontFamily: font.semibold, fontSize: 13, lineHeight: 18 },
+  authorName: { flexShrink: 1, color: colors.ink, fontFamily: font.semibold, ...typography.meta },
 })

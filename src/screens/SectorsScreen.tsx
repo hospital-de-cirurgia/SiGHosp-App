@@ -12,7 +12,7 @@ import { can, PERMS } from '../auth/permissions'
 import { FadeIn, Skeleton } from '../components/motion'
 import { AlertBox, EmptyState, Field, PrimaryButton, TopBar, layout } from '../components/ui'
 import type { FormsStack } from '../navigation/types'
-import { colors, font, radius, shadowSoft } from '../theme'
+import { colors, font, shadowSoft, typography } from '../theme'
 
 export function SectorsScreen() {
   const navigation = useNavigation<NativeStackNavigationProp<FormsStack>>()
@@ -79,10 +79,11 @@ export function SectorsScreen() {
       <TopBar
         kicker={loading ? 'Carregando' : plural(rows.length, 'ativo', 'ativos')}
         title="Setores"
+        backLabel="Formulários"
         onBack={() => navigation.goBack()}
       />
       <FlatList
-        contentContainerStyle={[layout.content, { paddingTop: 20, paddingBottom: Math.max(insets.bottom, 24) + 90 }]}
+        contentContainerStyle={[layout.content, { paddingTop: 20, paddingBottom: Math.max(insets.bottom, 24) + 90, flexGrow: 1 }]}
         data={loading ? [] : visible}
         initialNumToRender={14}
         keyboardShouldPersistTaps="handled"
@@ -158,23 +159,23 @@ const SectorRow = memo(function SectorRow({ name, first, last }: { name: string;
 })
 
 const styles = StyleSheet.create({
-  create: { backgroundColor: colors.white, borderRadius: 20, padding: 16, paddingBottom: 0, marginBottom: 16, ...shadowSoft },
-  createTitle: { color: colors.ink, fontFamily: font.bold, fontSize: 14, marginBottom: 12 },
+  create: { backgroundColor: colors.surface, borderRadius: 20, padding: 16, paddingBottom: 0, marginBottom: 16, ...shadowSoft },
+  createTitle: { color: colors.ink, fontFamily: font.bold, fontSize: typography.label.fontSize, marginBottom: 12 },
   createRow: { flexDirection: 'row', gap: 10 },
   createField: { flex: 1 },
   add: { width: 52, height: 52, minHeight: 52, paddingHorizontal: 0 },
-  group: { backgroundColor: colors.white, borderRadius: 20, paddingHorizontal: 16, paddingVertical: 4, ...shadowSoft },
+  group: { backgroundColor: colors.surface, borderRadius: 20, paddingHorizontal: 16, paddingVertical: 4, ...shadowSoft },
   search: { marginBottom: 16 },
   skeletonRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12 },
-  item: { height: ROW_HEIGHT, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, backgroundColor: colors.white },
+  item: { height: ROW_HEIGHT, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, backgroundColor: colors.surface },
   itemFirst: { borderTopLeftRadius: 20, borderTopRightRadius: 20 },
   itemLast: { borderBottomLeftRadius: 20, borderBottomRightRadius: 20 },
   divider: { borderTopWidth: 1, borderTopColor: colors.lineSoft },
-  badge: { width: 36, height: 36, borderRadius: 18, backgroundColor: colors.navySoft, alignItems: 'center', justifyContent: 'center' },
-  badgeText: { color: colors.navy, fontFamily: font.bold, fontSize: 14 },
-  name: { flex: 1, color: colors.ink, fontFamily: font.semibold, fontSize: 15 },
+  badge: { width: 36, height: 36, borderRadius: 18, backgroundColor: colors.white, alignItems: 'center', justifyContent: 'center' },
+  badgeText: { color: colors.navy, fontFamily: font.bold, fontSize: typography.label.fontSize },
+  name: { flex: 1, color: colors.ink, fontFamily: font.semibold, fontSize: typography.secondary.fontSize },
   status: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   statusDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: colors.ok },
-  statusText: { color: colors.ok, fontFamily: font.bold, fontSize: 12 },
+  statusText: { color: colors.okStrong, fontFamily: font.bold, fontSize: typography.meta.fontSize },
   skeletonText: { marginLeft: 4 },
 })

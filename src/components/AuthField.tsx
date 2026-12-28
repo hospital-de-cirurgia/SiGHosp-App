@@ -1,7 +1,8 @@
 import { useState, type ReactNode, type Ref } from 'react'
 import { Platform, StyleSheet, Text, TextInput, View, type TextInputInstance, type TextInputProps } from 'react-native'
 import type { LucideIcon } from 'lucide-react-native'
-import { colors, font, radius } from '../theme'
+import { colors, font, radius, typography } from '../theme'
+import { ErrorFeedback } from './ErrorFeedback'
 
 export function AuthField({
   label,
@@ -36,22 +37,28 @@ export function AuthField({
   return (
     <View style={!login && styles.field}>
       <View style={[styles.labelRow, login && styles.loginLabelRow]}>
-        <Text style={[styles.label, login && styles.loginLabel, focused && styles.labelOn, invalid && styles.labelError]}>{label}</Text>
+        <Text style={[styles.label, login && styles.loginLabel, focused && styles.labelOn, invalid && !login && styles.labelError]}>{label}</Text>
         {labelAction}
       </View>
       <View style={[
         styles.shell,
-        login && styles.loginShell,
-        focused && styles.shellOn,
-        login && focused && styles.loginShellOn,
-        invalid && styles.shellError,
-        login && invalid && styles.loginShellError,
+        login ? styles.loginShell : styles.defaultShell,
+        focused && (login ? styles.loginShellOn : styles.shellOn),
+        invalid && (login ? styles.loginShellError : styles.shellError),
       ]}>
-        {Glyph && !login ? <Glyph color={iconColor} size={18} strokeWidth={2.15} /> : null}
-        <TextInput          ref={ref}          accessibilityHint={error || hint}          accessibilityLabel={label}          cursorColor={colors.navy}          placeholder={placeholder}          placeholderTextColor={colors.muted}          selectionColor={colors.navy}          style={[styles.input, login && styles.loginInput]}          underlineColorAndroid={login ? 'transparent' : undefined}          value={value}          {...props}          onBlur={(event) => {            setFocused(false)            onBlur?.(event)          }}          onFocus={(event) => {            setFocused(true)            onFocus?.(event)          }}        />
+        {Glyph && !login ? <Glyph accessible={false} color={iconColor} size={18} strokeWidth={2.15} /> : null}
+        <TextInput          ref={ref}          accessibilityHint={error || hint}          accessibilityLabel={label}          cursorColor={colors.navy}          placeholder={placeholder}          placeholderTextColor={colors.muted}          selectionColor={colors.navy}          style={[styles.input, login && styles.loginInput, login && Glyph && styles.loginInputWithIcon]}
+          underlineColorAndroid={login ? 'transparent' : undefined}          value={value}          {...props}          onBlur={(event) => {            setFocused(false)            onBlur?.(event)          }}          onFocus={(event) => {            setFocused(true)            onFocus?.(event)          }}        />
+        {login && Glyph ? (
+          <View pointerEvents="none" style={[styles.loginIcon, focused && { backgroundColor: iconColor }]}>
+            <Glyph accessible={false} color={focused ? colors.white : iconColor} size={19} strokeWidth={2} />
+          </View>
+        ) : null}
         {trailing}
       </View>
-      {error ? (
+      {error && login ? (
+        <ErrorFeedback message={error} />
+      ) : error ? (
         <Text accessibilityLiveRegion="polite" style={styles.errorText}>
           {error}
         </Text>
@@ -78,19 +85,21 @@ const styles = StyleSheet.create({
     flexShrink: 1,
     color: colors.muted,
     fontFamily: font.semibold,
-    fontSize: 13,
+    fontSize: typography.meta.fontSize,
     marginLeft: 2,
   },
   labelOn: { color: colors.navy },
   labelError: { color: colors.danger },
   loginLabelRow: { marginBottom: 6 },
-  loginLabel: { color: colors.navy, fontFamily: font.bold, fontSize: 15, marginLeft: 0 },
+  loginLabel: { color: colors.navy, fontFamily: font.bold, fontSize: typography.secondary.fontSize, marginLeft: 0 },
   shell: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
     minHeight: 56,
     borderRadius: radius.sm,
+  },
+  defaultShell: {
+    gap: 12,
     paddingLeft: 12,
     paddingRight: 10,
     backgroundColor: colors.navyMist,
@@ -103,30 +112,32 @@ const styles = StyleSheet.create({
     backgroundColor: colors.navyMist,
   },
   loginShell: {
-    minHeight: 56,
-    borderRadius: radius.sm,
-    borderWidth: 0,
-    borderBottomWidth: 2,
-    borderBottomColor: colors.line,
-    backgroundColor: colors.navyMist,
-    gap: 0,
-    paddingLeft: 12,
-    paddingRight: 10,
-    shadowOpacity: 0,
-    elevation: 0,
+    backgroundColor: colors.fill,
+    borderRadius: radius.md,
+    paddingRight: 4,
   },
-  loginInput: { minHeight: 52, minWidth: 0, paddingVertical: 10, paddingRight: 0, fontSize: 16 },
-  loginShellOn: { borderBottomColor: colors.navy, backgroundColor: colors.navyMist },
+  loginInput: { minHeight: 56, minWidth: 0, paddingVertical: 10, paddingLeft: 16, fontSize: typography.body.fontSize },
+  loginInputWithIcon: { paddingLeft: 52 },
+  loginIcon: {
+    position: 'absolute',
+    left: 10,
+    width: 32,
+    height: 32,
+    borderRadius: radius.sm,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  loginShellOn: { backgroundColor: colors.navySoft },
   shellError: {
     backgroundColor: colors.navyMist,
     borderBottomColor: colors.danger,
   },
-  loginShellError: { borderBottomColor: colors.danger, backgroundColor: colors.navyMist },
+  loginShellError: { backgroundColor: colors.dangerSoft },
   input: {
     flex: 1,
     color: colors.ink,
     fontFamily: font.medium,
-    fontSize: 17,
+    fontSize: typography.body.fontSize,
     letterSpacing: -0.2,
     paddingVertical: Platform.OS === 'ios' ? 14 : 12,
     paddingRight: 8,
@@ -135,8 +146,7 @@ const styles = StyleSheet.create({
   errorText: {
     color: colors.danger,
     fontFamily: font.medium,
-    fontSize: 12,
-    lineHeight: 16,
+    ...typography.meta,
     marginTop: 8,
     marginLeft: 4,
   },

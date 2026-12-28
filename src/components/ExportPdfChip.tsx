@@ -3,7 +3,7 @@ import { Download } from 'lucide-react-native'
 import { LoadingDots } from './LoadingDots'
 import { PressableScale } from './motion'
 import { CHIP_HIT_SLOP } from './ui'
-import { colors, font, radius, shadowSoft } from '../theme'
+import { colors, font, radius, shadowSoft, typography } from '../theme'
 
 type Props = { label: string; exporting: boolean; onPress: () => void }
 
@@ -37,7 +37,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    minHeight: 36,
+    minHeight: 48,
     paddingHorizontal: 12,
     borderRadius: radius.pill,
     backgroundColor: colors.white,
@@ -46,5 +46,5 @@ const styles = StyleSheet.create({
     ...shadowSoft,
   },
   busy: { opacity: 0.75 },
-  text: { color: colors.navy, fontFamily: font.semibold, fontSize: 13 },
+  text: { color: colors.navy, fontFamily: font.semibold, fontSize: typography.meta.fontSize },
 })

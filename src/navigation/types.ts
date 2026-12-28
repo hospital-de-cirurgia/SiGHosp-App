@@ -18,7 +18,7 @@ export type FormsStack = {
 }
 
 export type EvaluationsStack = {
-  /** `lens` filtra Avaliações. Salvos é só rascunho. */
+  /** `lens` filtra Avaliações. A aba Rascunhos é só rascunho. */
   EvaluationsList: undefined | { slice?: 'draft'; lens?: 'all' | 'confirmed' | 'starred'; entry?: { period: 'today' | 'all'; key: number } }
   EvaluationEditor: EvaluationParams
 }
@@ -35,10 +35,10 @@ export type DashboardsStack = {
 
 type EvaluationsTab = undefined | { screen: keyof EvaluationsStack; params?: EvaluationsStack[keyof EvaluationsStack] }
 
-/** Avaliações = salvas; Salvos = rascunhos. */
+/** Avaliações = salvas; Rascunhos = rascunhos. */
 export type TabParam = {
   Inicio: undefined | { screen: keyof HomeStack; params?: HomeStack[keyof HomeStack] }
   Avaliacoes: EvaluationsTab
-  Salvos: EvaluationsTab
+  Rascunhos: EvaluationsTab
   Formularios: undefined | { screen: keyof FormsStack; params?: FormsStack[keyof FormsStack] }
 }

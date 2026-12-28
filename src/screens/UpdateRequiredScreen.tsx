@@ -8,7 +8,7 @@ import { LoadingDots } from '../components/LoadingDots'
 import { FadeIn, useReduceMotion } from '../components/motion'
 import { downloadApk, installApk } from '../updates/installApk'
 import type { ReleasePolicy } from '../updates/requiredRelease'
-import { colors, font, motion, radius } from '../theme'
+import { colors, font, motion, radius, typography } from '../theme'
 
 const LOGO_ASPECT_RATIO = 1397 / 340
 
@@ -213,7 +213,7 @@ const styles = StyleSheet.create({
     fontSize: 34,
   },
   headingCompact: { fontSize: 28 },
-  subtitle: { color: colors.muted, fontFamily: font.regular, fontSize: 15, lineHeight: 22, marginTop: 6 },
+  subtitle: { color: colors.muted, fontFamily: font.regular, ...typography.secondary, marginTop: 6 },
   progressBlock: { marginTop: 20 },
   downloadWait: { alignItems: 'center' },
   track: {
@@ -231,17 +231,15 @@ const styles = StyleSheet.create({
     marginTop: 8,
     color: colors.muted,
     fontFamily: font.semibold,
-    fontSize: 13,
-    lineHeight: 18,
+    ...typography.meta,
     fontVariant: ['tabular-nums'],
   },
   alert: { marginTop: 16 },
-  submit: { marginTop: 22, borderRadius: radius.md },
+  submit: { marginTop: 22 },
   fallback: {
     marginTop: 22,
     color: colors.body,
     fontFamily: font.medium,
-    fontSize: 15,
-    lineHeight: 22,
+    ...typography.secondary,
   },
 })
