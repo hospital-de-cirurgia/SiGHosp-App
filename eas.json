@@ -20,7 +20,9 @@
         "buildType": "apk"
       },
       "env": {
-        "EXPO_PUBLIC_API_URL": "https://api.sighosp.hospitaldecirurgia.cloud"
+        "EXPO_PUBLIC_API_URL": "https://api.sighosp.hospitaldecirurgia.cloud",
+        "EXPO_PUBLIC_REVERB_KEY": "9ecedf38a2d05a3214c12e4b",
+        "EXPO_PUBLIC_REVERB_URL": "wss://api.sighosp.hospitaldecirurgia.cloud"
       }
     },
     "production": {
@@ -28,7 +30,9 @@
         "buildType": "app-bundle"
       },
       "env": {
-        "EXPO_PUBLIC_API_URL": "https://api.sighosp.hospitaldecirurgia.cloud"
+        "EXPO_PUBLIC_API_URL": "https://api.sighosp.hospitaldecirurgia.cloud",
+        "EXPO_PUBLIC_REVERB_KEY": "9ecedf38a2d05a3214c12e4b",
+        "EXPO_PUBLIC_REVERB_URL": "wss://api.sighosp.hospitaldecirurgia.cloud"
       }
     }
   },
