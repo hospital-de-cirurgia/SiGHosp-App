@@ -28,9 +28,10 @@ import { LoginScreen } from './src/screens/LoginScreen'
 import { UpdateRequiredScreen } from './src/screens/UpdateRequiredScreen'
 import { useRequiredRelease } from './src/updates/requiredRelease'
 import { ModulesScreen } from './src/screens/ModulesScreen'
+import { PatrimonioScreen } from './src/screens/PatrimonioScreen'
 import { ProfileScreen } from './src/screens/ProfileScreen'
 import { ResetPasswordScreen } from './src/screens/ResetPasswordScreen'
-import { MODULE_DASHBOARDS, MODULE_FORMULARIOS } from './src/api/types'
+import { MODULE_DASHBOARDS, MODULE_FORMULARIOS, MODULE_PATRIMONIO } from './src/api/types'
 import { DASHBOARDS_KEY, peekEntry } from './src/modules/entry'
 import type { DashboardSummary } from './src/api/dashboards'
 import { CreateLeadProvider, useCreateLead } from './src/navigation/createLead'
@@ -500,15 +501,23 @@ function AuthNav() {
   )
 }
 
+const moduleStages: Partial<Record<string, () => React.JSX.Element>> = {
+  [MODULE_FORMULARIOS]: AppTabs,
+  [MODULE_DASHBOARDS]: DashboardsNav,
+  [MODULE_PATRIMONIO]: PatrimonioScreen,
+}
+
 /**
  * Troca de módulo como no auth-flow do React Navigation: árvores distintas,
  * sem stack intermediário com key/replace (que quebrava no native-stack).
  */
 function ModuleStage() {
   const { selectedModule } = useAuth()
+  const Stage = moduleStages[selectedModule ?? ''] ?? ModulesNav
+
   return (
     <FadeIn key={selectedModule ?? 'modules'} duration={motion.fast} style={styles.root}>
-      {selectedModule === MODULE_FORMULARIOS ? <AppTabs /> : selectedModule === MODULE_DASHBOARDS ? <DashboardsNav /> : <ModulesNav />}
+      <Stage />
     </FadeIn>
   )
 }

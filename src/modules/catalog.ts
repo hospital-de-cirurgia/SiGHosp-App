@@ -1,5 +1,6 @@
 import type { LucideIcon } from 'lucide-react-native'
-import { ClipboardCheck, Layers, LayoutDashboard } from 'lucide-react-native'
+import { ClipboardCheck, Layers, LayoutDashboard, Package } from 'lucide-react-native'
+import { MODULE_PATRIMONIO } from '../api/types'
 
 export type ModuleCategory = 'assistencial' | 'apoio' | 'gestao'
 
@@ -26,6 +27,11 @@ const LOOKS: Record<string, ModuleLook> = {
     category: 'gestao',
     blurb: 'Painéis e indicadores do hospital',
     Icon: LayoutDashboard,
+  },
+  [MODULE_PATRIMONIO]: {
+    category: 'gestao',
+    blurb: 'Gestão de bens do hospital',
+    Icon: Package,
   },
 }
 

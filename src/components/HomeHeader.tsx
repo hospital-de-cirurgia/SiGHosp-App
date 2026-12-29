@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { Animated, Easing, StyleSheet, Text, View, useAnimatedValue } from 'react-native'
+import { Animated, Easing, StyleSheet, Text, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { FilePlus2, Plus } from 'lucide-react-native'
 import { ModulosIcon } from './SighospIcons'
@@ -32,7 +32,7 @@ export type ModuleAction = {
 function HeaderDetail({ text, tone }: { text: string; tone: HeaderDetailTone }) {
   const reduce = useReduceMotion()
   const [shown, setShown] = useState({ text, tone })
-  const opacity = useAnimatedValue(1)
+  const [opacity] = useState(() => new Animated.Value(1))
   const display = reduce ? { text, tone } : shown
 
   useEffect(() => {

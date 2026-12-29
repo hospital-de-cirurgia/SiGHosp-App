@@ -16,7 +16,7 @@ import { StatusBar } from 'expo-status-bar'
 import { BrandBackdrop } from '../components/BrandBackdrop'
 import { Clock3, Layers, LockKeyhole, WifiOff } from 'lucide-react-native'
 import Animated, { Easing, LinearTransition } from 'react-native-reanimated'
-import { initials, MODULE_DASHBOARDS, MODULE_FORMULARIOS, type AppModule } from '../api/types'
+import { initials, MODULE_DASHBOARDS, MODULE_FORMULARIOS, MODULE_PATRIMONIO, type AppModule } from '../api/types'
 import { useAuth } from '../auth/AuthProvider'
 import { LoadingDots } from '../components/LoadingDots'
 import { ErrorFeedback } from '../components/ErrorFeedback'
@@ -59,7 +59,7 @@ const listNotices = {
 }
 
 function supportsModule(id: string) {
-  return id === MODULE_FORMULARIOS || id === MODULE_DASHBOARDS
+  return id === MODULE_FORMULARIOS || id === MODULE_DASHBOARDS || id === MODULE_PATRIMONIO
 }
 
 export function ModulesScreen() {

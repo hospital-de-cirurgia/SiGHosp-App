@@ -45,6 +45,7 @@ export type AppModule = {
 
 export const MODULE_FORMULARIOS = 'formularios'
 export const MODULE_DASHBOARDS = 'dashboards'
+export const MODULE_PATRIMONIO = 'patrimonio'
 
 export type Sector = { id: number; name: string; active: boolean }
 
