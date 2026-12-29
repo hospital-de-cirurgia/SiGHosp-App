@@ -9,7 +9,7 @@ module.exports = ({ config }) => {
     extra: { ...config.extra, androidPush: configured },
     plugins: [
       ...config.plugins,
-      ...(configured ? [['expo-notifications', { defaultChannel: 'events', color: '#D4AF37' }]] : []),
+      ...(configured ? [['expo-notifications', { defaultChannel: 'events', color: '#D4AF37', icon: './assets/notification-icon.png' }]] : []),
     ],
   }
 }

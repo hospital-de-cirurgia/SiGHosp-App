@@ -160,7 +160,7 @@ const SectorRow = memo(function SectorRow({ name, first, last }: { name: string;
 
 const styles = StyleSheet.create({
   create: { backgroundColor: colors.surface, borderRadius: 20, padding: 16, paddingBottom: 0, marginBottom: 16, ...shadowSoft },
-  createTitle: { color: colors.ink, fontFamily: font.bold, fontSize: typography.label.fontSize, marginBottom: 12 },
+  createTitle: { color: colors.ink, fontFamily: font.semibold, fontSize: typography.label.fontSize, marginBottom: 12 },
   createRow: { flexDirection: 'row', gap: 10 },
   createField: { flex: 1 },
   add: { width: 52, height: 52, minHeight: 52, paddingHorizontal: 0 },
@@ -172,10 +172,10 @@ const styles = StyleSheet.create({
   itemLast: { borderBottomLeftRadius: 20, borderBottomRightRadius: 20 },
   divider: { borderTopWidth: 1, borderTopColor: colors.lineSoft },
   badge: { width: 36, height: 36, borderRadius: 18, backgroundColor: colors.white, alignItems: 'center', justifyContent: 'center' },
-  badgeText: { color: colors.navy, fontFamily: font.bold, fontSize: typography.label.fontSize },
+  badgeText: { color: colors.navy, fontFamily: font.semibold, fontSize: typography.label.fontSize },
   name: { flex: 1, color: colors.ink, fontFamily: font.semibold, fontSize: typography.secondary.fontSize },
   status: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   statusDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: colors.ok },
-  statusText: { color: colors.okStrong, fontFamily: font.bold, fontSize: typography.meta.fontSize },
+  statusText: { color: colors.okStrong, fontFamily: font.semibold, fontSize: typography.meta.fontSize },
   skeletonText: { marginLeft: 4 },
 })

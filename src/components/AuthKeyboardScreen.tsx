@@ -9,9 +9,9 @@ import {
   type ScrollViewInstance,
 } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { StatusBar } from 'expo-status-bar'
 import { FadeIn } from './motion'
 import { NetworkBackground } from './NetworkBackground'
+import { useStatusBar } from './ui'
 import { colors } from '../theme'
 
 type Props = {
@@ -44,13 +44,13 @@ export function AuthKeyboardScreen({ children, compactTop = false }: Props) {
   const topPad = insets.top + (keyboardOpen ? (compactTop ? 12 : 16) : compactTop ? 28 : 40)
   const bottomPad = Math.max(insets.bottom, 16) + 24 + (Platform.OS === 'android' ? keyboardHeight : 0)
 
+  useStatusBar('dark')
   return (
     <KeyboardAvoidingView
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       keyboardVerticalOffset={0}
       style={styles.page}
     >
-      <StatusBar style="dark" />
       <NetworkBackground tone="light" />
 
       <ScrollView

@@ -45,13 +45,13 @@ export function DashboardPeriodBar<T extends string>({
         style={styles.trigger}
         onPress={() => setOpen(true)}
       >
-        <CalendarDays color={colors.navy} size={15} strokeWidth={2.2} />
+        <CalendarDays color={colors.navy} size={15} strokeWidth={2.1} />
         <Text numberOfLines={1} style={styles.triggerText}>
           {title}
           <Text style={styles.triggerSep}> · </Text>
           <Text style={styles.triggerRange}>{formatRange(range)}</Text>
         </Text>
-        <ChevronDown color={colors.muted} size={14} strokeWidth={2.4} />
+        <ChevronDown color={colors.muted} size={15} strokeWidth={2.1} />
       </PressableScale>
 
       <DateRangeSheet
@@ -104,7 +104,7 @@ export function DashboardFilterToolbar({
   )
 }
 
-function rangeForPreset(key: string): Range {
+export function rangeForPreset(key: string): Range {
   const now = new Date()
   const year = now.getFullYear()
   const month = now.getMonth()
@@ -127,15 +127,17 @@ const styles = StyleSheet.create({
   trigger: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 8,
     maxWidth: '100%',
     minHeight: 48,
-    paddingHorizontal: 10,
+    paddingHorizontal: 14,
     paddingVertical: 6,
     borderRadius: radius.pill,
-    backgroundColor: colors.navySoft,
+    backgroundColor: colors.fill,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.line,
   },
-  triggerText: { flexShrink: 1, color: colors.navy, fontFamily: font.bold, fontSize: typography.meta.fontSize },
+  triggerText: { flexShrink: 1, color: colors.navy, fontFamily: font.semibold, fontSize: typography.meta.fontSize },
   triggerSep: { color: colors.muted, fontFamily: font.medium },
   triggerRange: { color: colors.body, fontFamily: font.medium },
   toolbar: {
@@ -144,7 +146,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 8,
   },
-  actions: { flexDirection: 'row', alignItems: 'center', gap: 8, marginLeft: 'auto' },
+  actions: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', alignItems: 'center', gap: 8, marginLeft: 'auto', maxWidth: '100%' },
   clear: { minHeight: 48, justifyContent: 'center', paddingHorizontal: 4 },
   clearText: { color: colors.navy, fontFamily: font.semibold, fontSize: typography.meta.fontSize, textDecorationLine: 'underline' },
   pressed: { opacity: 0.7 },

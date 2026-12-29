@@ -46,12 +46,12 @@ export function AuthField({
         focused && (login ? styles.loginShellOn : styles.shellOn),
         invalid && (login ? styles.loginShellError : styles.shellError),
       ]}>
-        {Glyph && !login ? <Glyph accessible={false} color={iconColor} size={18} strokeWidth={2.15} /> : null}
+        {Glyph && !login ? <Glyph accessible={false} color={iconColor} size={18} strokeWidth={1.5} /> : null}
         <TextInput          ref={ref}          accessibilityHint={error || hint}          accessibilityLabel={label}          cursorColor={colors.navy}          placeholder={placeholder}          placeholderTextColor={colors.muted}          selectionColor={colors.navy}          style={[styles.input, login && styles.loginInput, login && Glyph && styles.loginInputWithIcon]}
           underlineColorAndroid={login ? 'transparent' : undefined}          value={value}          {...props}          onBlur={(event) => {            setFocused(false)            onBlur?.(event)          }}          onFocus={(event) => {            setFocused(true)            onFocus?.(event)          }}        />
         {login && Glyph ? (
-          <View pointerEvents="none" style={[styles.loginIcon, focused && { backgroundColor: iconColor }]}>
-            <Glyph accessible={false} color={focused ? colors.white : iconColor} size={19} strokeWidth={2} />
+          <View pointerEvents="none" style={styles.loginIcon}>
+            <Glyph accessible={false} color={iconColor} size={18} strokeWidth={1.5} />
           </View>
         ) : null}
         {trailing}
@@ -91,7 +91,7 @@ const styles = StyleSheet.create({
   labelOn: { color: colors.navy },
   labelError: { color: colors.danger },
   loginLabelRow: { marginBottom: 6 },
-  loginLabel: { color: colors.navy, fontFamily: font.bold, fontSize: typography.secondary.fontSize, marginLeft: 0 },
+  loginLabel: { color: colors.navy, fontFamily: font.semibold, fontSize: typography.secondary.fontSize, marginLeft: 0 },
   shell: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -101,22 +101,23 @@ const styles = StyleSheet.create({
   defaultShell: {
     gap: 12,
     paddingLeft: 12,
-    paddingRight: 10,
+    paddingRight: 12,
     backgroundColor: colors.navyMist,
-    borderWidth: 0,
-    borderBottomWidth: 2,
-    borderBottomColor: colors.line,
+    borderWidth: 1,
+    borderColor: colors.line,
   },
   shellOn: {
-    borderBottomColor: colors.navy,
+    borderColor: colors.navy,
     backgroundColor: colors.navyMist,
   },
   loginShell: {
+    borderWidth: 1,
+    borderColor: colors.line,
     backgroundColor: colors.fill,
-    borderRadius: radius.md,
+    borderRadius: radius.sm,
     paddingRight: 4,
   },
-  loginInput: { minHeight: 56, minWidth: 0, paddingVertical: 10, paddingLeft: 16, fontSize: typography.body.fontSize },
+  loginInput: { minHeight: 56, minWidth: 0, paddingVertical: 12, paddingLeft: 16, fontSize: typography.body.fontSize },
   loginInputWithIcon: { paddingLeft: 52 },
   loginIcon: {
     position: 'absolute',
@@ -127,18 +128,17 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  loginShellOn: { backgroundColor: colors.navySoft },
+  loginShellOn: { backgroundColor: colors.white, borderColor: colors.navy },
   shellError: {
     backgroundColor: colors.navyMist,
-    borderBottomColor: colors.danger,
+    borderColor: colors.danger,
   },
-  loginShellError: { backgroundColor: colors.dangerSoft },
+  loginShellError: { backgroundColor: colors.dangerSoft, borderColor: colors.danger },
   input: {
     flex: 1,
     color: colors.ink,
     fontFamily: font.medium,
     fontSize: typography.body.fontSize,
-    letterSpacing: -0.2,
     paddingVertical: Platform.OS === 'ios' ? 14 : 12,
     paddingRight: 8,
     ...(Platform.OS === 'web' ? ({ outlineStyle: 'none' } as object) : null),

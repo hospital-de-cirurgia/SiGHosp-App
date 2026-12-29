@@ -25,7 +25,7 @@ export function RankBars({ rows, color }: { rows: RankRow[]; color: string }) {
             </Text>
           </View>
           <View style={styles.track}>
-            <View style={[styles.fill, { width: `${Math.min(Math.max(row.rate, 0), 100)}%`, backgroundColor: row.color ?? color }]} />
+            <View style={[styles.fill, { width: `${Math.min(Math.max(row.rate, 0), 100)}%`, minWidth: row.rate > 0 ? 6 : 0, backgroundColor: row.color ?? color }]} />
           </View>
         </View>
       ))}
@@ -40,8 +40,8 @@ const styles = StyleSheet.create({
   row: { gap: 6 },
   head: { flexDirection: 'row', alignItems: 'baseline', gap: 8 },
   label: { flex: 1, minWidth: 0, color: colors.ink, fontFamily: font.semibold, ...typography.meta },
-  value: { color: colors.ink, fontFamily: font.bold, fontSize: typography.meta.fontSize, ...TABULAR },
+  value: { color: colors.ink, fontFamily: font.semibold, fontSize: typography.meta.fontSize, ...TABULAR },
   base: { minWidth: 44, textAlign: 'right', color: colors.muted, fontFamily: font.medium, fontSize: typography.micro.fontSize, ...TABULAR },
-  track: { height: 14, borderRadius: 7, backgroundColor: colors.line, overflow: 'hidden', justifyContent: 'center' },
-  fill: { height: 14, borderRadius: 7 },
+  track: { height: 12, borderRadius: 6, backgroundColor: colors.navySoft, overflow: 'hidden', justifyContent: 'center' },
+  fill: { height: 12, borderRadius: 6 },
 })

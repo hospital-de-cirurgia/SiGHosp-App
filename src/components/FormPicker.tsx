@@ -79,7 +79,7 @@ export function FormPicker({ open, forms, value, loading = false, recentIds = []
       if (item.type === 'recentHead') {
         return (
           <View style={styles.sectionHead}>
-            <Star color={colors.navy} size={14} strokeWidth={2.25} />
+            <Star color={colors.navy} size={14} strokeWidth={1.5} />
             <Text style={styles.sectionTitle}>Frequentes</Text>
           </View>
         )
@@ -104,11 +104,11 @@ export function FormPicker({ open, forms, value, loading = false, recentIds = []
           <View style={styles.head}>
             <Text accessibilityRole="header" style={styles.title}>Escolher formulário</Text>
             <PressableScale accessibilityRole="button" accessibilityLabel="Fechar" style={styles.close} onPress={onClose}>
-              <X color={colors.muted} size={18} strokeWidth={2.25} />
+              <X color={colors.muted} size={18} strokeWidth={1.5} />
             </PressableScale>
           </View>
           <View style={[styles.search, searchFocused && styles.searchFocus, loading && styles.searchDisabled]}>
-            <Search color={colors.faint} size={18} strokeWidth={2} />
+            <Search color={colors.faint} size={18} strokeWidth={1.5} />
             {loading ? (
               <Skeleton height={14} style={styles.searchSkeleton} width="55%" />
             ) : (
@@ -125,7 +125,7 @@ export function FormPicker({ open, forms, value, loading = false, recentIds = []
             )}
             {query && !loading ? (
               <Pressable accessibilityRole="button" accessibilityLabel="Limpar busca" style={({ pressed }) => [styles.clearSearch, pressed && styles.rowOn]} onPress={() => setQuery('')}>
-                <X color={colors.muted} size={18} strokeWidth={2} />
+                <X color={colors.muted} size={18} strokeWidth={1.5} />
               </Pressable>
             ) : null}
           </View>
@@ -198,28 +198,28 @@ const FormRow = memo(function FormRow({ form, selected, onPick }: { form: FormMo
 })
 
 const styles = StyleSheet.create({
-  root: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(15, 23, 42, 0.42)' },
+  root: { flex: 1, justifyContent: 'flex-end', backgroundColor: colors.backdrop },
   backdrop: { ...StyleSheet.absoluteFill },
   sheet: {
     width: '100%',
     maxWidth: 720,
     alignSelf: 'center',
     backgroundColor: colors.white,
-    borderTopLeftRadius: 28,
-    borderTopRightRadius: 28,
+    borderTopLeftRadius: 20,
+    borderTopRightRadius: 20,
     paddingHorizontal: 12,
-    paddingTop: 10,
+    paddingTop: 12,
     ...shadowStrong,
   },
-  grabber: { alignSelf: 'center', width: 42, height: 4, borderRadius: 999, backgroundColor: colors.line, marginBottom: 10 },
-  head: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, paddingBottom: 10 },
-  title: { flex: 1, color: colors.ink, fontFamily: font.display, fontSize: typography.pageTitle.fontSize },
-  close: { width: 48, height: 48, borderRadius: 12, backgroundColor: colors.fill, alignItems: 'center', justifyContent: 'center' },
+  grabber: { alignSelf: 'center', width: 40, height: 4, borderRadius: 2, backgroundColor: colors.line, marginBottom: 4 },
+  head: { flexDirection: 'row', alignItems: 'center', paddingLeft: 8, paddingBottom: 8 },
+  title: { flex: 1, color: colors.ink, fontFamily: font.semibold, fontSize: 20 },
+  close: { width: 48, height: 48, borderRadius: radius.sm, alignItems: 'center', justifyContent: 'center' },
   clearSearch: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center', borderRadius: radius.sm },
   search: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
+    gap: 8,
     marginHorizontal: 8,
     marginBottom: 10,
     minHeight: 52,
@@ -241,18 +241,18 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 12,
     minHeight: 64,
-    paddingHorizontal: 14,
+    paddingHorizontal: 16,
     paddingVertical: 12,
     marginBottom: 4,
   },
   loadingCopy: { flex: 1, gap: 8 },
-  sectionHead: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 12, marginTop: 6, marginBottom: 8 },
+  sectionHead: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 12, marginTop: 6, marginBottom: 8 },
   sectionTitle: { color: colors.navy, fontFamily: font.semibold, ...typography.label },
   group: {
     color: colors.muted,
-    fontFamily: font.bold,
+    fontFamily: font.semibold,
     ...typography.meta,
-    marginTop: 14,
+    marginTop: 16,
     marginBottom: 8,
     marginHorizontal: 12,
   },
@@ -262,8 +262,8 @@ const styles = StyleSheet.create({
     gap: 12,
     minHeight: 64,
     borderRadius: radius.lg,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
     marginBottom: 2,
   },
   rowOn: { backgroundColor: colors.navyMist },

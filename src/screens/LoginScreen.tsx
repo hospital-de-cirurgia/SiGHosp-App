@@ -13,7 +13,6 @@ import {
   type TextInputInstance,
 } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { StatusBar } from 'expo-status-bar'
 import { Clock3, Eye, EyeOff, LockKeyhole, UserRound, WifiOff } from 'lucide-react-native'
 import Animated, { Easing, LinearTransition } from 'react-native-reanimated'
 import type { NativeStackScreenProps } from '@react-navigation/native-stack'
@@ -22,7 +21,7 @@ import { useAuth } from '../auth/AuthProvider'
 import { AuthField } from '../components/AuthField'
 import { ErrorFeedback } from '../components/ErrorFeedback'
 import { FadeIn, useReduceMotion } from '../components/motion'
-import { PrimaryButton } from '../components/ui'
+import { PrimaryButton, useStatusBar } from '../components/ui'
 import { BREAKPOINT_SPLIT, BREAKPOINT_TABLET, GUTTER_PHONE } from '../layout'
 import type { AuthStack } from '../navigation/types'
 import { colors, font, motion, radius, typography } from '../theme'
@@ -198,9 +197,9 @@ export function LoginScreen({ navigation }: Props) {
     }
   }
 
+  useStatusBar('light')
   return (
     <View style={styles.page}>
-      <StatusBar style="light" />
       <ScrollView
         ref={scrollRef}
         style={styles.flex}
@@ -335,7 +334,7 @@ export function LoginScreen({ navigation }: Props) {
                         ]}
                         onPress={() => setReveal((value) => !value)}
                       >
-                        <VisibilityIcon accessible={false} color={colors.navy} size={18} strokeWidth={2} />
+                        <VisibilityIcon accessible={false} color={colors.navy} size={18} strokeWidth={1.5} />
                         {showRevealText && <Text style={styles.revealText}>{reveal ? 'Ocultar' : 'Mostrar'}</Text>}
                       </Pressable>
                     }
@@ -414,10 +413,9 @@ const styles = StyleSheet.create({
   content: { width: '100%', maxWidth: 408, alignSelf: 'center' },
   heading: {
     color: colors.navy,
-    fontFamily: font.extrabold,
-    fontSize: 34,
+    fontFamily: font.semibold,
+    fontSize: 30,
     lineHeight: 40,
-    letterSpacing: -0.6,
   },
   headingCompact: { fontSize: 28, lineHeight: 34 },
   subtitle: { color: colors.muted, fontFamily: font.regular, ...typography.body, marginTop: 4 },
@@ -446,7 +444,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     borderRadius: radius.sm,
     flexDirection: 'row',
-    gap: 6,
+    gap: 8,
     alignItems: 'center',
     justifyContent: 'center',
   },

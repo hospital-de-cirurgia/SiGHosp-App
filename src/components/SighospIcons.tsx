@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import Svg, { Circle, Path, Rect } from 'react-native-svg'
+import { colors } from '../theme'
 
 export type GlyphProps = {
   color?: string
@@ -10,7 +11,7 @@ export type GlyphProps = {
 type Draw = (color: string, strokeWidth: number) => ReactNode
 
 function glyph(draw: Draw) {
-  return function SighospGlyph({ color = '#10182B', size = 24, strokeWidth = 2.15 }: GlyphProps) {
+  return function SighospGlyph({ color = colors.navy, size = 24, strokeWidth = 2.15 }: GlyphProps) {
     return (
       <Svg accessible={false} fill="none" height={size} viewBox="0 0 24 24" width={size}>
         {draw(color, strokeWidth)}
@@ -21,53 +22,51 @@ function glyph(draw: Draw) {
 
 const cap = { strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const }
 
-/** Casa da unidade: telhado, janela e porta, silhueta legível na ilha. */
+/** Pavilhão da unidade: telhado e porta aberta. Sem cruz — no trilho ela competia com o mais de Nova. */
 export const InicioIcon = glyph((color, strokeWidth) => (
   <>
-    <Path d="M3.8 11.2L12 4.2L20.2 11.2" stroke={color} strokeWidth={strokeWidth} {...cap} />
-    <Path d="M6.2 10.4V19.8H17.8V10.4" stroke={color} strokeWidth={strokeWidth} {...cap} />
-    <Rect height={3.2} rx={0.5} stroke={color} strokeWidth={strokeWidth} width={3.2} x={8} y={12.4} />
-    <Path d="M13.2 19.8V15.2H16.4V19.8" stroke={color} strokeWidth={strokeWidth} {...cap} />
+    <Path d="M4 11.2L12 4L20 11.2" stroke={color} strokeWidth={strokeWidth} {...cap} />
+    <Path d="M6.4 10.8V19.6H17.6V10.8" stroke={color} strokeWidth={strokeWidth} {...cap} />
+    <Path d="M10.4 19.6V14.6H13.6V19.6" stroke={color} strokeWidth={strokeWidth} {...cap} />
   </>
 ))
 
-/** Prancheta de auditoria com visto. */
+/** Prancheta de auditoria: clip e o visto da conferência. */
 export const AvaliacoesIcon = glyph((color, strokeWidth) => (
   <>
-    <Rect height={3.2} rx={1} stroke={color} strokeWidth={strokeWidth} width={6.4} x={8.8} y={2.6} />
-    <Rect height={15.4} rx={1.7} stroke={color} strokeWidth={strokeWidth} width={11.6} x={6.2} y={5} />
-    <Path d="M8.8 12.4L11.1 14.7L15.6 9.6" stroke={color} strokeWidth={strokeWidth} {...cap} />
-    <Path d="M9.2 17.4H14.8" stroke={color} strokeWidth={strokeWidth} {...cap} />
+    <Rect height={3} rx={1} stroke={color} strokeWidth={strokeWidth} width={6.2} x={8.9} y={3.2} />
+    <Rect height={15.2} rx={2} stroke={color} strokeWidth={strokeWidth} width={12.4} x={5.8} y={5.4} />
+    <Path d="M9 13.2L11.2 15.4L15.6 10.4" stroke={color} strokeWidth={strokeWidth} {...cap} />
   </>
 ))
 
-/** Folha incompleta: canto dobrado, lápis e linha aberta. */
+/** Folha em rascunho: dobra, linhas incompletas e lápis sem cruzar a borda da folha. */
 export const RascunhosIcon = glyph((color, strokeWidth) => (
   <>
-    <Path d="M6.8 3.4H14.2L18.8 8V20.6H6.8V3.4Z" stroke={color} strokeWidth={strokeWidth} {...cap} />
-    <Path d="M14.2 3.4V8H18.8" stroke={color} strokeWidth={strokeWidth} {...cap} />
-    <Path d="M9.2 12.2H13.4" stroke={color} strokeWidth={strokeWidth} {...cap} />
-    <Path d="M9.4 17.2L15.6 11" stroke={color} strokeWidth={strokeWidth} {...cap} />
-    <Path d="M15.6 11L17.2 12.6" stroke={color} strokeWidth={strokeWidth} {...cap} />
+    <Path d="M10.4 20.4H6.2V3.6H13.8L18.4 8.2V11.2" stroke={color} strokeWidth={strokeWidth} {...cap} />
+    <Path d="M13.8 3.6V8.2H18.4" stroke={color} strokeWidth={strokeWidth} {...cap} />
+    <Path d="M8.8 11.8H13.6" stroke={color} strokeWidth={strokeWidth} {...cap} />
+    <Path d="M8.8 15.2H11.6" stroke={color} strokeWidth={strokeWidth} {...cap} />
+    <Path d="M13.2 20.2L19.2 14.2L20.4 15.4L14.4 21.4H13.2V20.2Z" stroke={color} strokeWidth={strokeWidth} {...cap} />
   </>
 ))
 
-/** Duas folhas empilhadas, a da frente com cabeçalho de formulário. */
+/** Modelos empilhados: folha de trás e formulário com cabeçalho. */
 export const FormulariosIcon = glyph((color, strokeWidth) => (
   <>
-    <Path d="M9.2 3.8H18.8V16.4" stroke={color} strokeWidth={strokeWidth} {...cap} />
-    <Path d="M5.2 7H15.4V20.4H5.2V7Z" stroke={color} strokeWidth={strokeWidth} {...cap} />
-    <Path d="M5.2 10.4H15.4" stroke={color} strokeWidth={strokeWidth} {...cap} />
-    <Path d="M7.6 13.8H13" stroke={color} strokeWidth={strokeWidth} {...cap} />
-    <Path d="M7.6 16.8H11.8" stroke={color} strokeWidth={strokeWidth} {...cap} />
+    <Path d="M8.8 3.8H18.6V15.4" stroke={color} strokeWidth={strokeWidth} {...cap} />
+    <Rect height={13.8} rx={1.6} stroke={color} strokeWidth={strokeWidth} width={12.2} x={4.6} y={6.4} />
+    <Path d="M4.6 10.2H16.8" stroke={color} strokeWidth={strokeWidth} {...cap} />
+    <Path d="M7.2 13.6H13.8" stroke={color} strokeWidth={strokeWidth} {...cap} />
+    <Path d="M7.2 16.8H12.2" stroke={color} strokeWidth={strokeWidth} {...cap} />
   </>
 ))
 
-/** Mais: nova avaliação. */
+/** Mais: nova avaliação, braços iguais no centro óptico. */
 export const NovaAvaliacaoIcon = glyph((color, strokeWidth) => (
   <>
-    <Path d="M12 5.2V18.8" stroke={color} strokeWidth={strokeWidth} {...cap} />
-    <Path d="M5.2 12H18.8" stroke={color} strokeWidth={strokeWidth} {...cap} />
+    <Path d="M12 6V18" stroke={color} strokeWidth={strokeWidth} {...cap} />
+    <Path d="M6 12H18" stroke={color} strokeWidth={strokeWidth} {...cap} />
   </>
 ))
 

@@ -18,19 +18,13 @@ import {
   type ViewStyle,
 } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { AlertCircle, Check, CheckCircle2, ChevronDown, ChevronLeft, Inbox, Plus, Search, X } from 'lucide-react-native'
-import Reanimated, {
-  cancelAnimation,
-  Easing as ReanimatedEasing,
-  useAnimatedStyle,
-  useSharedValue,
-  withDelay,
-  withTiming,
-} from 'react-native-reanimated'
+import { AlertCircle, Check, CheckCircle2, ChevronDown, ChevronLeft, Plus, Search, X } from 'lucide-react-native'
 import { afterUi, FadeIn, PressableScale, Skeleton, stagger, useReduceMotion } from './motion'
 import { LoadingDots } from './LoadingDots'
 import { useLayout } from '../layout'
 import { colors, font, motion, radius, shadowSoft, shadowStrong, typography } from '../theme'
+
+export { EmptyState } from './EmptyState'
 
 export type Icon = ComponentType<{ color?: string; size?: number; strokeWidth?: number }>
 
@@ -50,8 +44,8 @@ export function AlertBox({ tone, message }: { tone: 'error' | 'ok'; message: str
   return (
     <FadeIn>
       <View accessibilityRole="alert" style={[styles.alert, tone === 'ok' ? styles.alertOk : styles.alertError]}>
-        <Glyph color={tone === 'ok' ? colors.ok : colors.danger} size={18} strokeWidth={2} />
-        <Text style={[styles.alertText, { color: tone === 'ok' ? colors.ok : colors.danger }]}>{message}</Text>
+        <Glyph color={tone === 'ok' ? colors.okStrong : colors.danger} size={18} strokeWidth={1.5} />
+        <Text style={[styles.alertText, { color: tone === 'ok' ? colors.okStrong : colors.danger }]}>{message}</Text>
       </View>
     </FadeIn>
   )
@@ -61,7 +55,7 @@ export function FieldMessage({ error, hint }: { error?: string; hint?: string })
   if (!error && !hint) return null
   return error ? (
     <View accessibilityRole="alert" style={styles.fieldMessage}>
-      <AlertCircle accessible={false} color={colors.danger} size={16} strokeWidth={2} />
+      <AlertCircle accessible={false} color={colors.danger} size={16} strokeWidth={1.5} />
       <Text style={styles.fieldMessageText}>{error}</Text>
     </View>
   ) : <Text style={styles.fieldHint}>{hint}</Text>
@@ -82,11 +76,40 @@ export function ScreenHeading({ title, kicker, hint, action }: { title: string; 
   )
 }
 
+/** Seta de voltar única: a mesma dos Avisos. */
+export function BackButton({
+  onPress,
+  accessibilityLabel = 'Voltar',
+  accessibilityHint,
+  tone = 'ink',
+  well = false,
+}: {
+  onPress: () => void
+  accessibilityLabel?: string
+  accessibilityHint?: string
+  tone?: 'ink' | 'onDark'
+  /** Poço no navy, o mesmo do chip Módulos. */
+  well?: boolean
+}) {
+  return (
+    <PressableScale
+      accessibilityLabel={accessibilityLabel}
+      accessibilityHint={accessibilityHint}
+      accessibilityRole="button"
+      hitSlop={8}
+      style={[styles.backButton, well && styles.backButtonWell]}
+      onPress={onPress}
+    >
+      <ChevronLeft color={tone === 'onDark' ? colors.onDark : colors.ink} size={24} strokeWidth={1.5} />
+    </PressableScale>
+  )
+}
+
 export function TopBar({ title, kicker, onBack, backLabel, right, children, variant = 'light', contentMaxWidth }: {
   title: string
   kicker?: string
   onBack: () => void
-  /** Nome do destino. Sem ele o voltar fica só o chevron, com o nome Voltar. */
+  /** Nome do destino, só no rótulo de acessibilidade. */
   backLabel?: string
   right?: ReactNode
   children?: ReactNode
@@ -102,20 +125,11 @@ export function TopBar({ title, kicker, onBack, backLabel, right, children, vari
     <View style={[styles.topBar, navy && styles.topBarNavy, inPane && navy && styles.topBarNavyInPane, { paddingTop: insets.top + 8 }]}>
       <View style={[styles.topBarInner, contentMaxWidth ? { maxWidth: contentMaxWidth } : null]}>
         <View style={styles.topBarNav}>
-          <PressableScale
+          <BackButton
             accessibilityLabel={destination ? `Voltar para ${destination}` : 'Voltar'}
-            accessibilityRole="button"
-            hitSlop={4}
+            tone={navy ? 'onDark' : 'ink'}
             onPress={onBack}
-            style={[styles.back, destination ? styles.backNamed : null, navy && styles.backNavy]}
-          >
-            <ChevronLeft color={navy ? colors.onDark : colors.navy} size={20} strokeWidth={2.15} />
-            {destination ? (
-              <Text numberOfLines={1} style={[styles.backLabel, navy && styles.backLabelNavy]}>
-                {destination}
-              </Text>
-            ) : null}
-          </PressableScale>
+          />
           <View style={styles.topBarCopy}>
             {kicker ? (
               <Text numberOfLines={1} style={[styles.topKicker, navy && styles.topKickerNavy]}>
@@ -179,7 +193,7 @@ export function Field({
         />
         {onClear && props.value ? (
           <Pressable accessibilityLabel="Limpar busca" accessibilityRole="button" hitSlop={8} style={styles.clearField} onPress={onClear}>
-            <X color={colors.muted} size={18} strokeWidth={2} />
+            <X color={colors.muted} size={18} strokeWidth={1.5} />
           </Pressable>
         ) : null}
       </View>
@@ -385,7 +399,7 @@ export function FilterChip({ label, title, options, values, icon: Glyph, disable
         style={[styles.filterChipMain, active && styles.filterChipMainOn]}
         onPress={show}
       >
-        {active && Glyph ? <Glyph color={colors.navy} size={15} strokeWidth={2.2} /> : null}
+        {active && Glyph ? <Glyph color={colors.navy} size={15} strokeWidth={1.5} /> : null}
         {active ? null : <Plus color={colors.muted} size={15} strokeWidth={2.4} />}
         <Text style={[styles.filterChipLabel, active && styles.filterChipLabelOn]}>{label}</Text>
         {active ? (
@@ -523,49 +537,55 @@ export function Sheet({ open, title, onClose, onClosed, children, footer, scroll
   const layout = useLayout()
   const insets = useSafeAreaInsets()
   const dialog = layout.isTablet
+  const reduceMotion = useReduceMotion()
 
   if (open && !mounted) setMounted(true)
 
   useEffect(() => {
-    if (open) {
-      Animated.spring(progress, { toValue: 1, speed: 16, bounciness: 3, useNativeDriver: motion.native }).start()
-    } else if (mounted) {
-      Animated.timing(progress, { toValue: 0, duration: motion.fast + 40, easing: Easing.in(Easing.cubic), useNativeDriver: motion.native }).start(() => {
-        setMounted(false)
-        closedRef.current?.()
-      })
-    }
-  }, [mounted, open, progress])
+    if (!mounted) return
+    const transition = Animated.timing(progress, {
+      toValue: open ? 1 : 0,
+      duration: reduceMotion ? 0 : open ? motion.base : motion.fast,
+      easing: Easing.bezier(0.22, 1, 0.36, 1),
+      useNativeDriver: motion.native,
+    })
+    transition.start(({ finished }) => {
+      if (!finished || open) return
+      setMounted(false)
+      closedRef.current?.()
+    })
+    return () => transition.stop()
+  }, [mounted, open, progress, reduceMotion])
 
   if (!mounted) return null
-  const translateY = progress.interpolate({ inputRange: [0, 1], outputRange: [height * 0.6, 0] })
+  const translateY = progress.interpolate({ inputRange: [0, 1], outputRange: [12, 0] })
   const sheetHeight = height * (dialog ? 0.8 : 0.78)
   return (
     <Modal transparent animationType="none" visible onRequestClose={onClose}>
       <View style={[styles.sheetRoot, dialog && styles.sheetRootDialog]}>
         <Animated.View style={[styles.backdrop, { opacity: progress }]}>
-          <Pressable accessibilityLabel="Fechar" style={StyleSheet.absoluteFill} onPress={onClose} />
+          <Pressable accessibilityLabel="Fechar" accessibilityRole="button" style={StyleSheet.absoluteFill} onPress={onClose} />
         </Animated.View>
         <Animated.View
           style={[
             styles.sheet,
             dialog && styles.sheetDialog,
             scroll ? { maxHeight: sheetHeight } : { height: sheetHeight },
-            { paddingBottom: dialog ? 22 : insets.bottom + 16, transform: [{ translateY }] },
+            { paddingBottom: dialog ? 20 : insets.bottom + 12, opacity: progress, transform: [{ translateY }] },
           ]}
         >
           {dialog ? null : <View style={styles.grabber} />}
           <View style={styles.sheetTitleRow}>
-            <Text style={[styles.sheetTitle, dialog && styles.sheetTitleDialog]}>{title}</Text>
+            <Text accessibilityRole="header" style={[styles.sheetTitle, dialog && styles.sheetTitleDialog]}>{title}</Text>
             <PressableScale
-              accessibilityLabel="Fechar seleção"
+              accessibilityLabel="Fechar janela"
               accessibilityRole="button"
               hitSlop={4}
               scaleTo={0.96}
               style={styles.sheetClose}
               onPress={onClose}
             >
-              <X color={colors.navy} size={18} strokeWidth={2.2} />
+              <X color={colors.muted} size={18} strokeWidth={1.5} />
             </PressableScale>
           </View>
           {scroll ? <ScrollView bounces={false} style={styles.sheetList}>{children}</ScrollView> : <View style={styles.sheetBody}>{children}</View>}
@@ -601,7 +621,7 @@ function buttonInk(tone: ButtonTone): string {
 }
 
 function buttonIconInk(tone: ButtonTone): string {
-  if (tone === 'support') return colors.accent
+  if (tone === 'support') return colors.accentOnDark
   return buttonInk(tone)
 }
 
@@ -650,7 +670,7 @@ export function PrimaryButton({
   const iconColor = buttonIconInk(tone)
   const iconOnly = !title
   const glyph = Glyph ? (
-    <Glyph color={iconColor} size={iconSize ?? (size === 'sm' ? 16 : 18)} strokeWidth={2.25} />
+    <Glyph color={iconColor} size={iconSize ?? 18} strokeWidth={1.5} />
   ) : null
   return (
     <PressableScale
@@ -703,87 +723,7 @@ export function FooterBar({ children }: { children: ReactNode }) {
 export function IconTile({ icon: Glyph, tone = 'navy' }: { icon: Icon; tone?: 'navy' | 'soft' }) {
   return (
     <View style={[styles.tile, tone === 'navy' ? styles.tileNavy : styles.tileSoft]}>
-      <Glyph color={tone === 'navy' ? colors.accent : colors.navy} size={18} strokeWidth={2} />
-    </View>
-  )
-}
-
-const emptyEase = ReanimatedEasing.bezier(0.23, 1, 0.32, 1)
-
-export function EmptyState({
-  message,
-  hint,
-  icon: Glyph = Inbox,
-  action,
-}: {
-  message: string
-  hint?: string
-  icon?: Icon
-  action?: { title: string; onPress: () => void; tone?: 'solid' | 'soft' }
-}) {
-  const reduce = useReduceMotion()
-  const mark = useSharedValue(1)
-  const rule = useSharedValue(1)
-  const copy = useSharedValue(1)
-
-  useEffect(() => {
-    if (reduce) {
-      mark.set(1)
-      rule.set(1)
-      copy.set(1)
-      return
-    }
-    mark.set(0)
-    rule.set(0)
-    copy.set(0)
-    mark.set(withTiming(1, { duration: motion.base, easing: emptyEase }))
-    rule.set(withDelay(70, withTiming(1, { duration: motion.slow, easing: emptyEase })))
-    copy.set(withDelay(140, withTiming(1, { duration: motion.base, easing: emptyEase })))
-    return () => {
-      cancelAnimation(mark)
-      cancelAnimation(rule)
-      cancelAnimation(copy)
-      mark.set(1)
-      rule.set(1)
-      copy.set(1)
-    }
-  }, [copy, hint, mark, message, reduce, rule])
-
-  const markStyle = useAnimatedStyle(() => ({
-    opacity: mark.get(),
-    transform: [{ scale: 0.96 + mark.get() * 0.04 }],
-  }))
-  const ruleStyle = useAnimatedStyle(() => ({
-    opacity: 0.35 + rule.get() * 0.65,
-    transform: [{ scaleX: rule.get() }],
-  }))
-  const copyStyle = useAnimatedStyle(() => ({
-    opacity: copy.get(),
-    transform: [{ translateY: (1 - copy.get()) * 8 }],
-  }))
-
-  return (
-    <View style={styles.emptyWrap}>
-      <View style={styles.empty}>
-        <Reanimated.View style={markStyle}>
-          <Glyph color={colors.accentDeep} size={36} strokeWidth={2.15} />
-        </Reanimated.View>
-        <Reanimated.View style={[styles.emptyCopy, copyStyle]}>
-          <Text accessibilityRole="header" style={styles.emptyText}>{message}</Text>
-        </Reanimated.View>
-        <Reanimated.View style={[styles.emptyRule, ruleStyle]} />
-        <Reanimated.View style={[styles.emptyCopy, copyStyle]}>
-          {hint ? <Text style={styles.emptyHint}>{hint}</Text> : null}
-          {action ? (
-            <PrimaryButton
-              title={action.title}
-              tone={action.tone === 'soft' ? 'soft' : 'solid'}
-              onPress={action.onPress}
-              style={styles.emptyAction}
-            />
-          ) : null}
-        </Reanimated.View>
-      </View>
+      <Glyph color={tone === 'navy' ? colors.accentOnDark : colors.navy} size={18} strokeWidth={1.5} />
     </View>
   )
 }
@@ -844,32 +784,34 @@ export const layout = StyleSheet.create({
 })
 
 const styles = StyleSheet.create({
-  alert: { flexDirection: 'row', alignItems: 'center', gap: 10, borderRadius: radius.md, paddingVertical: 12, paddingHorizontal: 14, marginBottom: 12 },
+  alert: { flexDirection: 'row', alignItems: 'center', gap: 8, borderRadius: radius.md, paddingVertical: 12, paddingHorizontal: 16, marginBottom: 12 },
   alertError: { backgroundColor: colors.dangerSoft },
   alertOk: { backgroundColor: colors.okSoft },
   alertText: { flex: 1, fontFamily: font.semibold, ...typography.meta },
   headingBlock: { marginBottom: 18 },
   headingRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   headingCopy: { flex: 1 },
-  kicker: { color: colors.muted, fontFamily: font.bold, fontSize: typography.micro.fontSize, letterSpacing: 1.6, textTransform: 'uppercase', marginBottom: 4 },
-  heading: { color: colors.ink, fontFamily: font.display, fontSize: 30, letterSpacing: -0.6 },
+  kicker: { color: colors.muted, fontFamily: font.semibold, fontSize: typography.meta.fontSize, marginBottom: 4 },
+  heading: { color: colors.ink, fontFamily: font.semibold, fontSize: 26 },
   hint: { color: colors.muted, fontFamily: font.medium, marginTop: 6, ...typography.secondary },
   topBar: { width: '100%', backgroundColor: colors.surfaceRaised, paddingHorizontal: 16, paddingBottom: 10, borderBottomWidth: 1, borderBottomColor: colors.line },
   topBarNavy: { backgroundColor: colors.navyDeep, borderBottomColor: colors.navyDeep, paddingBottom: 14 },
   topBarNavyInPane: { borderBottomWidth: 0, paddingBottom: 12 },
   topBarInner: { width: '100%', maxWidth: 720, alignSelf: 'center' },
-  topBarNav: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  back: { minWidth: 48, height: 48, borderRadius: radius.md, backgroundColor: colors.navigationSelected, alignItems: 'center', justifyContent: 'center' },
-  backNamed: { flexDirection: 'row', paddingHorizontal: 8, gap: 2, maxWidth: 148 },
-  backNavy: { backgroundColor: colors.darkLiftStrong },
-  backLabel: { color: colors.navy, fontFamily: font.semibold, fontSize: typography.label.fontSize, flexShrink: 1 },
-  backLabelNavy: { color: colors.white },
+  topBarNav: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  backButton: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center' },
+  backButtonWell: {
+    borderRadius: radius.lg,
+    backgroundColor: colors.darkLift,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.darkLiftStrong,
+  },
   topBarNavRight: { minWidth: 40, alignItems: 'flex-end' },
   topBarCopy: { flex: 1, minWidth: 0 },
   topBarBelow: { width: '100%', marginTop: 8 },
   topKicker: { color: colors.muted, fontFamily: font.semibold, fontSize: typography.meta.fontSize },
   topKickerNavy: { color: colors.brandGlow },
-  topTitle: { color: colors.navy, fontFamily: font.extrabold, ...typography.pageTitle, letterSpacing: -0.4 },
+  topTitle: { color: colors.navy, fontFamily: font.semibold, ...typography.pageTitle },
   topTitleNavy: { color: colors.white },
   field: { marginBottom: 16 },
   clearField: { width: 32, height: 32, alignItems: 'center', justifyContent: 'center' },
@@ -879,7 +821,7 @@ const styles = StyleSheet.create({
   fieldHint: { color: colors.muted, fontFamily: font.medium, fontSize: typography.meta.fontSize, marginTop: 8 },
   fieldMessage: { minHeight: 40, flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 8, paddingHorizontal: 10, paddingVertical: 8, borderRadius: radius.sm, backgroundColor: colors.dangerSoft },
   fieldMessageText: { flex: 1, color: colors.danger, fontFamily: font.semibold, ...typography.meta },
-  box: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 56, borderRadius: radius.sm, paddingHorizontal: 12, borderWidth: 0, borderBottomWidth: 2, borderBottomColor: colors.line },
+  box: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 56, borderRadius: radius.sm, paddingHorizontal: 12, borderWidth: 1, borderColor: colors.line },
   searchBox: { minHeight: 48, gap: 8, backgroundColor: colors.fill, borderWidth: 1, borderBottomWidth: 1, borderColor: colors.line, borderRadius: radius.md },
   searchFocus: { borderColor: colors.navy, borderBottomColor: colors.navy, backgroundColor: colors.white },
   boxCard: { backgroundColor: colors.white },
@@ -889,7 +831,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     alignSelf: 'flex-start',
-    gap: 6,
+    gap: 8,
     minHeight: 48,
     minWidth: 0,
     maxWidth: '100%',
@@ -899,28 +841,28 @@ const styles = StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.line,
   },
-  boxChipOn: { backgroundColor: colors.navigationSelected, borderColor: colors.brandGlow },
+  boxChipOn: { backgroundColor: colors.navigationSelected, borderColor: colors.accent },
   boxChipError: { borderColor: colors.danger },
-  choiceTrigger: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 52, borderRadius: radius.md, paddingHorizontal: 14, borderWidth: 1, borderColor: colors.line },
+  choiceTrigger: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 52, borderRadius: radius.md, paddingHorizontal: 16, borderWidth: 1, borderColor: colors.line },
   choiceError: { borderColor: colors.danger },
   chipText: { flexShrink: 1, color: colors.body, fontFamily: font.semibold, fontSize: typography.label.fontSize },
-  chipTextOn: { color: colors.navy, fontFamily: font.bold },
+  chipTextOn: { color: colors.navy, fontFamily: font.semibold },
   filterChip: { flexDirection: 'row', alignItems: 'center', maxWidth: '100%', minHeight: 48, borderRadius: radius.pill, borderWidth: 1.5 },
   filterChipEmpty: { borderStyle: 'dashed', borderColor: colors.faint, backgroundColor: colors.white },
   filterChipOn: { borderColor: colors.navy, backgroundColor: colors.navySoft },
-  filterChipMain: { flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 1, minHeight: 48, paddingHorizontal: 12 },
+  filterChipMain: { flexDirection: 'row', alignItems: 'center', gap: 8, flexShrink: 1, minHeight: 48, paddingHorizontal: 12 },
   filterChipMainOn: { paddingRight: 6 },
   filterChipLabel: { color: colors.body, fontFamily: font.semibold, fontSize: typography.label.fontSize },
   filterChipLabelOn: { color: colors.muted },
-  filterChipValue: { flexShrink: 1, color: colors.navy, fontFamily: font.bold, fontSize: typography.label.fontSize },
+  filterChipValue: { flexShrink: 1, color: colors.navy, fontFamily: font.semibold, fontSize: typography.label.fontSize },
   filterChipClear: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center' },
   filterChipClearMark: { width: 26, height: 26, borderRadius: 13, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.white },
   filterChipClearPressed: { opacity: 0.6 },
-  filterSheetActions: { flexDirection: 'row', gap: 10, paddingTop: 10 },
+  filterSheetActions: { flexDirection: 'row', gap: 8, paddingTop: 10 },
   filterSheetClear: { flex: 1 },
   filterSheetApply: { flex: 2 },
-  boxFocus: { borderBottomColor: colors.navy, backgroundColor: colors.white },
-  boxError: { borderBottomColor: colors.danger, backgroundColor: colors.white },
+  boxFocus: { borderColor: colors.navy, borderBottomColor: colors.navy, backgroundColor: colors.white },
+  boxError: { borderColor: colors.danger, borderBottomColor: colors.danger, backgroundColor: colors.white },
   boxMulti: { alignItems: 'flex-start', paddingVertical: 12 },
   input: { flex: 1, color: colors.ink, fontFamily: font.medium, ...typography.secondary, paddingVertical: 12, outlineStyle: 'none' } as never,
   inputMulti: { minHeight: 72, textAlignVertical: 'top', paddingVertical: 2 },
@@ -930,46 +872,46 @@ const styles = StyleSheet.create({
   busy: { opacity: 0.85 },
   sheetRoot: { flex: 1, justifyContent: 'flex-end' },
   sheetRootDialog: { justifyContent: 'center', paddingHorizontal: 32 },
-  sheetDialog: { borderRadius: 28, maxWidth: 640, paddingHorizontal: 20, paddingTop: 22 },
+  sheetDialog: { borderRadius: radius.lg, maxWidth: 600, paddingHorizontal: 16, paddingTop: 12 },
   sheetTitleDialog: { fontSize: typography.pageTitle.fontSize },
-  backdrop: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: 'rgba(14, 20, 40, 0.45)' },
-  sheet: { width: '100%', maxWidth: 720, alignSelf: 'center', backgroundColor: colors.white, borderTopLeftRadius: 28, borderTopRightRadius: 28, paddingHorizontal: 12, paddingTop: 10, ...shadowStrong },
-  grabber: { alignSelf: 'center', width: 40, height: 5, borderRadius: 3, backgroundColor: colors.line, marginBottom: 12 },
-  sheetTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 12, paddingBottom: 10 },
-  sheetTitle: { flex: 1, color: colors.ink, fontFamily: font.display, fontSize: typography.pageTitle.fontSize },
-  sheetClose: { width: 48, height: 48, borderRadius: radius.md, backgroundColor: colors.navyMist, alignItems: 'center', justifyContent: 'center' },
-  sheetList: { flexGrow: 0 },
+  backdrop: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: colors.backdrop },
+  sheet: { width: '100%', maxWidth: 720, alignSelf: 'center', backgroundColor: colors.white, borderTopLeftRadius: 20, borderTopRightRadius: 20, paddingHorizontal: 12, paddingTop: 10, ...shadowStrong },
+  grabber: { alignSelf: 'center', width: 40, height: 4, borderRadius: 2, backgroundColor: colors.line, marginBottom: 4 },
+  sheetTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingLeft: 8, paddingBottom: 8 },
+  sheetTitle: { flex: 1, color: colors.ink, fontFamily: font.semibold, fontSize: 20 },
+  sheetClose: { width: 48, height: 48, borderRadius: radius.sm, alignItems: 'center', justifyContent: 'center' },
+  sheetList: { flexGrow: 0, flexShrink: 1 },
   sheetBody: { flex: 1, minHeight: 0 },
   sheetFooter: { flexShrink: 0, borderTopWidth: StyleSheet.hairlineWidth, borderColor: colors.line, paddingTop: 10 },
   choiceList: { flex: 1, minHeight: 0, gap: 8 },
   multipleChoice: { gap: 4 },
   choiceListFill: { flex: 1 },
-  sheetItem: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 48, paddingVertical: 12, paddingHorizontal: 14, borderRadius: radius.md, marginBottom: 2 },
+  sheetItem: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 48, paddingVertical: 12, paddingHorizontal: 8, borderRadius: radius.sm, marginBottom: 4 },
   sheetItemOn: { backgroundColor: colors.navySoft },
   sheetItemPressed: { backgroundColor: colors.fill },
   sheetCopy: { flex: 1 },
   sheetText: { color: colors.body, fontFamily: font.medium, ...typography.secondary },
-  sheetTextOn: { color: colors.navy, fontFamily: font.bold },
+  sheetTextOn: { color: colors.navy, fontFamily: font.semibold },
   sheetHint: { color: colors.muted, fontFamily: font.medium, fontSize: typography.meta.fontSize, marginTop: 2 },
   sheetCheck: { width: 22, height: 22, borderRadius: 11, backgroundColor: colors.navy, alignItems: 'center', justifyContent: 'center' },
   sheetCheckbox: { borderRadius: 5 },
   sheetCheckboxEmpty: { backgroundColor: colors.white, borderWidth: 1.5, borderColor: colors.fieldOutline },
-  button: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, borderRadius: radius.lg, paddingHorizontal: 16 },
+  button: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, borderRadius: radius.sm, paddingHorizontal: 16 },
   buttonStack: { flexDirection: 'column', gap: 4, paddingHorizontal: 6, paddingVertical: 6 },
   button_sm: { minHeight: 48, paddingHorizontal: 12 },
   button_md: { minHeight: 48 },
   button_lg: { minHeight: 56, paddingHorizontal: 18 },
-  button_solid: { backgroundColor: colors.accent, ...shadowStrong, shadowOpacity: 0.16 },
+  button_solid: { backgroundColor: colors.accent },
   buttonSolidDown: { backgroundColor: colors.accentDeep },
-  button_support: { backgroundColor: colors.darkLift, borderWidth: 1, borderColor: colors.accent },
+  button_support: { backgroundColor: colors.darkLift, borderWidth: 1, borderColor: colors.accentOnDark },
   buttonSupportDown: { backgroundColor: colors.darkLiftStrong },
   button_soft: { backgroundColor: colors.fill, borderWidth: 1.5, borderColor: colors.line },
   buttonSoftDown: { backgroundColor: colors.navySoft },
   button_ghost: { backgroundColor: 'transparent' },
   buttonGhostDown: { backgroundColor: colors.fill },
-  button_danger: { backgroundColor: colors.danger, ...shadowStrong, shadowOpacity: 0.18 },
+  button_danger: { backgroundColor: colors.danger },
   buttonDangerDown: { opacity: 0.88 },
-  button_ok: { backgroundColor: colors.ok, ...shadowStrong, shadowOpacity: 0.18 },
+  button_ok: { backgroundColor: colors.okStrong },
   buttonOkDown: { backgroundColor: colors.okStrong },
   button_dangerSoft: { backgroundColor: colors.dangerSoft, borderWidth: 1.5, borderColor: colors.dangerSoft },
   buttonDangerSoftDown: { borderColor: colors.danger },
@@ -977,7 +919,7 @@ const styles = StyleSheet.create({
   buttonOkSoftDown: { borderColor: colors.okStrong },
   buttonIconOnly: { paddingHorizontal: 0, minWidth: 48 },
   buttonIconOnlyLg: { minWidth: 56 },
-  buttonText: { fontFamily: font.bold, fontSize: typography.secondary.fontSize, flexShrink: 1, textAlign: 'center' },
+  buttonText: { fontFamily: font.semibold, fontSize: typography.secondary.fontSize, flexShrink: 1, textAlign: 'center' },
   buttonTextSm: { fontSize: typography.label.fontSize },
   buttonTextStack: { fontSize: typography.micro.fontSize, lineHeight: typography.micro.lineHeight },
   footerBar: {
@@ -990,22 +932,11 @@ const styles = StyleSheet.create({
     ...shadowSoft,
     shadowOffset: { width: 0, height: -4 },
   },
-  footerBarInner: { width: '100%', maxWidth: 840, alignSelf: 'center', gap: 10 },
+  footerBarInner: { width: '100%', maxWidth: 840, alignSelf: 'center', gap: 8 },
   tile: { width: 44, height: 44, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
   tileNavy: { backgroundColor: colors.navy },
   tileSoft: { backgroundColor: colors.navySoft },
-  emptyWrap: { width: '100%', flexGrow: 1, minHeight: 280, justifyContent: 'center', alignItems: 'center', paddingVertical: 24 },
-  empty: {
-    width: '100%',
-    maxWidth: 420,
-    alignItems: 'center',
-  },
-  emptyCopy: { width: '100%', alignItems: 'center' },
-  emptyText: { color: colors.ink, fontFamily: font.extrabold, ...typography.section, marginTop: 16, textAlign: 'center' },
-  emptyRule: { width: 28, height: 3, borderRadius: radius.pill, backgroundColor: colors.accent, marginTop: 12 },
-  emptyHint: { color: colors.muted, fontFamily: font.medium, ...typography.secondary, marginTop: 12, maxWidth: 320, textAlign: 'center' },
-  emptyAction: { marginTop: 20, alignSelf: 'center' },
-  skeletonRow: { flexDirection: 'row', alignItems: 'center', gap: 14 },
+  skeletonRow: { flexDirection: 'row', alignItems: 'center', gap: 16 },
   skeletonCopy: { flex: 1 },
   skeletonGap: { marginTop: 8 },
 })

@@ -1,4 +1,4 @@
-import { createContext, startTransition, useContext, useEffect, useState, type ReactNode } from 'react'
+import { createContext, startTransition, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { AccessibilityInfo, Animated, Easing, Pressable, StyleSheet, View, type LayoutChangeEvent, type PressableProps, type StyleProp, type ViewStyle } from 'react-native'
 import { LinearGradient } from 'expo-linear-gradient'
 import { colors, motion } from '../theme'
@@ -33,8 +33,16 @@ export function FadeIn({
   const reduce = useReduceMotion()
   const [opacity] = useState(() => new Animated.Value(0))
   const [shift] = useState(() => new Animated.Value(from))
+  const played = useRef(false)
   useEffect(() => {
-    if (reduce || duration === 0) return
+    if (reduce || duration === 0) {
+      opacity.setValue(1)
+      shift.setValue(0)
+      played.current = true
+      return
+    }
+    if (played.current) return
+    played.current = true
     opacity.setValue(0)
     shift.setValue(from)
     const animation = Animated.parallel([
@@ -182,11 +190,16 @@ export function Skeleton({
 }
 
 export function ProgressBar({ value, height = 6, tone = colors.navy }: { value: number; height?: number; tone?: string }) {
+  const reduce = useReduceMotion()
   const [width, setWidth] = useState(0)
   const [fill] = useState(() => new Animated.Value(value))
   useEffect(() => {
+    if (reduce) {
+      fill.setValue(value)
+      return
+    }
     Animated.timing(fill, { toValue: value, duration: motion.slow, easing: easeOut, useNativeDriver: motion.native }).start()
-  }, [fill, value])
+  }, [fill, reduce, value])
   const translateX = fill.interpolate({ inputRange: [0, 1], outputRange: [-width, 0], extrapolate: 'clamp' })
   return (
     <View onLayout={(event) => setWidth(event.nativeEvent.layout.width)} style={[styles.track, { height, borderRadius: height }]}>
@@ -196,10 +209,15 @@ export function ProgressBar({ value, height = 6, tone = colors.navy }: { value: 
 }
 
 export function Toggle({ value, onChange, disabled, label }: { value: boolean; onChange: (value: boolean) => void; disabled?: boolean; label?: string }) {
+  const reduce = useReduceMotion()
   const [progress] = useState(() => new Animated.Value(value ? 1 : 0))
   useEffect(() => {
+    if (reduce) {
+      progress.setValue(value ? 1 : 0)
+      return
+    }
     Animated.spring(progress, { toValue: value ? 1 : 0, speed: 24, bounciness: 6, useNativeDriver: motion.native }).start()
-  }, [progress, value])
+  }, [progress, reduce, value])
   const translateX = progress.interpolate({ inputRange: [0, 1], outputRange: [0, 20] })
   return (
     <Pressable
@@ -304,7 +322,7 @@ const styles = StyleSheet.create({
     height: 22,
     borderRadius: 11,
     backgroundColor: colors.white,
-    shadowColor: '#000',
+    shadowColor: colors.navy,
     shadowOpacity: 0.18,
     shadowRadius: 3,
     shadowOffset: { width: 0, height: 1 },

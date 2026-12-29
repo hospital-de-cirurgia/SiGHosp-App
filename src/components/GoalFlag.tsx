@@ -29,7 +29,7 @@ const warn = { flag: { backgroundColor: colors.warnSoft }, text: { color: colors
 const danger = { flag: { backgroundColor: colors.dangerSoft }, text: { color: colors.danger } }
 
 const styles = StyleSheet.create({
-  flag: { alignSelf: 'flex-start', borderRadius: radius.pill, paddingHorizontal: 8, paddingVertical: 3 },
+  flag: { alignSelf: 'flex-start', borderRadius: radius.pill, paddingHorizontal: 10, paddingVertical: 4 },
   center: { alignSelf: 'center' },
-  text: { fontFamily: font.bold, ...typography.micro, textAlign: 'center' },
+  text: { fontFamily: font.semibold, fontSize: typography.micro.fontSize, textAlign: 'center' },
 })

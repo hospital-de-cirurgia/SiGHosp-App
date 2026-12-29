@@ -2,7 +2,7 @@ import { StyleSheet, Text, View } from 'react-native'
 import { useLayout } from '../layout'
 import { ClipboardPen, ShieldCheck, ShieldX } from 'lucide-react-native'
 import { formatRate, type Tally } from '../api/dashboards'
-import { colors, font, listSurface, radius, typography } from '../theme'
+import { colors, dashboardCardSurface, font, radius, typography } from '../theme'
 
 type Props = {
   title: string
@@ -54,7 +54,7 @@ export function ConformityTiles({
   const scored = summary.yes + summary.no
   return (
     <View style={[styles.tiles, singleColumn && styles.tilesColumn, spaced && styles.tilesSpaced]}>
-      <Tile icon={ShieldCheck} label="Conformes" hint={share(summary.yes, scored)} stacked={stacked} tint={colors.ok} soft={colors.okSoft} value={summary.yes} />
+      <Tile icon={ShieldCheck} label="Conformes" hint={share(summary.yes, scored)} stacked={stacked} tint={colors.okStrong} soft={colors.okSoft} value={summary.yes} />
       <Tile icon={ShieldX} label="Não conformes" hint={share(summary.no, scored)} stacked={stacked} tint={colors.danger} soft={colors.dangerSoft} value={summary.no} />
       <Tile icon={ClipboardPen} label={neutralLabel} hint={neutralHint} stacked={stacked} tint={colors.muted} soft={colors.white} value={evaluations} />
     </View>
@@ -105,20 +105,20 @@ const TABULAR = { fontVariant: ['tabular-nums' as const] }
 
 const styles = StyleSheet.create({
   card: {
-    ...listSurface,
-    padding: 18,
-    marginBottom: 20,
+    ...dashboardCardSurface,
+    padding: 16,
+    marginBottom: 16,
     width: '100%',
     alignSelf: 'stretch',
     overflow: 'hidden',
   },
   head: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
   copy: { flex: 1, minWidth: 0 },
-  title: { color: colors.ink, fontFamily: font.bold, ...typography.itemTitle },
+  title: { color: colors.ink, fontFamily: font.semibold, ...typography.itemTitle },
   period: { color: colors.muted, fontFamily: font.medium, ...typography.meta, marginTop: 2 },
   value: {
     color: colors.ink,
-    fontFamily: font.extrabold,
+    fontFamily: font.semibold,
     fontSize: 34,
     lineHeight: 38,
     letterSpacing: -0.6,
@@ -139,6 +139,6 @@ const styles = StyleSheet.create({
   tileLabel: { flex: 1, minWidth: 0, color: colors.ink, fontFamily: font.semibold, ...typography.meta },
   tileLabelStacked: { flex: 0, width: '100%', textAlign: 'center', minHeight: 30 },
   tileCenter: { textAlign: 'center' },
-  tileValue: { width: '100%', fontFamily: font.extrabold, ...typography.pageTitle, marginTop: 8, ...TABULAR },
+  tileValue: { width: '100%', fontFamily: font.semibold, fontSize: typography.pageTitle.fontSize, marginTop: 8, ...TABULAR },
   tileHint: { width: '100%', color: colors.muted, fontFamily: font.medium, ...typography.micro, marginTop: 2 },
 })

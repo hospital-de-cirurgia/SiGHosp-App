@@ -81,7 +81,7 @@ const styles = StyleSheet.create({
   resultStacked: { flexDirection: 'column', alignItems: 'stretch', gap: 8 },
   resultCopy: { flex: 1, minWidth: 0, gap: 8 },
   title: { color: colors.navy, fontFamily: font.semibold, ...typography.itemTitle },
-  rate: { color: colors.navy, fontFamily: font.bold, fontSize: 32, lineHeight: 40, fontVariant: ['tabular-nums'] },
+  rate: { color: colors.navy, fontFamily: font.semibold, fontSize: 32, lineHeight: 40, fontVariant: ['tabular-nums'] },
   unit: { color: colors.muted, fontFamily: font.medium, fontSize: typography.body.fontSize },
   empty: { color: colors.muted, fontFamily: font.regular, ...typography.meta },
   emptyCard: { backgroundColor: colors.white, borderRadius: radius.md, padding: 12, gap: 6 },
@@ -94,7 +94,7 @@ const styles = StyleSheet.create({
   metricStacked: { flex: 0, flexDirection: 'row', alignItems: 'center' },
   icon: { width: 24, height: 24, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
   metricTop: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center', gap: 4 },
-  value: { color: colors.ink, fontFamily: font.bold, ...typography.pageTitle, fontVariant: ['tabular-nums'] },
+  value: { color: colors.ink, fontFamily: font.semibold, ...typography.pageTitle, fontVariant: ['tabular-nums'] },
   label: { color: colors.body, fontFamily: font.semibold, ...typography.meta, textAlign: 'center' },
   labelStacked: { flex: 1 },
 })

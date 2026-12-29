@@ -8,7 +8,7 @@ import Svg, { Circle, Defs, LinearGradient, Line, Path, Stop, Text as SvgText } 
 import type { HygieneDistribution, ScihHygieneData, Tally } from '../api/dashboards'
 import { formatRate } from '../api/dashboards'
 import { formatRange } from './DateRange'
-import { colors, font, radius, shadowSoft, typography } from '../theme'
+import { colors, dashboardCardSurface, font, radius, typography } from '../theme'
 import { useLayout } from '../layout'
 import { ConformityDonut } from './ConformityDonut'
 
@@ -17,7 +17,7 @@ type Props = {
   busy?: boolean
 }
 
-const SUCCESS = colors.ok
+const SUCCESS = colors.okStrong
 const NEGATIVE = colors.danger
 const TARGET = 70
 const EXCELLENCE = 95
@@ -311,7 +311,7 @@ function MonthlyAdherence({ rows }: { rows: ScihHygieneData['monthly'] }) {
             {ticks.map((tick) => (
               <Fragment key={tick}>
                 <Line x1={axisWidth} x2={chartWidth - rightPad} y1={y(tick)} y2={y(tick)} stroke={colors.lineSoft} strokeWidth={1} />
-                <SvgText x={axisWidth - 8} y={y(tick) + 3.5 * scale} textAnchor="end" fill={colors.muted} fontFamily={font.medium} fontSize={10 * scale}>
+                <SvgText x={axisWidth - 8} y={y(tick) + 3.5 * scale} textAnchor="end" fill={colors.muted} fontFamily={font.medium} fontSize={typography.micro.fontSize * scale}>
                   {`${tick}`}
                 </SvgText>
               </Fragment>
@@ -321,7 +321,7 @@ function MonthlyAdherence({ rows }: { rows: ScihHygieneData['monthly'] }) {
             {ceil >= EXCELLENCE ? (
               <Line x1={axisWidth} x2={chartWidth - rightPad} y1={y(EXCELLENCE)} y2={y(EXCELLENCE)} stroke={colors.gold} strokeWidth={1.4} strokeDasharray="2 5" />
             ) : null}
-            <SvgText x={chartWidth - rightPad} y={y(TARGET) - 5 * scale} textAnchor="end" fill={colors.okStrong} fontFamily={font.bold} fontSize={10 * scale}>
+            <SvgText x={chartWidth - rightPad} y={y(TARGET) - 5 * scale} textAnchor="end" fill={colors.okStrong} fontFamily={font.semibold} fontSize={typography.micro.fontSize * scale}>
               {`Meta ${TARGET}%`}
             </SvgText>
 
@@ -345,17 +345,17 @@ function MonthlyAdherence({ rows }: { rows: ScihHygieneData['monthly'] }) {
                         y={y(rate) - (isLatest ? 14 : 11) * scale}
                         textAnchor="middle"
                         fill={pointColor}
-                        fontFamily={font.bold}
+                        fontFamily={font.semibold}
                         fontSize={(isLatest ? 12 : 11) * scale}
                       >
                         {formatRate(rate)}
                       </SvgText>
                     </>
                   ) : null}
-                  <SvgText x={x} y={plotBottom + 18 * scale} textAnchor="middle" fill={isLatest ? colors.navy : colors.body} fontFamily={isLatest ? font.bold : font.medium} fontSize={11 * scale}>
+                  <SvgText x={x} y={plotBottom + 18 * scale} textAnchor="middle" fill={isLatest ? colors.navy : colors.body} fontFamily={isLatest ? font.semibold : font.medium} fontSize={11 * scale}>
                     {label}
                   </SvgText>
-                  <SvgText x={x} y={plotBottom + 34 * scale} textAnchor="middle" fill={colors.muted} fontFamily={font.medium} fontSize={10 * scale}>
+                  <SvgText x={x} y={plotBottom + 34 * scale} textAnchor="middle" fill={colors.muted} fontFamily={font.medium} fontSize={typography.micro.fontSize * scale}>
                     {rate !== null && adherence ? `${adherence.yes}/${base}` : '—'}
                   </SvgText>
                 </Fragment>
@@ -508,7 +508,7 @@ function RankedBars({ rows, compact = false }: { rows: HygieneDistribution[]; co
   )
 }
 
-const SHIFT_COLORS = [colors.navy, colors.ok, colors.gold, colors.danger, colors.chartSoft]
+const SHIFT_COLORS = [colors.navy, colors.ok, colors.accent, colors.danger, colors.chartSoft]
 
 function ShiftDonut({ rows }: { rows: HygieneDistribution[] }) {
   if (!rows.length) return <EmptyMetric />
@@ -594,14 +594,10 @@ function formatAuditDate(value: string): string {
 const styles = StyleSheet.create({
   root: { gap: 12, paddingBottom: 28 },
   summary: {
+    ...dashboardCardSurface,
     gap: 12,
     overflow: 'hidden',
-    paddingHorizontal: 20,
-    paddingVertical: 18,
-    borderRadius: radius.xl,
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.line,
+    padding: 16,
   },
   summaryWide: { flexDirection: 'row', alignItems: 'stretch', gap: 20 },
   summaryMain: { gap: 12 },
@@ -619,37 +615,33 @@ const styles = StyleSheet.create({
   summaryHeader: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   summaryIcon: { width: 42, height: 42, borderRadius: radius.md, backgroundColor: colors.white, alignItems: 'center', justifyContent: 'center' },
   headingCopy: { flex: 1, minWidth: 0, gap: 3 },
-  summaryTitle: { color: colors.ink, fontFamily: font.bold, ...typography.section },
+  summaryTitle: { color: colors.ink, fontFamily: font.semibold, ...typography.section },
   leadMetric: { gap: 2, paddingTop: 6 },
   summaryLabel: { color: colors.ink, fontFamily: font.semibold, fontSize: typography.label.fontSize },
-  summaryValue: { color: colors.ink, fontFamily: font.extrabold, fontSize: 48, lineHeight: 54, fontVariant: ['tabular-nums'] },
+  summaryValue: { color: colors.ink, fontFamily: font.semibold, fontSize: 48, lineHeight: 54, fontVariant: ['tabular-nums'] },
   summaryValueWide: { fontSize: 56, lineHeight: 62 },
   summaryPeriod: { color: colors.muted, fontFamily: font.medium, fontSize: typography.meta.fontSize },
   benchmarkLabels: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', gap: 8 },
   counts: { flexDirection: 'row', flexWrap: 'wrap', gap: 12, borderTopWidth: 1, borderTopColor: colors.line, paddingTop: 12, marginTop: 8 },
   count: { flexGrow: 1, flexBasis: 104, gap: 2 },
-  countValue: { color: colors.ink, fontFamily: font.bold, fontSize: typography.itemTitle.fontSize, fontVariant: ['tabular-nums'] },
+  countValue: { color: colors.ink, fontFamily: font.semibold, fontSize: typography.itemTitle.fontSize, fontVariant: ['tabular-nums'] },
   countLabel: { color: colors.muted, fontFamily: font.medium, fontSize: typography.meta.fontSize },
   techniqueSummary: { flexDirection: 'row', alignItems: 'center', gap: 16 },
   techniqueDetails: { flex: 1, minWidth: 0 },
-  techniqueTotal: { color: colors.navy, fontFamily: font.extrabold, fontSize: 28, lineHeight: 34, fontVariant: ['tabular-nums'] },
+  techniqueTotal: { color: colors.navy, fontFamily: font.semibold, fontSize: 28, lineHeight: 34, fontVariant: ['tabular-nums'] },
   techniqueTotalLabel: { color: colors.muted, fontFamily: font.medium, ...typography.meta, marginTop: -2, marginBottom: 2 },
-  sectionTitle: { color: colors.navy, fontFamily: font.bold, fontSize: typography.section.fontSize, marginTop: 8 },
+  sectionTitle: { color: colors.navy, fontFamily: font.semibold, fontSize: typography.section.fontSize, marginTop: 8 },
   grid: { gap: 0 },
   gridWide: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', columnGap: 12 },
   halfCard: { width: '48.5%' },
   card: {
+    ...dashboardCardSurface,
     marginBottom: 8,
     padding: 16,
-    borderWidth: 1,
-    borderColor: colors.line,
-    borderRadius: radius.lg,
-    backgroundColor: colors.surface,
-    ...shadowSoft,
   },
   cardHead: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 14 },
   cardIcon: { width: 36, height: 36, borderRadius: radius.sm, backgroundColor: colors.white, alignItems: 'center', justifyContent: 'center' },
-  cardTitle: { color: colors.ink, fontFamily: font.bold, ...typography.itemTitle },
+  cardTitle: { color: colors.ink, fontFamily: font.semibold, ...typography.itemTitle },
   cardHint: { color: colors.muted, fontFamily: font.medium, ...typography.meta },
   rateList: { gap: 12 },
   rateGrid: { gap: 12 },
@@ -670,24 +662,24 @@ const styles = StyleSheet.create({
   },
   trendSummaryBlock: { flexGrow: 1, flexBasis: 96, gap: 2, minWidth: 88 },
   trendSummaryLabel: { color: colors.muted, fontFamily: font.medium, fontSize: typography.micro.fontSize },
-  trendSummaryValue: { color: colors.ink, fontFamily: font.extrabold, ...typography.pageTitle, fontVariant: ['tabular-nums'] },
-  trendSummaryStatus: { color: colors.ink, fontFamily: font.bold, ...typography.secondary },
+  trendSummaryValue: { color: colors.ink, fontFamily: font.semibold, fontSize: typography.pageTitle.fontSize, fontVariant: ['tabular-nums'] },
+  trendSummaryStatus: { color: colors.ink, fontFamily: font.semibold, ...typography.secondary },
   trendLegend: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 14, rowGap: 8 },
   legendItem: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   legendSwatch: { width: 10, height: 10, borderRadius: 3 },
   legendLine: { width: 16, borderTopWidth: 2, borderColor: colors.ok },
-  rateValue: { fontFamily: font.extrabold, fontSize: typography.body.fontSize, fontVariant: ['tabular-nums'] },
+  rateValue: { fontFamily: font.semibold, fontSize: typography.body.fontSize, fontVariant: ['tabular-nums'] },
   rateTrack: { position: 'relative', height: 10, justifyContent: 'center', borderRadius: radius.pill, backgroundColor: colors.line },
   rateFill: { height: '100%', borderRadius: radius.pill },
   targetMark: { position: 'absolute', top: -2, bottom: -2, width: 2, backgroundColor: colors.navy },
   targetExcellent: { backgroundColor: colors.gold },
   rateFoot: { color: colors.muted, fontFamily: font.medium, fontSize: typography.meta.fontSize },
-  rateStatus: { flex: 1, fontFamily: font.bold, fontSize: typography.meta.fontSize },
+  rateStatus: { flex: 1, fontFamily: font.semibold, fontSize: typography.meta.fontSize },
   rankList: { gap: 11 },
   rankRow: { gap: 4 },
   rankHeader: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8 },
   rankName: { flex: 1, color: colors.body, fontFamily: font.semibold, ...typography.meta },
-  rankCount: { color: colors.ink, fontFamily: font.bold, fontSize: typography.meta.fontSize, fontVariant: ['tabular-nums'] },
+  rankCount: { color: colors.ink, fontFamily: font.semibold, fontSize: typography.meta.fontSize, fontVariant: ['tabular-nums'] },
   rankTrack: { height: 7, overflow: 'hidden', borderRadius: 6, backgroundColor: colors.line },
   rankFill: { height: '100%', borderRadius: 6, backgroundColor: colors.navy },
   actionList: { gap: 2 },
@@ -695,8 +687,8 @@ const styles = StyleSheet.create({
   actionGroup: { paddingVertical: 9, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.lineSoft },
   actionGroupWide: { width: '48.5%', paddingRight: 8 },
   actionHeading: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 12 },
-  actionName: { flex: 1, color: colors.ink, fontFamily: font.bold, fontSize: typography.label.fontSize },
-  actionCount: { minWidth: 30, color: colors.navy, fontFamily: font.bold, fontSize: typography.label.fontSize, textAlign: 'right', fontVariant: ['tabular-nums'] },
+  actionName: { flex: 1, color: colors.ink, fontFamily: font.semibold, fontSize: typography.label.fontSize },
+  actionCount: { minWidth: 30, color: colors.navy, fontFamily: font.semibold, fontSize: typography.label.fontSize, textAlign: 'right', fontVariant: ['tabular-nums'] },
   actionChildren: { marginTop: 6, marginLeft: 10, paddingLeft: 10, borderLeftWidth: 2, borderLeftColor: colors.navySoft, gap: 5 },
   actionChild: { flexDirection: 'row', justifyContent: 'space-between', gap: 10 },
   actionChildName: { flex: 1, color: colors.muted, fontFamily: font.medium, ...typography.meta },
@@ -706,8 +698,8 @@ const styles = StyleSheet.create({
   record: { gap: 8, padding: 12, borderRadius: radius.md, backgroundColor: colors.white },
   recordWide: { width: '48.5%' },
   recordTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
-  recordDate: { color: colors.ink, fontFamily: font.bold, fontSize: typography.meta.fontSize, fontVariant: ['tabular-nums'] },
-  recordSector: { maxWidth: '56%', overflow: 'hidden', color: colors.navy, fontFamily: font.bold, fontSize: typography.micro.fontSize },
+  recordDate: { color: colors.ink, fontFamily: font.semibold, fontSize: typography.meta.fontSize, fontVariant: ['tabular-nums'] },
+  recordSector: { maxWidth: '56%', overflow: 'hidden', color: colors.navy, fontFamily: font.semibold, fontSize: typography.micro.fontSize },
   recordIndication: { color: colors.body, fontFamily: font.semibold, ...typography.meta },
   recordFacts: { flexDirection: 'row', gap: 8 },
   fact: { flex: 1, gap: 2 },
@@ -716,21 +708,21 @@ const styles = StyleSheet.create({
   recordBottom: { flexDirection: 'row', justifyContent: 'space-between', gap: 12, paddingTop: 7, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.line },
   recordAction: { flex: 1, color: colors.navy, fontFamily: font.semibold, ...typography.micro },
   recordObserver: { flex: 1, color: colors.muted, fontFamily: font.medium, ...typography.micro, textAlign: 'right' },
-  moreButton: { minHeight: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, marginTop: 3, borderRadius: radius.md, backgroundColor: colors.white },
+  moreButton: { minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, marginTop: 3, borderRadius: radius.md, backgroundColor: colors.white },
   moreButtonWide: { width: '100%' },
-  moreText: { color: colors.navy, fontFamily: font.bold, fontSize: typography.meta.fontSize },
+  moreText: { color: colors.navy, fontFamily: font.semibold, fontSize: typography.meta.fontSize },
   pressed: { opacity: 0.7 },
   emptyMetric: { minHeight: 54, flexDirection: 'row', alignItems: 'center', gap: 7, paddingHorizontal: 4 },
   shiftDonutLayout: { flexDirection: 'row', alignItems: 'center', gap: 14 },
   shiftDonut: { width: 92, height: 92 },
   shiftDonutCenter: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center' },
-  shiftTotal: { color: colors.ink, fontFamily: font.bold, ...typography.itemTitle, fontVariant: ['tabular-nums'] },
-  shiftUnit: { color: colors.muted, fontFamily: font.medium, fontSize: 10, lineHeight: 13 },
+  shiftTotal: { color: colors.ink, fontFamily: font.semibold, fontSize: typography.itemTitle.fontSize, fontVariant: ['tabular-nums'] },
+  shiftUnit: { color: colors.muted, fontFamily: font.medium, fontSize: typography.micro.fontSize, lineHeight: typography.micro.lineHeight },
   shiftLegend: { flex: 1, minWidth: 0, gap: 8 },
   shiftLegendRow: { flexDirection: 'row', alignItems: 'center', gap: 7 },
   shiftLegendMark: { width: 9, height: 9, borderRadius: 3 },
   shiftLegendLabel: { flex: 1, minWidth: 0, color: colors.body, fontFamily: font.medium, fontSize: typography.meta.fontSize },
-  shiftLegendCount: { color: colors.ink, fontFamily: font.bold, fontSize: typography.meta.fontSize, fontVariant: ['tabular-nums'] },
+  shiftLegendCount: { color: colors.ink, fontFamily: font.semibold, fontSize: typography.meta.fontSize, fontVariant: ['tabular-nums'] },
   emptyText: { color: colors.muted, fontFamily: font.medium, fontSize: typography.meta.fontSize },
 })
 

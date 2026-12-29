@@ -47,7 +47,7 @@ const styles = StyleSheet.create({
   },
   icon: { marginTop: 1 },
   copy: { flex: 1, gap: 2 },
-  title: { fontFamily: font.bold, ...typography.itemTitle, color: colors.ink },
+  title: { fontFamily: font.semibold, ...typography.itemTitle, color: colors.ink },
   body: { fontFamily: font.regular, ...typography.secondary, color: colors.body },
   error: { fontFamily: font.semibold, ...typography.label, color: colors.danger },
 })

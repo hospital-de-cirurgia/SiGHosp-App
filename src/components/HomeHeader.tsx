@@ -2,16 +2,14 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { Animated, Easing, StyleSheet, Text, View, useAnimatedValue } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { FilePlus2, Plus } from 'lucide-react-native'
-import { ModulosIcon } from './SighospIcons'
 import { contentFrame, useLayout } from '../layout'
-import { PressableScale, useReduceMotion } from './motion'
+import { useReduceMotion } from './motion'
 import { BrandBackdrop } from './BrandBackdrop'
-import { PrimaryButton } from './ui'
+import { BackButton, PrimaryButton } from './ui'
 import { InboxBell } from './Inbox'
 import { useCreateLead } from '../navigation/createLead'
 import { colors, font, motion, radius, typography } from '../theme'
 
-const TOUCH = 48
 const easeOut = Easing.bezier(0.22, 1, 0.36, 1)
 export const MODULE_SHEET_RADIUS = radius.xl
 
@@ -92,27 +90,6 @@ function HeaderDetail({ text, tone }: { text: string; tone: HeaderDetailTone }) 
   )
 }
 
-/** Saída única do módulo: grade e o nome Módulos, alvo 48. */
-export function ModuleSwitch({ onPress }: { onPress: () => void }) {
-  const layout = useLayout()
-  return (
-    <>
-    {layout.innerWidth / layout.fontScale >= 330 && <InboxBell />}
-    <PressableScale
-      accessibilityHint="Volta para a lista de módulos"
-      accessibilityLabel="Módulos"
-      accessibilityRole="button"
-      hitSlop={6}
-      style={styles.moduleSwitch}
-      onPress={onPress}
-    >
-      <ModulosIcon color={colors.onDark} size={18} strokeWidth={2.15} />
-      <Text numberOfLines={1} style={styles.moduleSwitchText}>Módulos</Text>
-    </PressableScale>
-    </>
-  )
-}
-
 /** Cabeçalho das raízes do módulo: título, uma linha de contexto e as ações. */
 export function ModuleHeader({
   title,
@@ -122,11 +99,15 @@ export function ModuleHeader({
   action,
   bare = false,
   onHeight,
+  bar,
 }: {
   title: string
   detail: string
   detailTone?: HeaderDetailTone
-  onSwitchModule: () => void
+  /** Sem valor na própria lista de módulos, que não tem para onde voltar. */
+  onSwitchModule?: () => void
+  /** Barra de marca e conta acima do título. */
+  bar?: ReactNode
   action?: ModuleAction
   /** Sem fundo próprio: a faixa navy vem de quem envolve (painel dividido). */
   bare?: boolean
@@ -135,6 +116,7 @@ export function ModuleHeader({
   const insets = useSafeAreaInsets()
   const layout = useLayout()
   const hasAction = Boolean(action)
+  const hasBack = Boolean(onSwitchModule)
   const expandedAction = Boolean(action) && layout.innerWidth >= 500 * layout.fontScale
   const ActionIcon = layout.isTablet ? FilePlus2 : Plus
   const actionLabel = action ? (expandedAction ? action.label : (action.compactLabel ?? action.label)) : ''
@@ -147,9 +129,25 @@ export function ModuleHeader({
     >
       {bare ? null : <BrandBackdrop />}
       <View style={contentFrame(layout)}>
-        <View style={[styles.topRow, hasAction && styles.topRowWithAction]}>
-          <View style={styles.headingBlock}>
-            <Text accessibilityRole="header" numberOfLines={2} style={[styles.title, layout.isTablet && styles.titleTablet]}>
+        {bar}
+        <View style={[styles.topRow, (hasAction || hasBack) && styles.topRowWithAction]}>
+          {onSwitchModule ? (
+            <BackButton
+              accessibilityHint="Volta para a lista de módulos"
+              accessibilityLabel="Voltar para Módulos"
+              tone="onDark"
+              well
+              onPress={onSwitchModule}
+            />
+          ) : null}
+          <View style={[styles.headingBlock, hasBack && styles.headingBlockWithBack]}>
+            <Text
+              accessibilityRole="header"
+              adjustsFontSizeToFit
+              minimumFontScale={0.85}
+              numberOfLines={1}
+              style={[styles.title, layout.isTablet && styles.titleTablet]}
+            >
               {title}
             </Text>
             <HeaderDetail text={detail} tone={detailTone} />
@@ -164,7 +162,7 @@ export function ModuleHeader({
                 onPress={action.onPress}
               />
             ) : null}
-            <ModuleSwitch onPress={onSwitchModule} />
+            {onSwitchModule && layout.innerWidth / layout.fontScale >= 330 ? <InboxBell /> : null}
           </View>
         </View>
       </View>
@@ -203,7 +201,7 @@ export function ModuleSheet({ children, fill, inList = false }: { children: Reac
 const styles = StyleSheet.create({
   hero: {
     backgroundColor: colors.navyDeep,
-    paddingBottom: 38,
+    paddingBottom: 34,
     overflow: 'hidden',
   },
   heroBare: { backgroundColor: 'transparent' },
@@ -213,37 +211,19 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: 12,
   },
-  topRowWithAction: { alignItems: 'flex-start' },
+  topRowWithAction: { alignItems: 'center' },
   headingBlock: { flex: 1, minWidth: 0, paddingTop: 2, paddingRight: 4 },
+  headingBlockWithBack: { paddingTop: 0 },
   actions: { flexDirection: 'row', alignItems: 'center', gap: 8, flexShrink: 0 },
-  moduleSwitch: {
-    minWidth: TOUCH,
-    height: TOUCH,
-    paddingHorizontal: 12,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    borderRadius: radius.lg,
-    backgroundColor: colors.darkLift,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.darkLiftStrong,
-  },
-  moduleSwitchText: {
-    color: colors.onDark,
-    fontFamily: font.semibold,
-    fontSize: typography.label.fontSize,
-  },
   title: {
     color: colors.white,
-    fontFamily: font.extrabold,
-    fontSize: 30,
-    letterSpacing: -0.7,
-    lineHeight: 36,
+    fontFamily: font.semibold,
+    fontSize: 26,
+    lineHeight: 32,
   },
   titleTablet: {
-    fontSize: 34,
-    lineHeight: 40,
+    fontSize: 30,
+    lineHeight: 36,
   },
   subtitle: {
     color: colors.onDarkMuted,

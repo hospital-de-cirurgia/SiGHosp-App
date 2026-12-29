@@ -8,16 +8,16 @@ import { dashboardDisplayName, type DashboardSummary } from '../api/dashboards'
 import { errorText } from '../api/client'
 import { plural } from '../api/types'
 import { useAuth } from '../auth/AuthProvider'
-import { AppChromeBody } from '../components/AppChrome'
+import { ModuleSheet } from '../components/HomeHeader'
 import { DashboardHeader } from '../components/DashboardHeader'
 import { DashboardCardIcon } from '../components/DashboardCardIcon'
 import { PullRefreshControl } from '../components/PullRefreshIndicator'
 import { PressableScale, Skeleton } from '../components/motion'
 import { AlertBox, EmptyState, PrimaryButton, useStatusBar } from '../components/ui'
 import { cellWidth, useLayout } from '../layout'
-import { DASHBOARDS_KEY, ensureDashboards, peekEntry, reloadDashboards } from '../modules/entry'
+import { DASHBOARDS_KEY, ensureDashboards, peekEntry, prefetchDashboard, reloadDashboards } from '../modules/entry'
 import type { DashboardsStack } from '../navigation/types'
-import { colors, font, radius, shadowSoft, typography } from '../theme'
+import { colors, dashboardCardSurface, font, radius, typography } from '../theme'
 
 type Nav = NativeStackNavigationProp<DashboardsStack, 'DashboardsHome'>
 const GRID_GAP = 16
@@ -44,7 +44,7 @@ export function DashboardsHomeScreen() {
   const [loading, setLoading] = useState(!cachedList)
   const [refreshing, setRefreshing] = useState(false)
   const [error, setError] = useState('')
-  const loaded = useRef(Boolean(cachedList && cachedList.length !== 1))
+  const loaded = useRef(Boolean(cachedList))
   useStatusBar('light')
 
   const load = useCallback(async (mode: 'focus' | 'refresh' = 'focus') => {
@@ -74,20 +74,21 @@ export function DashboardsHomeScreen() {
       <DashboardHeader
         subtitle={loading ? 'Carregando painéis…' : plural(dashboards.length, 'painel disponível', 'painéis disponíveis')}
         title="Dashboards"
-        busy={loading || refreshing}
-        showBack={false}
+        busy={refreshing}
+        backHint="Volta para a lista de módulos"
+        backLabel="Voltar para Módulos"
+        showBack
         tabs={[]}
         tabKey=""
-        onSwitchModule={() => void leaveModule()}
+        onBack={() => void leaveModule()}
         onTab={() => undefined}
       />
-      <View style={styles.sheet}>
+      <ModuleSheet fill>
         <ScrollView
-          contentContainerStyle={{ flexGrow: 1, paddingBottom: insets.bottom + 40 }}
+          contentContainerStyle={[styles.scrollContent, { paddingBottom: insets.bottom + 40 }]}
           refreshControl={<PullRefreshControl refreshing={refreshing} onRefresh={() => void load('refresh')} />}
           showsVerticalScrollIndicator={false}
         >
-        <AppChromeBody>
         {error ? (
           <View style={styles.alert}>
             <AlertBox tone="error" message={error} />
@@ -133,7 +134,10 @@ export function DashboardsHomeScreen() {
                   accessibilityHint="Abre os indicadores deste painel"
                   scaleTo={0.98}
                   style={[styles.card, { width: cardWidth }]}
-                  onPress={() => navigation.navigate('Dashboard', { id: dashboard.id, name: dashboardDisplayName(dashboard.name) })}
+                  onPress={() => {
+                    prefetchDashboard(dashboard)
+                    navigation.navigate('Dashboard', { id: dashboard.id, name: dashboardDisplayName(dashboard.name) })
+                  }}
                 >
                   <View style={styles.cardTop}>
                     <View style={styles.avatar}>
@@ -151,43 +155,38 @@ export function DashboardsHomeScreen() {
                   </View>
                   <View style={styles.cardFooter}>
                     <Text style={styles.openText}>Ver indicadores</Text>
-                    <View style={styles.openIcon}><ChevronRight color={colors.accent} size={16} strokeWidth={2.5} /></View>
+                    <View style={styles.openIcon}><ChevronRight color={colors.onAccent} size={16} strokeWidth={2.3} /></View>
                   </View>
                 </PressableScale>
             ))}
           </View>
         )}
-        </AppChromeBody>
         </ScrollView>
-      </View>
+      </ModuleSheet>
     </View>
   )
 }
 
 const styles = StyleSheet.create({
   page: { flex: 1, backgroundColor: colors.page },
-  sheet: { flexGrow: 1, minHeight: '100%', marginTop: -20, paddingTop: 18, backgroundColor: colors.page, borderTopLeftRadius: 24, borderTopRightRadius: 24, overflow: 'hidden' },
+  scrollContent: { flexGrow: 1 },
   alert: { gap: 8, marginBottom: 12 },
   emptyFill: { flexGrow: 1 },
-  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: GRID_GAP, marginTop: 20 },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: GRID_GAP, marginTop: 4 },
   skeletonGap: { marginTop: 8 },
   card: {
-    ...shadowSoft,
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.line,
-    borderRadius: 20,
+    ...dashboardCardSurface,
     gap: 12,
     padding: 16,
   },
   cardTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  countPill: { paddingHorizontal: 10, paddingVertical: 6, borderRadius: radius.pill, backgroundColor: colors.white },
-  cardCount: { color: colors.navy, fontFamily: font.semibold, fontSize: typography.meta.fontSize },
-  avatar: { width: 44, height: 44, borderRadius: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.white },
-  cardCopy: { minHeight: 78 },
-  cardTitle: { color: colors.ink, fontFamily: font.bold, ...typography.itemTitle },
-  cardMeta: { color: colors.muted, fontFamily: font.regular, ...typography.meta, marginTop: 5 },
-  cardFooter: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', borderTopWidth: 1, borderTopColor: colors.line, paddingTop: 10 },
-  openText: { color: colors.navy, fontFamily: font.bold, fontSize: typography.label.fontSize },
-  openIcon: { width: 28, height: 28, borderRadius: 14, backgroundColor: colors.navy, alignItems: 'center', justifyContent: 'center' },
+  countPill: { paddingHorizontal: 10, paddingVertical: 5, borderRadius: radius.pill, backgroundColor: colors.white, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.line },
+  cardCount: { color: colors.navy, fontFamily: font.semibold, fontSize: typography.micro.fontSize },
+  avatar: { width: 44, height: 44, borderRadius: radius.md, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.white, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.line },
+  cardCopy: { minHeight: 72 },
+  cardTitle: { color: colors.ink, fontFamily: font.semibold, ...typography.itemTitle },
+  cardMeta: { color: colors.muted, fontFamily: font.regular, ...typography.meta, marginTop: 4 },
+  cardFooter: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.line, paddingTop: 12 },
+  openText: { color: colors.navy, fontFamily: font.semibold, fontSize: typography.label.fontSize },
+  openIcon: { width: 28, height: 28, borderRadius: radius.pill, backgroundColor: colors.accent, alignItems: 'center', justifyContent: 'center' },
 })

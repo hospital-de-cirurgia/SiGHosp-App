@@ -5,6 +5,7 @@ import { getToken } from '../auth/token'
 export type DashboardTabRef = { key: string; name: string; type: string }
 
 export type DashboardSummary = {
+  can_publish_indicators?: boolean
   id: number
   name: string
   description: string | null
@@ -378,6 +379,90 @@ export function alaPdfSource(
   if (token) headers.Authorization = `Bearer ${token}`
   if (apiBase().includes('ngrok')) headers['ngrok-skip-browser-warning'] = 'true'
   return { uri: url, headers, cache: false }
+}
+
+const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+
+export async function exportIndicatorAnalysisExcel(
+  dashboardId: number,
+  tabKey: string,
+  params: { from: string; to: string; sectorIds?: string[]; goals?: string[] },
+): Promise<void> {
+  const query = new URLSearchParams({ from: params.from, to: params.to })
+  params.sectorIds?.forEach((id) => query.append('sector_ids[]', id))
+  params.goals?.forEach((key) => query.append('goals[]', key))
+  const path = `/api/v1/dashboards/${dashboardId}/tabs/${encodeURIComponent(tabKey)}/excel?${query.toString()}`
+  const url = `${apiBase()}${path}`
+  const token = getToken()
+  const headers: Record<string, string> = { Accept: XLSX_MIME }
+  if (token) headers.Authorization = `Bearer ${token}`
+  if (apiBase().includes('ngrok')) headers['ngrok-skip-browser-warning'] = 'true'
+  const fallbackName = `analise-indicadores-${params.to.slice(0, 10)}.xlsx`
+
+  if (Platform.OS === 'web') {
+    let response: Response
+    try {
+      response = await fetch(url, { headers })
+    } catch {
+      throw new ApiError('Não foi possível falar com a API.', 0)
+    }
+    if (!response.ok) {
+      throw new ApiError('Não foi possível gerar a planilha Excel.', response.status)
+    }
+    const blob = new Blob([await response.arrayBuffer()], { type: XLSX_MIME })
+    const filename = filenameFromDisposition(response.headers.get('Content-Disposition'), fallbackName)
+    const objectUrl = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = objectUrl
+    link.download = filename
+    link.click()
+    window.setTimeout(() => URL.revokeObjectURL(objectUrl), 60_000)
+    return
+  }
+
+  const native = loadNativePdfModules()
+  if (native) {
+    try {
+      const tempUri = `${native.FileSystem.cacheDirectory}${fallbackName}`
+      const result = await native.FileSystem.downloadAsync(url, tempUri, { headers })
+      if (result.status < 200 || result.status >= 300) {
+        throw new ApiError('Não foi possível gerar a planilha Excel.', result.status)
+      }
+      const filename = filenameFromDisposition(
+        result.headers?.['Content-Disposition'] ?? result.headers?.['content-disposition'] ?? null,
+        fallbackName,
+      )
+      let finalUri = result.uri
+      const namedUri = `${native.FileSystem.cacheDirectory}${filename}`
+      if (namedUri !== result.uri) {
+        try {
+          await native.FileSystem.deleteAsync(namedUri, { idempotent: true })
+          await native.FileSystem.moveAsync({ from: result.uri, to: namedUri })
+          finalUri = namedUri
+        } catch {
+          finalUri = result.uri
+        }
+      }
+      if (await native.Sharing.isAvailableAsync()) {
+        await native.Sharing.shareAsync(finalUri, {
+          mimeType: XLSX_MIME,
+          UTI: 'org.openxmlformats.spreadsheetml.sheet',
+          dialogTitle: 'Exportar detalhamento em Excel',
+        })
+        return
+      }
+    } catch (caught) {
+      if (caught instanceof ApiError) throw caught
+    }
+  }
+
+  if (!token) throw new ApiError('Sessão expirada. Entre de novo.', 401)
+  throw new ApiError(
+    native
+      ? 'Não foi possível baixar a planilha. Confira sua conexão e tente novamente.'
+      : 'Atualize o aplicativo para baixar e compartilhar planilhas.',
+    0,
+  )
 }
 
 export async function exportAlaPdf(

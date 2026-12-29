@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Animated, Easing, Image, StyleSheet, View, useWindowDimensions } from 'react-native'
 import { StatusBar } from 'expo-status-bar'
-import Svg, { Circle, Defs, RadialGradient, Stop } from 'react-native-svg'
 import { colors, motion } from '../theme'
 import { LoadingDots } from './LoadingDots'
 import { useMotionPreference } from './motion'
@@ -15,15 +14,13 @@ const easeOut = Easing.bezier(0.2, 0.8, 0.2, 1)
 
 export function IntroSplash({ ready, onDone }: { ready: boolean; onDone: () => void }) {
   const reduce = useMotionPreference()
-  const { width, height } = useWindowDimensions()
+  const { width } = useWindowDimensions()
   const available = Math.min(460, Math.max(0, width - 48))
   const logoHeight = Math.max(0, (available - GAP) / (ICON_RATIO + WORDMARK_RATIO))
   const iconWidth = logoHeight * ICON_RATIO
   const wordmarkWidth = logoHeight * WORDMARK_RATIO
-  const glowSize = Math.min(520, Math.max(width, height))
   const [spin] = useState(() => new Animated.Value(0))
   const [reveal] = useState(() => new Animated.Value(0))
-  const [glow] = useState(() => new Animated.Value(0))
   const [exit] = useState(() => new Animated.Value(0))
   const [played, setPlayed] = useState(false)
   const settled = reduce === true || played
@@ -31,15 +28,12 @@ export function IntroSplash({ ready, onDone }: { ready: boolean; onDone: () => v
   useEffect(() => {
     if (reduce !== false || played) return
     const entrance = Animated.sequence([
-      Animated.parallel([
-        Animated.timing(spin, { toValue: 1, duration: 1050, easing: easeOut, useNativeDriver: motion.native }),
-        Animated.timing(glow, { toValue: 1, duration: 1050, easing: easeOut, useNativeDriver: motion.native }),
-      ]),
+      Animated.timing(spin, { toValue: 1, duration: 1050, easing: easeOut, useNativeDriver: motion.native }),
       Animated.timing(reveal, { toValue: 1, duration: 640, easing: Easing.inOut(Easing.cubic), useNativeDriver: motion.native }),
     ])
     entrance.start(({ finished }) => { if (finished) setPlayed(true) })
     return () => entrance.stop()
-  }, [glow, played, reduce, reveal, spin])
+  }, [played, reduce, reveal, spin])
 
   useEffect(() => {
     if (!ready || !settled) return
@@ -70,29 +64,6 @@ export function IntroSplash({ ready, onDone }: { ready: boolean; onDone: () => v
       ]}
     >
       <StatusBar style="light" />
-      <Animated.View
-        pointerEvents="none"
-        style={[
-          styles.glow,
-          { width: glowSize, height: glowSize },
-          animated ? {
-            opacity: glow.interpolate({ inputRange: [0, 1], outputRange: [0, 0.72] }),
-            transform: [{ scale: glow.interpolate({ inputRange: [0, 1], outputRange: [0.55, 1.08] }) }],
-          } : { opacity: 0.55 },
-        ]}
-      >
-        <Svg width="100%" height="100%" viewBox="0 0 100 100">
-          <Defs>
-            <RadialGradient id="intro-halo">
-              <Stop offset="0%" stopColor={colors.brandGlow} stopOpacity="0.56" />
-              <Stop offset="65%" stopColor={colors.brandGlow} stopOpacity="0.12" />
-              <Stop offset="100%" stopColor={colors.brandGlow} stopOpacity="0" />
-            </RadialGradient>
-          </Defs>
-          <Circle cx="50" cy="50" r="50" fill="url(#intro-halo)" />
-        </Svg>
-      </Animated.View>
-
       {logoShown ? (
         <View style={[styles.logo, { width: available, height: logoHeight }]}>
           <Animated.View style={animated ? {
@@ -126,7 +97,6 @@ export function IntroSplash({ ready, onDone }: { ready: boolean; onDone: () => v
 
 const styles = StyleSheet.create({
   screen: { ...StyleSheet.absoluteFill, zIndex: 1, backgroundColor: colors.dark, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
-  glow: { position: 'absolute' },
   logo: { flexDirection: 'row', alignItems: 'center', gap: GAP },
   wordmarkMask: { overflow: 'hidden' },
   waiting: { position: 'absolute', left: 0, right: 0, top: '100%', marginTop: 20, alignItems: 'center' },

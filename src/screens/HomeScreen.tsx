@@ -1,13 +1,13 @@
 import { useCallback, useRef, useState } from 'react'
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
-import { useFocusEffect, useNavigation } from '@react-navigation/native'
+import { Pressable, ScrollView, StyleSheet, Text, View, type ScrollViewInstance } from 'react-native'
+import { useFocusEffect, useNavigation, useScrollToTop } from '@react-navigation/native'
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack'
-import { FilePenLine } from 'lucide-react-native'
+import { ChevronRight, FilePenLine } from 'lucide-react-native'
 import { AvaliacoesIcon } from '../components/SighospIcons'
 import { prefetchEvaluation } from '../api/evaluationCache'
 import { errorText } from '../api/client'
 import { toggleEvaluationConfirmation, toggleEvaluationStar } from '../api/evaluationMutations'
-import { identificationOf, plural, upper, type Evaluation } from '../api/types'
+import { identificationOf, upper, type Evaluation } from '../api/types'
 import { useAuth } from '../auth/AuthProvider'
 import { can, PERMS } from '../auth/permissions'
 import { HomeEvaluationCard } from '../components/HomeEvaluationCard'
@@ -134,12 +134,19 @@ function toSummary(overview: Overview): HomeSummary {
   }
 }
 
-function homeDetail(summary: HomeSummary | null, loading: boolean, error: string): string {
-  if (summary) {
-    return `${plural(summary.today, 'avaliação hoje', 'avaliações hoje')} · ${plural(summary.drafts, 'rascunho', 'rascunhos')}`
-  }
-  if (error && !loading) return 'Não foi possível carregar o resumo do dia'
-  return 'Carregando o resumo do dia…'
+function todayLabel(): string {
+  const raw = new Date().toLocaleDateString('pt-BR', {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'short',
+  })
+  const clean = raw.replace(/\./g, '')
+  return clean.charAt(0).toUpperCase() + clean.slice(1)
+}
+
+function homeDetail(loading: boolean, error: string, hasSummary: boolean): string {
+  if (error && !loading && !hasSummary) return 'Não foi possível carregar o resumo do dia'
+  return todayLabel()
 }
 
 export function HomeScreen() {
@@ -160,6 +167,8 @@ export function HomeScreen() {
   const [error, setError] = useState('')
   const loaded = useRef(Boolean(cachedOverview))
   const shortcutSequence = useRef(0)
+  const scrollRef = useRef<ScrollViewInstance>(null)
+  useScrollToTop(scrollRef)
   useStatusBar('light')
   useReportCreateLead(canManage && !loading && !error && recent.length === 0)
 
@@ -243,7 +252,7 @@ export function HomeScreen() {
     <View style={styles.page}>
       <EvaluationSavedNotice />
       <HomeHeader
-        detail={homeDetail(summary, loading, error)}
+        detail={homeDetail(loading, error, Boolean(summary))}
         detailTone={!summary && error && !loading ? 'danger' : 'default'}
         onSwitchModule={() => void leaveModule()}
       />
@@ -251,6 +260,7 @@ export function HomeScreen() {
       <HomeHeaderSpacer>
         <View style={styles.scrollFrame}>
           <ScrollView
+            ref={scrollRef}
             contentContainerStyle={[styles.scroll, { paddingBottom }]}
             showsVerticalScrollIndicator={false}
             style={styles.scroller}
@@ -288,14 +298,13 @@ export function HomeScreen() {
               style={({ pressed }) => [styles.linkHit, pressed && styles.linkPressed]}
               onPress={() => openList()}
             >
-              <View style={styles.linkRule}>
-                <Text numberOfLines={1} style={styles.sectionLink}>Ver avaliações</Text>
-              </View>
+              <Text numberOfLines={1} style={styles.sectionLink}>Ver todas</Text>
+              <ChevronRight accessible={false} color={colors.accent} size={16} strokeWidth={2.2} />
             </Pressable>
           </View>
 
           {canManage && recent.length > 0 ? (
-            <Text style={styles.swipeHint}>Deslize o cartão para a direita para estrela e para a esquerda para confirmar</Text>
+            <Text style={styles.swipeHint}>Deslize para favoritar ou confirmar</Text>
           ) : null}
 
           {loading ? (
@@ -307,11 +316,18 @@ export function HomeScreen() {
             >
               {[0, 1, 2, ...(multiCol ? [3] : [])].map((index) => (
                 <View key={index} importantForAccessibility="no" style={[styles.skeletonCard, multiCol && { width: cardWidth }]}>
-                  <Skeleton height={40} radius={12} width={40} />
-                  <View style={styles.skeletonCopy}>
-                    <Skeleton height={13} width="58%" />
-                    <Skeleton height={11} style={styles.skeletonGap} width="78%" />
-                    <Skeleton height={10} style={styles.skeletonGap} width="64%" />
+                  <View style={styles.skeletonHead}>
+                    <Skeleton height={16} width="56%" />
+                    <Skeleton height={13} width={52} />
+                  </View>
+                  <Skeleton height={12} width="68%" />
+                  <View style={styles.skeletonMetaRow}>
+                    <Skeleton height={12} width="32%" />
+                    <Skeleton height={12} width="36%" />
+                  </View>
+                  <View style={styles.skeletonFoot}>
+                    <Skeleton height={22} radius={11} width="46%" />
+                    <Skeleton height={11} width={88} />
                   </View>
                 </View>
               ))}
@@ -364,8 +380,9 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     columnGap: 12,
     rowGap: 4,
-    marginBottom: 14,
-    minHeight: 48,
+    marginTop: 8,
+    marginBottom: 2,
+    minHeight: 40,
   },
   sectionHeadStacked: {
     flexDirection: 'column',
@@ -373,28 +390,32 @@ const styles = StyleSheet.create({
   },
   sectionTitle: {
     color: colors.ink,
-    fontFamily: font.bold,
+    fontFamily: font.semibold,
     ...typography.section,
     letterSpacing: -0.3,
   },
   linkHit: {
-    minHeight: 48,
+    minHeight: 44,
     minWidth: 48,
-    paddingHorizontal: 2,
+    paddingLeft: 8,
     flexDirection: 'row',
     alignItems: 'center',
     flexShrink: 0,
-    gap: 0,
+    gap: 2,
   },
   linkPressed: { opacity: 0.7 },
   sectionLink: {
-    color: colors.navy,
+    color: colors.accent,
     fontFamily: font.semibold,
-    ...typography.label,
+    fontSize: typography.label.fontSize,
     flexShrink: 0,
   },
-  linkRule: { borderBottomWidth: 2, borderBottomColor: colors.navy },
-  swipeHint: { color: colors.muted, fontFamily: font.medium, ...typography.meta, marginBottom: 12 },
+  swipeHint: {
+    color: colors.muted,
+    fontFamily: font.regular,
+    fontSize: typography.meta.fontSize,
+    marginBottom: 10,
+  },
 
   resumeCard: { ...listSurface, ...shadowSoft, padding: 16, gap: 6, marginBottom: 12 },
   resumeMarkRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
@@ -406,9 +427,9 @@ const styles = StyleSheet.create({
     borderRadius: radius.pill,
     backgroundColor: colors.accent,
   },
-  resumeStatus: { color: colors.onAccent, fontFamily: font.bold, ...typography.label },
+  resumeStatus: { color: colors.onAccent, fontFamily: font.semibold, fontSize: typography.label.fontSize },
   resumeNote: { color: colors.muted, fontFamily: font.medium, ...typography.meta },
-  resumeTitle: { color: colors.ink, fontFamily: font.extrabold, ...typography.section, letterSpacing: -0.3, marginTop: 4 },
+  resumeTitle: { color: colors.ink, fontFamily: font.semibold, ...typography.section, letterSpacing: -0.3, marginTop: 4 },
   resumeForm: { color: colors.muted, fontFamily: font.medium, ...typography.meta },
   resumeDetail: { color: colors.muted, fontFamily: font.medium, ...typography.meta },
   resumeMarks: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6, marginTop: 4 },
@@ -423,25 +444,26 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
     minHeight: 28,
   },
-  resumeMarkLabel: { flexShrink: 1, color: colors.muted, fontFamily: font.medium, ...typography.meta },
-  resumeMarkValue: { flexShrink: 1, color: colors.navy, fontFamily: font.semibold, ...typography.meta, fontVariant: ['tabular-nums'] },
+  resumeMarkLabel: { flexShrink: 1, color: colors.muted, fontFamily: font.medium, fontSize: typography.meta.fontSize },
+  resumeMarkValue: { flexShrink: 1, color: colors.navy, fontFamily: font.semibold, fontSize: typography.meta.fontSize, fontVariant: ['tabular-nums'] },
   resumeWhen: { color: colors.muted, fontFamily: font.medium, ...typography.meta, fontVariant: ['tabular-nums'], marginTop: 2 },
   resumeAction: { alignSelf: 'flex-start', marginTop: 8 },
   stack: { gap: 12 },
   stackGrid: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'stretch' },
   empty: { width: '100%', flexGrow: 1, minHeight: 240 },
   skeletonCard: {
+    ...listSurface,
+    padding: 16,
+    gap: 10,
+  },
+  skeletonHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
+  skeletonMetaRow: { flexDirection: 'row', alignItems: 'center', gap: 24, paddingTop: 2 },
+  skeletonFoot: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
-    minHeight: 76,
-    backgroundColor: colors.white,
-    borderRadius: radius.lg,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.line,
-    paddingVertical: 14,
-    paddingHorizontal: 14,
+    justifyContent: 'space-between',
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.lineSoft,
+    paddingTop: 10,
   },
-  skeletonCopy: { flex: 1 },
-  skeletonGap: { marginTop: 8 },
 })

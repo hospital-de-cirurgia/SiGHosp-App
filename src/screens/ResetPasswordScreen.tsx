@@ -192,7 +192,7 @@ const styles = StyleSheet.create({
   brand: { marginBottom: 28, alignItems: 'flex-start' },
   logo: { width: 220, height: 52 },
   logoTablet: { width: 320, height: 76 },
-  title: { color: colors.navy, fontFamily: font.display, fontSize: 28, letterSpacing: -0.5, marginBottom: 10 },
+  title: { color: colors.navy, fontFamily: font.semibold, fontSize: 28, letterSpacing: -0.5, marginBottom: 10 },
   subtitle: { color: colors.muted, fontFamily: font.medium, ...typography.secondary, marginBottom: 28 },
   form: { gap: 6 },
   submit: { marginTop: 8, borderRadius: radius.lg },

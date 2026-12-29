@@ -6,7 +6,7 @@ import { GoalGlyph } from '../goalIcons'
 import { DashedLine } from './DashedLine'
 import { GoalFlag } from './GoalFlag'
 import { AlertBox } from './ui'
-import { colors, font, radius, shadowSoft, typography } from '../theme'
+import { colors, dashboardCardSurface, font, radius, typography } from '../theme'
 
 export type SectorHistoryFilter = { sectors: string[]; goals: string[] }
 
@@ -303,21 +303,20 @@ const styles = StyleSheet.create({
   heroWide: { width: 300 },
   heroKicker: {
     color: colors.muted,
-    fontFamily: font.bold,
+    fontFamily: font.semibold,
     ...typography.meta,
-    letterSpacing: 1.2,
     textAlign: 'center',
   },
   heroMonth: {
     color: colors.ink,
-    fontFamily: font.extrabold,
+    fontFamily: font.semibold,
     fontSize: 30,
     marginTop: 10,
     ...TABULAR,
   },
   heroValue: {
     color: colors.ink,
-    fontFamily: font.extrabold,
+    fontFamily: font.semibold,
     fontSize: 56,
     lineHeight: 64,
     marginTop: 4,
@@ -325,7 +324,7 @@ const styles = StyleSheet.create({
   },
   heroScope: {
     color: colors.ink,
-    fontFamily: font.extrabold,
+    fontFamily: font.semibold,
     ...typography.section,
     letterSpacing: 0.8,
     marginTop: 2,
@@ -341,19 +340,15 @@ const styles = StyleSheet.create({
   heroFlag: { marginTop: 10, alignSelf: 'stretch', alignItems: 'center' },
   historyFlag: { alignSelf: 'flex-start', marginBottom: 12 },
   card: {
-    backgroundColor: colors.surface,
-    borderRadius: radius.lg,
+    ...dashboardCardSurface,
     padding: 16,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.line,
-    ...shadowSoft,
   },
   historyWide: { flex: 1 },
   historyHead: { flexDirection: 'row', alignItems: 'flex-start', gap: 10, marginBottom: 14 },
   historyCopy: { flex: 1, minWidth: 0 },
   cardTitle: {
     color: colors.ink,
-    fontFamily: font.bold,
+    fontFamily: font.semibold,
     fontSize: typography.meta.fontSize,
     letterSpacing: 0.8,
   },
@@ -370,8 +365,8 @@ const styles = StyleSheet.create({
     right: 0,
     color: colors.muted,
     fontFamily: font.semibold,
-    fontSize: 11,
-    lineHeight: 14,
+    fontSize: typography.micro.fontSize,
+    lineHeight: typography.micro.lineHeight,
     ...TABULAR,
   },
   plot: { flex: 1, minWidth: 0 },
@@ -406,13 +401,13 @@ const styles = StyleSheet.create({
   bar: { borderTopLeftRadius: 4, borderTopRightRadius: 4 },
   columnLabel: {
     color: colors.ink,
-    fontFamily: font.bold,
+    fontFamily: font.semibold,
     fontSize: 12,
     marginTop: 6,
   },
   sectionTitle: {
     color: colors.ink,
-    fontFamily: font.bold,
+    fontFamily: font.semibold,
     fontSize: typography.section.fontSize,
     marginBottom: 10,
   },
@@ -436,12 +431,12 @@ const styles = StyleSheet.create({
   mark: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center', marginBottom: 8 },
   markPhone: { width: 42, height: 42 },
   badgeValue: {
-    fontFamily: font.extrabold,
+    fontFamily: font.semibold,
     ...typography.pageTitle,
     ...TABULAR,
   },
   badgeLabel: {
-    fontFamily: font.bold,
+    fontFamily: font.semibold,
     fontSize: typography.meta.fontSize,
     letterSpacing: 0.5,
     marginTop: 2,

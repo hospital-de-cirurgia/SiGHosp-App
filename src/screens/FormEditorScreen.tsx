@@ -1,6 +1,7 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { FlatList, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
-import Animated, { runOnUI, scrollTo, useAnimatedRef } from 'react-native-reanimated'
+import Animated, { scrollTo, useAnimatedRef } from 'react-native-reanimated'
+import { scheduleOnUI } from 'react-native-worklets'
 import Sortable from 'react-native-sortables'
 import type { NativeStackScreenProps } from '@react-navigation/native-stack'
 import {
@@ -172,7 +173,7 @@ const MAPS_OPTIONS: { value: string; label: string }[] = [
 ]
 
 const OPTION_WELL: Record<OptionTone, { bg: string; ink: string }> = {
-  yes: { bg: colors.okSoft, ink: colors.ok },
+  yes: { bg: colors.okSoft, ink: colors.okStrong },
   no: { bg: colors.dangerSoft, ink: colors.danger },
   na: { bg: colors.fill, ink: colors.muted },
   neutral: { bg: colors.navySoft, ink: colors.navy },
@@ -438,10 +439,10 @@ export function FormEditorScreen({ route, navigation }: Props) {
       const index = questionsRef.current.findIndex((question) => question.key === key)
       if (index < 0) return
       const y = Math.max(0, 120 + index * 96)
-      runOnUI((offset: number) => {
+      scheduleOnUI((offset: number) => {
         'worklet'
         scrollTo(scrollableRef, 0, offset, true)
-      })(y)
+      }, y)
     }, 240)
   }, [scrollableRef])
 
@@ -940,10 +941,12 @@ export function FormEditorScreen({ route, navigation }: Props) {
                     <Text style={styles.modeLabel}>Campo {index + 1}</Text>
                     <PressableScale
                       accessibilityLabel="Remover campo"
+                      accessibilityRole="button"
+                      style={styles.optionRemove}
                       hitSlop={8}
                       onPress={() => setIdFields((current) => current.filter((item) => item.key !== field.key))}
                     >
-                      <Trash2 color={colors.danger} size={16} strokeWidth={2.2} />
+                      <Trash2 color={colors.danger} size={16} strokeWidth={1.5} />
                     </PressableScale>
                   </View>
                   <Field
@@ -1008,7 +1011,7 @@ export function FormEditorScreen({ route, navigation }: Props) {
               </PressableScale>
               {idFields.some((field) => field.maps_to === 'sector' || field.options_source === 'sectors') ? (
                 <PressableScale scaleTo={0.985} style={styles.allowed} onPress={() => setSectorsOpen(true)}>
-                  <Building2 color={colors.navy} size={16} strokeWidth={2} />
+                  <Building2 color={colors.navy} size={16} strokeWidth={1.5} />
                   <View style={styles.allowedCopy}>
                     <Text style={styles.allowedLabel}>Setores na avaliação</Text>
                     <Text numberOfLines={2} style={styles.allowedValue}>
@@ -1016,7 +1019,7 @@ export function FormEditorScreen({ route, navigation }: Props) {
                     </Text>
                   </View>
                   {allowedIds.length ? <Text style={styles.allowedCount}>{allowedIds.length}</Text> : null}
-                  <ChevronRight color={colors.faint} size={16} strokeWidth={2} />
+                  <ChevronRight color={colors.faint} size={16} strokeWidth={1.5} />
                 </PressableScale>
               ) : null}
             </View>
@@ -1065,7 +1068,7 @@ export function FormEditorScreen({ route, navigation }: Props) {
                     setExpandedRuleKey(next.key)
                   }}
                 >
-                  <Plus color={colors.navy} size={18} strokeWidth={2.5} />
+                  <Plus color={colors.navy} size={18} strokeWidth={1.5} />
                   <Text style={styles.addQuestionText}>Adicionar regra</Text>
                 </PressableScale>
               </>
@@ -1107,7 +1110,7 @@ export function FormEditorScreen({ route, navigation }: Props) {
               <Plus color={colors.navy} size={16} strokeWidth={2.4} />
             </View>
             <Text style={styles.typePickText}>{type.label}</Text>
-            <ChevronRight color={colors.faint} size={16} strokeWidth={2.2} />
+            <ChevronRight color={colors.faint} size={16} strokeWidth={1.5} />
           </PressableScale>
         ))}
       </Sheet>
@@ -1195,7 +1198,7 @@ function RuleCard({
             </Text>
           ) : null}
         </View>
-        {open ? <ChevronUp color={colors.faint} size={18} strokeWidth={2.2} /> : <ChevronDown color={colors.faint} size={18} strokeWidth={2.2} />}
+        {open ? <ChevronUp color={colors.faint} size={18} strokeWidth={1.5} /> : <ChevronDown color={colors.faint} size={18} strokeWidth={1.5} />}
       </Pressable>
 
       {open ? (
@@ -1220,7 +1223,7 @@ function RuleCard({
               <Text style={styles.blockHint}>Qualquer setor com “Centro Cirúrgico” no nome.</Text>
             ) : (
               <PressableScale scaleTo={0.985} style={styles.allowed} onPress={() => setSectorsOpen(true)}>
-                <Building2 color={colors.navy} size={16} strokeWidth={2} />
+                <Building2 color={colors.navy} size={16} strokeWidth={1.5} />
                 <View style={styles.allowedCopy}>
                   <Text style={styles.allowedLabel}>Setores da regra</Text>
                   <Text numberOfLines={2} style={styles.allowedValue}>
@@ -1228,7 +1231,7 @@ function RuleCard({
                   </Text>
                 </View>
                 {rule.sectorIds.length ? <Text style={styles.allowedCount}>{rule.sectorIds.length}</Text> : null}
-                <ChevronRight color={colors.faint} size={16} strokeWidth={2} />
+                <ChevronRight color={colors.faint} size={16} strokeWidth={1.5} />
               </PressableScale>
             )}
           </View>
@@ -1238,7 +1241,7 @@ function RuleCard({
               <Text style={styles.blockHint}>As perguntas precisam estar salvas para entrar na regra.</Text>
             ) : (
               <PressableScale scaleTo={0.985} style={styles.allowed} onPress={() => setQuestionsOpen(true)}>
-                <ListTodo color={colors.navy} size={16} strokeWidth={2} />
+                <ListTodo color={colors.navy} size={16} strokeWidth={1.5} />
                 <View style={styles.allowedCopy}>
                   <Text style={styles.allowedLabel}>Perguntas da regra</Text>
                   <Text numberOfLines={2} style={styles.allowedValue}>
@@ -1248,12 +1251,12 @@ function RuleCard({
                   </Text>
                 </View>
                 {rule.questionIds.length ? <Text style={styles.allowedCount}>{rule.questionIds.length}</Text> : null}
-                <ChevronRight color={colors.faint} size={16} strokeWidth={2} />
+                <ChevronRight color={colors.faint} size={16} strokeWidth={1.5} />
               </PressableScale>
             )}
           </View>
           <PressableScale style={styles.ruleRemove} onPress={onRemove}>
-            <Trash2 color={colors.danger} size={16} strokeWidth={2.2} />
+            <Trash2 color={colors.danger} size={16} strokeWidth={1.5} />
             <Text style={styles.ruleRemoveText}>Remover regra</Text>
           </PressableScale>
         </View>
@@ -1617,7 +1620,7 @@ const QuestionRow = memo(function QuestionRow({
     <View style={styles.row}>
       {showRiskParent ? (
         <View style={styles.riskSection}>
-          <ShieldAlert color={colors.navy} size={15} strokeWidth={2.2} />
+          <ShieldAlert color={colors.navy} size={15} strokeWidth={1.5} />
           <View style={styles.riskSectionCopy}>
             <Text style={styles.riskSectionTitle}>Gerenciamento de Riscos</Text>
             <Text style={styles.riskSectionHint}>Cada risco tem um portão; as perguntas só entram na avaliação se o risco estiver marcado.</Text>
@@ -1626,7 +1629,7 @@ const QuestionRow = memo(function QuestionRow({
       ) : null}
       {showGroup ? (
         <View style={[styles.groupBand, risk && styles.riskGroupBand]}>
-          {risk ? <ShieldAlert color={colors.navy} size={13} strokeWidth={2.2} /> : <FolderOpen color={colors.muted} size={13} strokeWidth={2.2} />}
+          {risk ? <ShieldAlert color={colors.navy} size={13} strokeWidth={1.5} /> : <FolderOpen color={colors.muted} size={13} strokeWidth={1.5} />}
           <Text style={[styles.groupBandText, risk && styles.riskGroupBandText]}>{groupLabel || 'Grupo'}</Text>
         </View>
       ) : null}
@@ -1639,7 +1642,7 @@ const QuestionRow = memo(function QuestionRow({
               accessibilityRole="button"
               style={styles.dragHandle}
             >
-              <GripVertical color={colors.muted} size={20} strokeWidth={2.2} />
+              <GripVertical color={colors.muted} size={20} strokeWidth={1.5} />
             </View>
           </Sortable.Handle> : null}
           <Pressable
@@ -1650,7 +1653,7 @@ const QuestionRow = memo(function QuestionRow({
             onPress={() => onToggle(key)}
           >
             <View style={[styles.number, inactive && styles.numberInactive, gate && styles.numberGate]}>
-              {gate ? <ShieldAlert color={colors.navy} size={14} strokeWidth={2.2} /> : (
+              {gate ? <ShieldAlert color={colors.navy} size={14} strokeWidth={1.5} /> : (
                 <Text style={[styles.numberText, inactive && styles.numberTextInactive]}>{index + 1}</Text>
               )}
             </View>
@@ -1767,6 +1770,7 @@ const QuestionRow = memo(function QuestionRow({
                       </View>
                       <Pressable
                         accessibilityLabel="Remover opção"
+                        accessibilityRole="button"
                         disabled={question.options.length === 1}
                         hitSlop={8}
                         style={[styles.optionRemove, question.options.length === 1 && styles.disabled]}
@@ -1775,7 +1779,7 @@ const QuestionRow = memo(function QuestionRow({
                           optionIndicatorTones: question.optionIndicatorTones?.filter((_, item) => item !== optionIndex),
                         })}
                       >
-                        <X color={colors.muted} size={16} strokeWidth={2} />
+                        <X color={colors.muted} size={16} strokeWidth={1.5} />
                       </Pressable>
                     </View>
                   )
@@ -1880,7 +1884,7 @@ const QuestionRow = memo(function QuestionRow({
             <View style={styles.questionActions}>
               {inactive ? (
                 <PressableScale accessibilityLabel="Reativar pergunta" style={styles.reactivate} onPress={() => onSetActive(key, true)}>
-                  <RefreshCw color={colors.navy} size={16} strokeWidth={2.2} />
+                  <RefreshCw color={colors.navy} size={16} strokeWidth={1.5} />
                   <Text style={styles.reactivateText}>Reativar</Text>
                 </PressableScale>
               ) : (
@@ -1890,7 +1894,7 @@ const QuestionRow = memo(function QuestionRow({
                   style={[styles.trash, activeCount <= 1 && styles.disabled]}
                   onPress={() => onSetActive(key, false)}
                 >
-                  <Trash2 color={colors.danger} size={16} strokeWidth={2} />
+                  <Trash2 color={colors.danger} size={16} strokeWidth={1.5} />
                   <Text style={styles.trashText}>Desativar</Text>
                 </PressableScale>
               )}
@@ -1923,19 +1927,19 @@ const styles = StyleSheet.create({
     paddingTop: 8,
     paddingBottom: 4,
   },
-  tabText: { color: colors.muted, fontFamily: font.semibold, ...typography.label },
-  tabTextOn: { color: colors.navy, fontFamily: font.bold },
+  tabText: { color: colors.muted, fontFamily: font.semibold, fontSize: typography.label.fontSize },
+  tabTextOn: { color: colors.navy, fontFamily: font.semibold },
   content: { width: '100%', maxWidth: 720, alignSelf: 'center', paddingHorizontal: 20, paddingTop: 12, paddingBottom: 28 },
   stack: { gap: 20 },
   listWrap: { flex: 1, width: '100%', maxWidth: 720, alignSelf: 'center' },
   listFlex: { flex: 1 },
   listContent: { paddingHorizontal: 20, paddingTop: 12, paddingBottom: 28 },
-  questionsSkeleton: { gap: 10, paddingTop: 16 },
-  questionSkeletonRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 6 },
+  questionsSkeleton: { gap: 8, paddingTop: 16 },
+  questionSkeletonRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 6 },
   questionSkeletonMain: { flex: 1 },
   iconUrlRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   iconUrlField: { flex: 1, minWidth: 0 },
-  listHead: { gap: 14, marginBottom: 14 },
+  listHead: { gap: 16, marginBottom: 16 },
   row: { paddingBottom: 14 },
   dragHandle: {
     width: 44,
@@ -1966,12 +1970,12 @@ const styles = StyleSheet.create({
     gap: 4,
     ...shadowSoft,
   },
-  blockTitle: { color: colors.ink, fontFamily: font.bold, ...typography.section, marginBottom: 8 },
-  blockHint: { color: colors.muted, fontFamily: font.regular, ...typography.secondary, marginBottom: 14 },
+  blockTitle: { color: colors.ink, fontFamily: font.semibold, ...typography.section, marginBottom: 8 },
+  blockHint: { color: colors.muted, fontFamily: font.regular, ...typography.secondary, marginBottom: 16 },
   ruleHead: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 48 },
   ruleHeadCopy: { flex: 1, gap: 2 },
   ruleSummary: { color: colors.ink, fontFamily: font.semibold, ...typography.body },
-  ruleBody: { marginTop: 14, gap: 12 },
+  ruleBody: { marginTop: 16, gap: 12 },
   ruleSection: { gap: 8 },
   chipWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   ruleChip: {
@@ -1990,8 +1994,8 @@ const styles = StyleSheet.create({
   ruleQuestion: {
     flexDirection: 'row',
     alignItems: 'flex-start',
-    gap: 10,
-    paddingVertical: 10,
+    gap: 8,
+    paddingVertical: 12,
     paddingHorizontal: 10,
     borderRadius: radius.md,
     backgroundColor: colors.fill,
@@ -2001,11 +2005,11 @@ const styles = StyleSheet.create({
   ruleGroup: { color: colors.muted, fontFamily: font.semibold, fontSize: typography.micro.fontSize },
   ruleQuestionText: { color: colors.body, fontFamily: font.medium, ...typography.secondary },
   ruleRemove: { flexDirection: 'row', alignItems: 'center', gap: 8, alignSelf: 'flex-start', minHeight: 48, paddingVertical: 12 },
-  ruleRemoveText: { color: colors.danger, fontFamily: font.bold, fontSize: typography.meta.fontSize },
+  ruleRemoveText: { color: colors.danger, fontFamily: font.semibold, fontSize: typography.meta.fontSize },
   ruleGroupHeader: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
+    gap: 8,
     paddingVertical: 12,
     paddingHorizontal: 4,
     marginTop: 6,
@@ -2013,20 +2017,20 @@ const styles = StyleSheet.create({
     borderBottomColor: colors.lineSoft,
   },
   ruleGroupTitleRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8 },
-  ruleGroupTitle: { flexShrink: 1, color: colors.ink, fontFamily: font.bold, fontSize: typography.meta.fontSize },
+  ruleGroupTitle: { flexShrink: 1, color: colors.ink, fontFamily: font.semibold, fontSize: typography.meta.fontSize },
   ruleGateBadge: {
     paddingHorizontal: 8,
     paddingVertical: 2,
     borderRadius: 999,
     backgroundColor: colors.navySoft,
   },
-  ruleGateBadgeText: { color: colors.navy, fontFamily: font.bold, fontSize: typography.micro.fontSize, letterSpacing: 0.2 },
+  ruleGateBadgeText: { color: colors.navy, fontFamily: font.semibold, fontSize: typography.micro.fontSize, letterSpacing: 0.2 },
   ruleGroupMeta: { color: colors.muted, fontFamily: font.medium, fontSize: typography.micro.fontSize, marginTop: 2 },
   modeRow: { gap: 8 },
-  modeRowGap: { marginTop: 14 },
+  modeRowGap: { marginTop: 16 },
   modeLabel: { color: colors.ink, fontFamily: font.semibold, fontSize: typography.meta.fontSize },
   modeText: { color: colors.muted, fontFamily: font.semibold, fontSize: typography.meta.fontSize },
-  modeTextOn: { color: colors.navy, fontFamily: font.bold },
+  modeTextOn: { color: colors.navy, fontFamily: font.semibold },
   idFieldCard: {
     gap: 8,
     padding: 12,
@@ -2040,7 +2044,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 6,
+    gap: 8,
     minHeight: 48,
     marginTop: 12,
     borderRadius: radius.md,
@@ -2049,7 +2053,7 @@ const styles = StyleSheet.create({
     borderColor: colors.line,
     backgroundColor: colors.white,
   },
-  addIdFieldText: { color: colors.navy, fontFamily: font.bold, fontSize: typography.meta.fontSize },
+  addIdFieldText: { color: colors.navy, fontFamily: font.semibold, fontSize: typography.meta.fontSize },
   jump: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -2057,38 +2061,38 @@ const styles = StyleSheet.create({
     gap: 4,
     minHeight: 44,
   },
-  jumpText: { color: colors.navy, fontFamily: font.bold, fontSize: typography.label.fontSize },
-  listMeta: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
+  jumpText: { color: colors.navy, fontFamily: font.semibold, fontSize: typography.label.fontSize },
+  listMeta: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
   listMetaCopy: { flex: 1, minWidth: 0 },
-  listTitle: { color: colors.ink, fontFamily: font.bold, fontSize: typography.itemTitle.fontSize },
+  listTitle: { color: colors.ink, fontFamily: font.semibold, fontSize: typography.itemTitle.fontSize },
   listHint: { color: colors.muted, fontFamily: font.medium, fontSize: typography.meta.fontSize, marginTop: 4 },
   riskSection: {
     flexDirection: 'row',
     alignItems: 'flex-start',
-    gap: 10,
+    gap: 8,
     marginTop: 8,
     marginBottom: 12,
     paddingVertical: 12,
-    paddingHorizontal: 14,
+    paddingHorizontal: 16,
     borderRadius: radius.lg,
     backgroundColor: colors.navyMist,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.navySoft,
   },
   riskSectionCopy: { flex: 1, minWidth: 0, gap: 2 },
-  riskSectionTitle: { color: colors.navy, fontFamily: font.bold, fontSize: typography.label.fontSize },
+  riskSectionTitle: { color: colors.navy, fontFamily: font.semibold, fontSize: typography.label.fontSize },
   riskSectionHint: { color: colors.muted, fontFamily: font.medium, ...typography.meta },
   groupBand: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 8,
     marginTop: 4,
     marginBottom: 8,
     marginLeft: 2,
   },
   riskGroupBand: { marginLeft: 10 },
-  groupBandText: { color: colors.muted, fontFamily: font.bold, fontSize: typography.meta.fontSize },
-  riskGroupBandText: { color: colors.navy, fontFamily: font.bold, fontSize: typography.meta.fontSize },
+  groupBandText: { color: colors.muted, fontFamily: font.semibold, fontSize: typography.meta.fontSize },
+  riskGroupBandText: { color: colors.navy, fontFamily: font.semibold, fontSize: typography.meta.fontSize },
   question: {
     backgroundColor: colors.white,
     borderRadius: radius.lg,
@@ -2103,15 +2107,15 @@ const styles = StyleSheet.create({
   numberInactive: { backgroundColor: colors.lineSoft },
   numberTextInactive: { color: colors.muted },
   summaryTitleInactive: { color: colors.muted },
-  reactivate: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 48, paddingHorizontal: 12, paddingVertical: 12 },
-  reactivateText: { color: colors.navy, fontFamily: font.bold, fontSize: typography.meta.fontSize },
+  reactivate: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 48, paddingHorizontal: 12, paddingVertical: 12 },
+  reactivateText: { color: colors.navy, fontFamily: font.semibold, fontSize: typography.meta.fontSize },
   questionSummary: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
     paddingLeft: 12,
     paddingRight: 14,
-    paddingVertical: 10,
+    paddingVertical: 12,
   },
   questionSummaryMain: {
     flex: 1,
@@ -2131,25 +2135,25 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   numberGate: { backgroundColor: colors.navyMist },
-  numberText: { color: colors.navy, fontFamily: font.bold, fontSize: typography.meta.fontSize },
+  numberText: { color: colors.navy, fontFamily: font.semibold, fontSize: typography.meta.fontSize },
   riskChildQuestion: { marginLeft: 10 },
   summaryCopy: { flex: 1, minWidth: 0 },
   summaryTitle: { color: colors.ink, fontFamily: font.semibold, ...typography.itemTitle },
   summaryMeta: { color: colors.muted, fontFamily: font.medium, ...typography.meta, marginTop: 4 },
   questionBody: {
-    paddingHorizontal: 14,
+    paddingHorizontal: 16,
     paddingTop: 12,
     paddingBottom: 14,
     borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: colors.line,
     gap: 4,
   },
-  editorSectionTitle: { color: colors.navy, fontFamily: font.bold, ...typography.itemTitle, marginTop: 6, marginBottom: 6 },
+  editorSectionTitle: { color: colors.navy, fontFamily: font.semibold, ...typography.itemTitle, marginTop: 6, marginBottom: 6 },
   indicatorPanel: { backgroundColor: colors.navyMist, borderColor: colors.line, borderWidth: 1, borderRadius: radius.md, paddingHorizontal: 12, paddingTop: 6, marginVertical: 6 },
   typeTrack: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 6,
+    gap: 8,
     marginBottom: 8,
     padding: 4,
     borderRadius: radius.lg,
@@ -2163,14 +2167,14 @@ const styles = StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: 'transparent',
     paddingHorizontal: 12,
-    paddingVertical: 10,
+    paddingVertical: 12,
   },
   typeChipOn: { backgroundColor: colors.white, borderColor: colors.line, ...shadowSoft },
   typeChipText: { color: colors.body, fontFamily: font.semibold, fontSize: typography.meta.fontSize },
-  typeChipTextOn: { color: colors.navy, fontFamily: font.bold },
+  typeChipTextOn: { color: colors.navy, fontFamily: font.semibold },
   options: { backgroundColor: colors.navyMist, borderRadius: radius.lg, padding: 12, marginTop: 4, marginBottom: 8, gap: 8 },
   optionsHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 2 },
-  optionsTitle: { color: colors.ink, fontFamily: font.bold, fontSize: typography.label.fontSize },
+  optionsTitle: { color: colors.ink, fontFamily: font.semibold, fontSize: typography.label.fontSize },
   optionsMeta: {
     minWidth: 22,
     height: 22,
@@ -2180,7 +2184,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  optionsMetaText: { color: colors.navy, fontFamily: font.bold, fontSize: typography.meta.fontSize },
+  optionsMetaText: { color: colors.navy, fontFamily: font.semibold, fontSize: typography.meta.fontSize },
   optionRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -2201,14 +2205,14 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     flexShrink: 0,
   },
-  optionWellText: { fontFamily: font.bold, fontSize: typography.meta.fontSize },
+  optionWellText: { fontFamily: font.semibold, fontSize: typography.meta.fontSize },
   optionField: { flex: 1 },
   optionRemove: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center' },
   addOption: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 6,
+    gap: 8,
     minHeight: 48,
     borderRadius: radius.md,
     borderWidth: 1.5,
@@ -2217,7 +2221,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.white,
     marginTop: 2,
   },
-  addOptionText: { color: colors.navy, fontFamily: font.bold, fontSize: typography.label.fontSize },
+  addOptionText: { color: colors.navy, fontFamily: font.semibold, fontSize: typography.label.fontSize },
   reorderActions: { flexDirection: 'row', justifyContent: 'flex-end', gap: 8, paddingHorizontal: 12, paddingBottom: 10 },
   questionActions: { flexDirection: 'row', justifyContent: 'flex-end', gap: 8, marginTop: 10 },
   actionBtn: {
@@ -2231,13 +2235,13 @@ const styles = StyleSheet.create({
   trash: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 8,
     minHeight: 48,
     borderRadius: 12,
     backgroundColor: colors.dangerSoft,
     paddingHorizontal: 12,
   },
-  trashText: { color: colors.danger, fontFamily: font.bold, fontSize: typography.meta.fontSize },
+  trashText: { color: colors.danger, fontFamily: font.semibold, fontSize: typography.meta.fontSize },
   disabled: { opacity: 0.35 },
   toggle: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingTop: 8, paddingBottom: 2 },
   toggleCopy: { flex: 1 },
@@ -2256,14 +2260,14 @@ const styles = StyleSheet.create({
     backgroundColor: colors.white,
     marginTop: 4,
   },
-  addQuestionText: { color: colors.navy, fontFamily: font.bold, fontSize: typography.label.fontSize },
+  addQuestionText: { color: colors.navy, fontFamily: font.semibold, fontSize: typography.label.fontSize },
   allowed: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
+    gap: 8,
     backgroundColor: colors.navyMist,
     borderRadius: radius.lg,
-    paddingHorizontal: 14,
+    paddingHorizontal: 16,
     paddingVertical: 12,
     marginTop: 4,
   },
@@ -2273,7 +2277,7 @@ const styles = StyleSheet.create({
   allowedCount: {
     color: colors.white,
     backgroundColor: colors.navy,
-    fontFamily: font.bold,
+    fontFamily: font.semibold,
     fontSize: typography.micro.fontSize,
     minWidth: 22,
     textAlign: 'center',
@@ -2299,7 +2303,7 @@ const styles = StyleSheet.create({
   },
   checkBoxOn: { backgroundColor: colors.navy, borderColor: colors.navy },
   sectorName: { flex: 1, color: colors.body, fontFamily: font.medium, ...typography.body },
-  sectorNameOn: { color: colors.navy, fontFamily: font.bold },
+  sectorNameOn: { color: colors.navy, fontFamily: font.semibold },
   sheetEmpty: { color: colors.muted, fontFamily: font.medium, fontSize: typography.meta.fontSize, textAlign: 'center', paddingVertical: 16 },
   sheetDone: { marginTop: 12, marginHorizontal: 4 },
   typePick: {

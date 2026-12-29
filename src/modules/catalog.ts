@@ -1,5 +1,6 @@
 import type { LucideIcon } from 'lucide-react-native'
 import { ClipboardCheck, Layers, LayoutDashboard } from 'lucide-react-native'
+import { MODULE_DASHBOARDS, MODULE_FORMULARIOS } from '../api/types'
 
 export type ModuleCategory = 'assistencial' | 'apoio' | 'gestao'
 
@@ -33,6 +34,11 @@ const FALLBACK: ModuleLook = {
   category: 'apoio',
   blurb: 'Módulo do sistema',
   Icon: Layers,
+}
+
+/** Módulos que o aplicativo abre; os demais existem só fora dele. */
+export function supportsModule(id: string) {
+  return id === MODULE_FORMULARIOS || id === MODULE_DASHBOARDS
 }
 
 export function moduleLook(id: string, icon?: string | null): ModuleLook {

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { FlatList, StyleSheet, View } from 'react-native'
 import { UpdatingStatus } from '../components/LoadingDots'
-import { useFocusEffect, useNavigation } from '@react-navigation/native'
+import { useFocusEffect, useNavigation, useScrollToTop } from '@react-navigation/native'
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack'
 import { FormulariosIcon, OrdenarIcon, SetorIcon, SituacaoIcon } from '../components/SighospIcons'
 import { api, errorText } from '../api/client'
@@ -39,7 +39,7 @@ type FormsPage = { data: FormModel[]; meta?: PageMeta }
 export function FormsScreen() {
   const layout = useLayout()
   const navigation = useNavigation<NativeStackNavigationProp<FormsStack>>()
-  const { leaveModule, user } = useAuth()
+  const { user } = useAuth()
   const canManageForms = can(user, PERMS.formsManage)
   const paddingBottom = useModuleDockPadding()
   const { multiCol, frame } = findLayout(layout)
@@ -192,6 +192,8 @@ export function FormsScreen() {
       : 'Carregando o catálogo…'
   const columns = multiCol ? 2 : 1
   const createForm = () => navigation.navigate('FormEditor', {})
+  const listRef = useRef<FlatList<FormModel>>(null)
+  useScrollToTop(listRef)
   const rail = (
     <ListFilters
       search={query}
@@ -222,7 +224,6 @@ export function FormsScreen() {
         detail={summary}
         detailTone={!counts && countsFailed ? 'danger' : 'default'}
         title="Formulários"
-        onSwitchModule={() => void leaveModule()}
       />
       <View style={styles.listFrame}>
         <ListFindShell rail={rail}>
@@ -238,6 +239,7 @@ export function FormsScreen() {
           </View>
         ) : null}
         <FlatList
+          ref={listRef}
           key={`forms-${columns}`}
           style={styles.list}
           contentContainerStyle={{ paddingBottom, paddingTop: 8, flexGrow: 1 }}
@@ -256,9 +258,16 @@ export function FormsScreen() {
           refreshControl={<PullRefreshControl refreshing={refreshing} onRefresh={() => void onRefresh()} />}
           ListHeaderComponent={
             updating ? (
-              <View accessible accessibilityLabel="Carregando formulários" accessibilityRole="progressbar" style={[frame, styles.skeletonList]}>
-                {Array.from({ length: 4 }, (_, index) => (
-                  <FormCardSkeleton key={index} />
+              <View
+                accessible
+                accessibilityLabel="Carregando formulários"
+                accessibilityRole="progressbar"
+                style={[frame, styles.skeletonList, multiCol && styles.skeletonGrid]}
+              >
+                {Array.from({ length: multiCol ? 6 : 4 }, (_, index) => (
+                  <View key={index} style={multiCol ? styles.skeletonCell : undefined}>
+                    <FormCardSkeleton />
+                  </View>
                 ))}
               </View>
             ) : undefined
@@ -319,6 +328,8 @@ const styles = StyleSheet.create({
   columnRow: { gap: 12 },
   listCell: { flex: 1, minWidth: 0, alignSelf: 'stretch' },
   listCellGap: { marginBottom: 12 },
-  skeletonList: { gap: 12, marginTop: 10 },
+  skeletonList: { gap: 12, marginTop: 8 },
+  skeletonGrid: { flexDirection: 'row', flexWrap: 'wrap' },
+  skeletonCell: { width: '48.8%' },
   footerLoad: { paddingVertical: 18, alignItems: 'center' },
 })

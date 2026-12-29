@@ -1,9 +1,8 @@
 import { useRef, useState } from 'react'
 import { Image, ImageBackground, Platform, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { StatusBar } from 'expo-status-bar'
 import { Download } from 'lucide-react-native'
-import { AlertBox, PrimaryButton } from '../components/ui'
+import { AlertBox, PrimaryButton, useStatusBar } from '../components/ui'
 import { LoadingDots } from '../components/LoadingDots'
 import { FadeIn, useReduceMotion } from '../components/motion'
 import { downloadApk, installApk } from '../updates/installApk'
@@ -71,9 +70,9 @@ export function UpdateRequiredScreen({ policy }: { policy: ReleasePolicy }) {
   const percent = progress == null ? null : Math.min(100, Math.round(progress * 100))
   const buttonTitle = needsPermission ? 'Instalar' : 'Baixar e instalar'
 
+  useStatusBar('light')
   return (
     <View style={styles.page}>
-      <StatusBar style="light" />
       <View style={[styles.statusArea, { height: insets.top }]} />
       <ScrollView
         style={styles.flex}
@@ -209,7 +208,7 @@ const styles = StyleSheet.create({
   },
   heading: {
     color: colors.navy,
-    fontFamily: font.extrabold,
+    fontFamily: font.semibold,
     fontSize: 34,
   },
   headingCompact: { fontSize: 28 },

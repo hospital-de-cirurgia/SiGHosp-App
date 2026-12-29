@@ -69,6 +69,8 @@ export type ApiInit = RequestInit & {
   softAuth?: boolean
 }
 
+const DEFAULT_TIMEOUT_MS = 25_000
+
 export async function api<T>(path: string, init: ApiInit = {}): Promise<T> {
   const { softAuth, ...requestInit } = init
   const token = getToken()
@@ -78,11 +80,23 @@ export async function api<T>(path: string, init: ApiInit = {}): Promise<T> {
   if (token) headers.set('Authorization', `Bearer ${token}`)
   if (apiBase().includes('ngrok')) headers.set('ngrok-skip-browser-warning', 'true')
 
+  const controller = requestInit.signal ? null : new AbortController()
+  const timeout = controller ? setTimeout(() => controller.abort(), DEFAULT_TIMEOUT_MS) : null
+
   let response: Response
   try {
-    response = await fetch(`${apiBase()}${path}`, { ...requestInit, headers })
-  } catch {
+    response = await fetch(`${apiBase()}${path}`, {
+      ...requestInit,
+      headers,
+      signal: requestInit.signal ?? controller?.signal,
+    })
+  } catch (caught) {
+    if (caught instanceof Error && caught.name === 'AbortError') {
+      throw new ApiError('A conexão demorou mais que o esperado. Tente novamente.', 0)
+    }
     throw new ApiError('Não foi possível falar com a API.', 0)
+  } finally {
+    if (timeout) clearTimeout(timeout)
   }
 
   const text = await response.text()

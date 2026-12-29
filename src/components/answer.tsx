@@ -44,7 +44,7 @@ const TONE: Record<AnswerTone, { fill: string; ink: string; text: string }> = {
 }
 
 const SOFT: Record<AnswerTone, { bg: string; ink: string }> = {
-  yes: { bg: colors.okSoft, ink: colors.ok },
+  yes: { bg: colors.okSoft, ink: colors.okStrong },
   no: { bg: colors.dangerSoft, ink: colors.danger },
   na: { bg: colors.fill, ink: colors.muted },
   neutral: { bg: colors.fill, ink: colors.navy },
@@ -154,7 +154,7 @@ function ChoiceCard({
       <View style={[styles.choiceWell, { backgroundColor: active ? solid.fill : soft.bg }]}>
         <Glyph color={active ? colors.white : soft.ink} tone={tone} />
       </View>
-      <Text style={[styles.choiceCardText, active && { color: soft.ink, fontFamily: font.bold }]} numberOfLines={2}>
+      <Text style={[styles.choiceCardText, active && { color: soft.ink, fontFamily: font.semibold }]} numberOfLines={2}>
         {answerLabel(label)}
       </Text>
       <View style={[styles.choiceRadio, active && { borderColor: soft.ink, backgroundColor: soft.ink }]}>
@@ -196,7 +196,7 @@ function SegmentedAnswer({
       <View style={[styles.segmentGlyph, active ? { backgroundColor: solid.fill } : styles.segmentGlyphIdle]}>
         <Glyph color={active ? colors.white : soft.ink} tone={tone} />
       </View>
-      <Text style={[styles.segmentText, active && { color: soft.ink, fontFamily: font.bold }]} numberOfLines={1}>
+      <Text style={[styles.segmentText, active && { color: soft.ink, fontFamily: font.semibold }]} numberOfLines={1}>
         {answerLabel(label)}
       </Text>
     </PressableScale>
@@ -320,7 +320,7 @@ export function RadioAnswers({ labels, value, disabled, onChange, indicatorQuest
             <View style={[styles.checklistRadio, active && { borderColor: ink }]}>
               {active ? <View style={[styles.checklistRadioDot, { backgroundColor: ink }]} /> : null}
             </View>
-            <Text style={[styles.checklistOptionText, active && { color: ink, fontFamily: font.bold }]}>{text}</Text>
+            <Text style={[styles.checklistOptionText, active && { color: ink, fontFamily: font.semibold }]}>{text}</Text>
           </PressableScale>
         )
       })}
@@ -334,8 +334,8 @@ export function AnswerIndicator({ tone }: { tone: IndicatorTone | null }) {
   return (
     <View accessibilityRole="text" accessibilityLabel={nonConform ? 'Resultado: não conforme' : 'Resultado: conforme'} style={[styles.answerIndicator, nonConform && styles.answerIndicatorNo]}>
       {nonConform
-        ? <AlertCircle accessible={false} color={colors.danger} size={18} strokeWidth={2} />
-        : <CircleCheck accessible={false} color={colors.ok} size={18} strokeWidth={2} />}
+        ? <AlertCircle accessible={false} color={colors.danger} size={18} strokeWidth={1.5} />
+        : <CircleCheck accessible={false} color={colors.ok} size={18} strokeWidth={1.5} />}
       <Text style={[styles.answerIndicatorText, nonConform && styles.answerIndicatorTextNo]}>
         {nonConform ? 'Não conforme' : 'Conforme'}
       </Text>
@@ -458,7 +458,7 @@ export const SectionHeader = memo(function SectionHeader({
         <Text style={styles.checklistSectionName}>{name}</Text>
         {total > 0 ? <Text style={styles.checklistSectionCount}>{done} de {total}</Text> : null}
         <View style={collapsed && styles.sectionChevronClosed}>
-          <ChevronDown color={colors.navy} size={16} strokeWidth={2.25} />
+          <ChevronDown color={colors.navy} size={16} strokeWidth={1.5} />
         </View>
       </Pressable>
     )
@@ -481,7 +481,7 @@ export const SectionHeader = memo(function SectionHeader({
           </Text>
         </View>
         <View style={[styles.sectionChevron, collapsed && styles.sectionChevronClosed]}>
-          <ChevronDown color={colors.navy} size={16} strokeWidth={2.25} />
+          <ChevronDown color={colors.navy} size={16} strokeWidth={1.5} />
         </View>
       </View>
       {total > 0 ? (
@@ -518,7 +518,7 @@ export function PendingSheet({
     <Sheet open={open} title={items.length ? 'Pendências' : 'Tudo respondido'} onClose={onClose}>
       {items.length ? (
         <View style={[styles.pendingIntro, requiredOnly && styles.pendingIntroAlert]}>
-          <AlertCircle color={requiredOnly ? colors.danger : colors.navy} size={16} strokeWidth={2} />
+          <AlertCircle color={requiredOnly ? colors.danger : colors.navy} size={16} strokeWidth={1.5} />
           <Text style={[styles.pendingIntroText, requiredOnly && styles.pendingIntroTextAlert]}>
             {requiredOnly
               ? `Responda ${required === 1 ? 'a pergunta obrigatória' : `as ${required} perguntas obrigatórias`} para salvar.`
@@ -527,7 +527,7 @@ export function PendingSheet({
         </View>
       ) : (
         <View style={styles.pendingDone}>
-          <CircleCheck color={colors.navy} size={28} strokeWidth={2} />
+          <CircleCheck color={colors.navy} size={28} strokeWidth={1.5} />
           <Text style={styles.pendingDoneText}>Todas as perguntas foram respondidas.</Text>
         </View>
       )}
@@ -543,7 +543,7 @@ export function PendingSheet({
               {item.required ? <Text style={styles.star}> *</Text> : null}
             </Text>
           </View>
-          <ChevronRight color={colors.faint} size={16} strokeWidth={2} />
+          <ChevronRight color={colors.faint} size={16} strokeWidth={1.5} />
         </Pressable>
       ))}
       {footer}
@@ -563,11 +563,11 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   iconAnswerIdle: { backgroundColor: colors.fill, borderColor: colors.line },
-  iconCaption: { color: colors.muted, fontFamily: font.semibold, fontSize: 11, letterSpacing: 0.1, textAlign: 'center', lineHeight: 14 },
+  iconCaption: { color: colors.muted, fontFamily: font.semibold, fontSize: typography.micro.fontSize, letterSpacing: 0.1, textAlign: 'center', lineHeight: typography.micro.lineHeight },
   answerPressed: { opacity: 0.88, transform: [{ scale: 0.98 }] },
   segmentTrack: {
     flexDirection: 'row',
-    gap: 6,
+    gap: 8,
     marginTop: 12,
     padding: 4,
     borderRadius: radius.lg,
@@ -582,7 +582,7 @@ const styles = StyleSheet.create({
     borderColor: 'transparent',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 6,
+    gap: 8,
     paddingHorizontal: 6,
     paddingVertical: 8,
   },
@@ -596,9 +596,9 @@ const styles = StyleSheet.create({
   },
   segmentGlyphIdle: { backgroundColor: colors.white },
   segmentText: { color: colors.body, fontFamily: font.semibold, fontSize: typography.label.fontSize, textAlign: 'center' },
-  options: { gap: 10, marginTop: 12 },
+  options: { gap: 8, marginTop: 12 },
   checklistOptions: { gap: 8, marginTop: 4 },
-  checklistInline: { flexDirection: 'row', gap: 10 },
+  checklistInline: { flexDirection: 'row', gap: 8 },
   checklistOption: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -619,9 +619,9 @@ const styles = StyleSheet.create({
   answerIndicatorNo: { backgroundColor: colors.dangerSoft },
   answerIndicatorText: { color: colors.okStrong, fontFamily: font.semibold, fontSize: typography.meta.fontSize },
   answerIndicatorTextNo: { color: colors.danger },
-  checklistSection: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 14, paddingVertical: 10 },
+  checklistSection: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 16, paddingVertical: 12 },
   checklistSectionIcon: { width: 38, height: 38, borderRadius: 12, backgroundColor: colors.navyMist, alignItems: 'center', justifyContent: 'center' },
-  checklistSectionName: { flex: 1, color: colors.navy, fontFamily: font.bold, ...typography.label },
+  checklistSectionName: { flex: 1, color: colors.navy, fontFamily: font.semibold, ...typography.label },
   checklistSectionCount: { color: colors.muted, fontFamily: font.semibold, fontSize: typography.meta.fontSize, fontVariant: ['tabular-nums'] },
   choiceCard: {
     flexDirection: 'row',
@@ -632,7 +632,7 @@ const styles = StyleSheet.create({
     borderWidth: 1.5,
     borderColor: colors.line,
     paddingHorizontal: 12,
-    paddingVertical: 10,
+    paddingVertical: 12,
     width: '100%',
     backgroundColor: colors.white,
   },
@@ -672,24 +672,24 @@ const styles = StyleSheet.create({
   glyphTiltBack: { position: 'absolute', transform: [{ rotate: '-45deg' }] },
   badge: { width: 26, height: 26, borderRadius: 13, borderWidth: 1.5, borderColor: colors.line, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.white },
   badgeMissing: { borderColor: colors.danger, backgroundColor: colors.dangerSoft },
-  badgeText: { color: colors.muted, fontFamily: font.bold, fontSize: typography.micro.fontSize },
+  badgeText: { color: colors.muted, fontFamily: font.semibold, fontSize: typography.micro.fontSize },
   badgeTextMissing: { color: colors.danger },
   badgeDone: { position: 'absolute', top: -1.5, right: -1.5, bottom: -1.5, left: -1.5, borderRadius: 13, backgroundColor: colors.navy, alignItems: 'center', justifyContent: 'center' },
   tabs: { gap: 8, paddingHorizontal: 16, paddingBottom: 2 },
-  tab: { flexDirection: 'row', alignItems: 'center', gap: 6, height: 34, maxWidth: 220, paddingHorizontal: 12, borderRadius: radius.pill, backgroundColor: colors.fill },
+  tab: { flexDirection: 'row', alignItems: 'center', gap: 8, height: 34, maxWidth: 220, paddingHorizontal: 12, borderRadius: radius.pill, backgroundColor: colors.fill },
   tabPressed: { opacity: 0.72 },
   tabOn: { backgroundColor: colors.navy },
   tabText: { color: colors.body, fontFamily: font.semibold, fontSize: typography.meta.fontSize, flexShrink: 1 },
   tabTextOn: { color: colors.white },
-  tabCount: { color: colors.muted, fontFamily: font.bold, fontSize: typography.micro.fontSize },
+  tabCount: { color: colors.muted, fontFamily: font.semibold, fontSize: typography.micro.fontSize },
   tabCountOn: { color: 'rgba(255,255,255,0.75)' },
-  sectionHead: { paddingHorizontal: 14, paddingVertical: 14 },
+  sectionHead: { paddingHorizontal: 16, paddingVertical: 14 },
   sectionRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   sectionIndex: { width: 32, height: 32, borderRadius: 11, backgroundColor: colors.fill, alignItems: 'center', justifyContent: 'center' },
   sectionIndexDone: { backgroundColor: colors.ok },
-  sectionIndexText: { color: colors.navy, fontFamily: font.bold, fontSize: typography.meta.fontSize },
+  sectionIndexText: { color: colors.navy, fontFamily: font.semibold, fontSize: typography.meta.fontSize },
   sectionCopy: { flex: 1 },
-  sectionName: { color: colors.ink, fontFamily: font.bold, ...typography.itemTitle, letterSpacing: -0.2 },
+  sectionName: { color: colors.ink, fontFamily: font.semibold, ...typography.itemTitle },
   sectionMeta: { color: colors.muted, fontFamily: font.medium, ...typography.meta, marginTop: 2 },
   sectionMetaDone: { color: colors.okStrong },
   sectionChevron: { width: 30, height: 30, borderRadius: 10, backgroundColor: colors.fill, alignItems: 'center', justifyContent: 'center' },
@@ -699,7 +699,7 @@ const styles = StyleSheet.create({
   sectionFill: { backgroundColor: colors.navy, borderRadius: 2 },
   sectionFillDone: { backgroundColor: colors.ok },
   chip: { flexDirection: 'row', alignItems: 'center', gap: 4, maxWidth: '48%', paddingHorizontal: 10, paddingVertical: 6, borderRadius: radius.pill },
-  chipText: { fontFamily: font.semibold, ...typography.label, flexShrink: 1 },
+  chipText: { fontFamily: font.semibold, fontSize: typography.label.fontSize, flexShrink: 1 },
   ring: { width: 18, height: 18, borderRadius: 9, borderWidth: 1.5, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
   ringDot: { width: 8, height: 8, borderRadius: 4 },
   ringTrack: { width: 10, height: 3, borderRadius: 1.5, flexDirection: 'row', overflow: 'hidden' },
@@ -708,15 +708,15 @@ const styles = StyleSheet.create({
   pendingIntroAlert: { backgroundColor: colors.dangerSoft },
   pendingIntroText: { flex: 1, color: colors.navy, fontFamily: font.semibold, ...typography.meta },
   pendingIntroTextAlert: { color: colors.danger },
-  pendingDone: { alignItems: 'center', gap: 10, paddingVertical: 20 },
+  pendingDone: { alignItems: 'center', gap: 8, paddingVertical: 20 },
   pendingDoneText: { color: colors.body, fontFamily: font.semibold, fontSize: typography.label.fontSize },
   pendingRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: colors.lineSoft },
   pendingIndex: { width: 26, height: 26, borderRadius: 13, backgroundColor: colors.fill, alignItems: 'center', justifyContent: 'center' },
   pendingIndexRequired: { backgroundColor: colors.dangerSoft },
-  pendingIndexText: { color: colors.muted, fontFamily: font.bold, fontSize: typography.micro.fontSize },
+  pendingIndexText: { color: colors.muted, fontFamily: font.semibold, fontSize: typography.micro.fontSize },
   pendingIndexTextRequired: { color: colors.danger },
   pendingCopy: { flex: 1 },
-  pendingSection: { color: colors.muted, fontFamily: font.bold, fontSize: typography.micro.fontSize, letterSpacing: 0.6, textTransform: 'uppercase', marginBottom: 2 },
+  pendingSection: { color: colors.muted, fontFamily: font.semibold, fontSize: typography.micro.fontSize, marginBottom: 2 },
   pendingText: { color: colors.ink, fontFamily: font.semibold, ...typography.meta },
   star: { color: colors.danger },
 })

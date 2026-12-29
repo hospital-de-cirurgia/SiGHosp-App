@@ -139,13 +139,13 @@ export function ListFilters<T extends object>({
         </Pressable>
       </View>
       {(summary.length > 0 || shortcuts.length > 0) && (
-        <View style={styles.strip}>
+        <View style={[styles.strip, { marginHorizontal: -layout.gutter }]}>
           <ScrollView
             key={stripKey}
             horizontal
             keyboardShouldPersistTaps="handled"
             showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.stripBody}
+            contentContainerStyle={[styles.stripBody, { paddingHorizontal: layout.gutter }]}
           >
             {summary.map((field) => <FilterControl key={field.label} field={field} compact />)}
             {links(true)}
@@ -251,7 +251,7 @@ function FilterControl({ field, compact = false, tone = 'sheet' }: { field: List
 }
 
 const styles = StyleSheet.create({
-  columnBody: { gap: 10, paddingHorizontal: 12, paddingTop: 14, paddingBottom: 24 },
+  columnBody: { gap: 8, paddingHorizontal: 12, paddingTop: 14, paddingBottom: 24 },
   results: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', minHeight: 36, columnGap: 8, paddingTop: 8, paddingBottom: 2 },
   resultsLabel: { color: colors.muted, fontFamily: font.semibold, ...typography.meta, fontVariant: ['tabular-nums'] },
   clear: { marginLeft: 'auto', minHeight: 48, justifyContent: 'center' },
@@ -271,21 +271,21 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   triggerOn: { backgroundColor: colors.navy, borderColor: colors.navy },
-  triggerLabel: { color: colors.navy, fontFamily: font.bold, fontSize: typography.secondary.fontSize },
+  triggerLabel: { color: colors.navy, fontFamily: font.semibold, fontSize: typography.secondary.fontSize },
   triggerLabelOn: { color: colors.onDark },
   badge: {
     minWidth: 22,
     paddingHorizontal: 6,
     paddingVertical: 1,
     borderRadius: radius.pill,
-    backgroundColor: colors.accent,
+    backgroundColor: colors.accentOnDark,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  badgeText: { fontVariant: ['tabular-nums'], color: colors.onAccent, fontFamily: font.bold, fontSize: typography.meta.fontSize },
-  strip: { minWidth: 0, marginLeft: -12 },
+  badgeText: { fontVariant: ['tabular-nums'], color: colors.onAccentOnDark, fontFamily: font.semibold, fontSize: typography.meta.fontSize },
+  strip: { minWidth: 0 },
   edge: { position: 'absolute', top: 0, bottom: 0, width: 12 },
-  stripBody: { paddingHorizontal: 12, paddingRight: 28, gap: 8, alignItems: 'center' },
+  stripBody: { gap: 8, alignItems: 'center' },
   chip: { flexDirection: 'row', alignItems: 'center', minHeight: 48 },
   chipFill: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, borderRadius: radius.pill, backgroundColor: colors.navySoft },
   chipActive: { backgroundColor: colors.navy },
@@ -303,9 +303,9 @@ const styles = StyleSheet.create({
   },
   cardColumn: { backgroundColor: colors.white },
   cardSheet: { backgroundColor: colors.surface },
-  cardOn: { backgroundColor: colors.navigationSelected, borderColor: colors.brandGlow },
-  select: { flexDirection: 'row', gap: 10, alignItems: 'center', minHeight: 48, paddingHorizontal: 12, paddingVertical: 10 },
-  small: { minWidth: 48, gap: 6, paddingHorizontal: 12, paddingVertical: 10 },
+  cardOn: { backgroundColor: colors.navigationSelected, borderColor: colors.accent },
+  select: { flexDirection: 'row', gap: 8, alignItems: 'center', minHeight: 48, paddingHorizontal: 12, paddingVertical: 12 },
+  small: { minWidth: 48, gap: 8, paddingHorizontal: 12, paddingVertical: 12 },
   withReset: { paddingRight: 0 },
   reset: { minHeight: 48, width: 48, alignItems: 'center', justifyContent: 'center' },
   resetCompact: { width: 48, height: 48 },
@@ -314,11 +314,11 @@ const styles = StyleSheet.create({
   resetCircle: { width: 28, height: 28, borderRadius: radius.pill, backgroundColor: colors.white, alignItems: 'center', justifyContent: 'center' },
   caption: { color: colors.muted, fontFamily: font.medium, ...typography.meta },
   value: { fontVariant: ['tabular-nums'], color: colors.navy, fontFamily: font.semibold, ...typography.secondary },
-  heading: { color: colors.navy, fontFamily: font.bold, ...typography.section, marginTop: 6 },
+  heading: { color: colors.navy, fontFamily: font.semibold, ...typography.section, marginTop: 6 },
   shortcutChip: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 8,
     minHeight: 48,
     paddingHorizontal: 12,
     borderRadius: radius.pill,
@@ -332,16 +332,16 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     minHeight: 48,
     paddingHorizontal: 12,
-    gap: 10,
+    gap: 8,
     backgroundColor: colors.white,
     borderWidth: 1,
     borderColor: colors.line,
     borderRadius: radius.md,
   },
-  shortcutCardOn: { backgroundColor: colors.navigationSelected, borderColor: colors.brandGlow },
+  shortcutCardOn: { backgroundColor: colors.navigationSelected, borderColor: colors.accent },
   shortcutLabel: { color: colors.body, fontFamily: font.medium, fontSize: typography.label.fontSize },
-  bold: { fontVariant: ['tabular-nums'], color: colors.navy, fontFamily: font.bold, fontSize: typography.label.fontSize },
-  total: { color: colors.navy, fontFamily: font.bold, fontSize: typography.label.fontSize, fontVariant: ['tabular-nums'] },
+  bold: { fontVariant: ['tabular-nums'], color: colors.navy, fontFamily: font.semibold, fontSize: typography.label.fontSize },
+  total: { color: colors.navy, fontFamily: font.semibold, fontSize: typography.label.fontSize, fontVariant: ['tabular-nums'] },
   pressed: { opacity: 0.65 },
   footer: { flexDirection: 'row', gap: 8, paddingHorizontal: 4 },
   stacked: { flexDirection: 'column' },

@@ -1,5 +1,19 @@
-import { memo, useEffect, useRef, useState, type ReactNode } from 'react'
-import { Animated, Easing, Pressable, StyleSheet, Text, useWindowDimensions, View, type GestureResponderEvent } from 'react-native'
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native'
+import { Gesture, GestureDetector } from 'react-native-gesture-handler'
+import Animated, {
+  cancelAnimation,
+  Easing,
+  Extrapolation,
+  interpolate,
+  withDelay,
+  withSequence,
+  withSpring,
+  withTiming,
+  useAnimatedStyle,
+  useSharedValue,
+} from 'react-native-reanimated'
+import { scheduleOnRN } from 'react-native-worklets'
 import * as Haptics from 'expo-haptics'
 import { BadgeCheck, Star, StarOff, UserRound } from 'lucide-react-native'
 import { identificationFieldsOf, identificationOf, upper, type Evaluation, type IdentificationFieldDef } from '../api/types'
@@ -10,9 +24,19 @@ import { colors, font, listSurface, radius, typography } from '../theme'
 const ARM_RATIO = 0.38
 /** Espaço reservado ao ícone antes de ele passar a acompanhar a borda do card. */
 const ICON_ZONE = 84
-const FLING_VELOCITY = 0.9
+const FLING_VELOCITY_PX = 900
 const FLING_MIN = 56
 const FALLBACK_WIDTH = 360
+const EASE_OUT = Easing.bezier(0.23, 1, 0.32, 1)
+const SETTLE_SPRING = { duration: 360, dampingRatio: 0.85, overshootClamping: true }
+
+function fireSelectionHaptic() {
+  void Haptics.selectionAsync().catch(() => undefined)
+}
+
+function fireCommitHaptic() {
+  void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => undefined)
+}
 
 function isBed(field: IdentificationFieldDef): boolean {
   return field.key.toLowerCase().includes('leito') || (field.label ?? '').toLowerCase().includes('leito')
@@ -128,45 +152,33 @@ export const HomeEvaluationCard = memo(function HomeEvaluationCard({
   selected = false,
 }: CardProps) {
   const textScale = Math.max(1, useWindowDimensions().fontScale)
-  const [x] = useState(() => new Animated.Value(0))
-  const [armed] = useState(() => new Animated.Value(0))
-  const [swiping, setSwiping] = useState(false)
-  const [width, setWidth] = useState(FALLBACK_WIDTH)
-  const [cardId, setCardId] = useState(item.id)
+  const x = useSharedValue(0)
+  const armed = useSharedValue(0)
+  const armedFlag = useSharedValue(false)
+  const origin = useSharedValue(0)
+  const cardWidth = useSharedValue(FALLBACK_WIDTH)
+  const locked = useSharedValue(false)
   const canStar = swipeEnabled && Boolean(onStar)
   const canConfirm = swipeEnabled && Boolean(onConfirm) && item.status !== 'draft'
+  const canStarSV = useSharedValue(canStar)
+  const canConfirmSV = useSharedValue(canConfirm)
   const onPressRef = useRef(onPress)
-  const widthRef = useRef(FALLBACK_WIDTH)
-  const armedRef = useRef(false)
-  const origin = useRef(0)
-  const last = useRef(0)
-  const dragging = useRef(false)
-  const locked = useRef(false)
-  const onStarRef = useRef(onStar)
-  const onConfirmRef = useRef(onConfirm)
-  const canStarRef = useRef(canStar)
-  const canConfirmRef = useRef(canConfirm)
-  const touch = useRef({ x: 0, y: 0, t: 0, lastDx: 0, vx: 0 })
-  if (item.id !== cardId) {
-    setCardId(item.id)
-    setSwiping(false)
-  }
+
   useEffect(() => {
     onPressRef.current = onPress
-    onStarRef.current = onStar
-    onConfirmRef.current = onConfirm
-    canStarRef.current = canStar
-    canConfirmRef.current = canConfirm
-  }, [canConfirm, canStar, onConfirm, onPress, onStar])
+    canStarSV.set(canStar)
+    canConfirmSV.set(canConfirm)
+  }, [canConfirm, canConfirmSV, canStar, canStarSV, onPress])
+
   useEffect(() => {
-    locked.current = false
-    dragging.current = false
-    armedRef.current = false
-    origin.current = 0
-    last.current = 0
-    x.setValue(0)
-    armed.setValue(0)
-  }, [item.id, x, armed])
+    locked.set(false)
+    armedFlag.set(false)
+    origin.set(0)
+    cancelAnimation(x)
+    cancelAnimation(armed)
+    x.set(0)
+    armed.set(0)
+  }, [item.id, x, armed, armedFlag, locked, origin])
 
   const patient = item.patient_name?.trim() || null
   const form = upper(item.form?.name) || null
@@ -180,9 +192,9 @@ export const HomeEvaluationCard = memo(function HomeEvaluationCard({
   const starred = Boolean(item.starred)
   const confirmed = Boolean(item.confirmed)
   const reduceMotion = useReduceMotion()
-  const [pop] = useState(() => new Animated.Value(1))
-  const [spin] = useState(() => new Animated.Value(0))
-  const [burst] = useState(() => new Animated.Value(0))
+  const pop = useSharedValue(1)
+  const spin = useSharedValue(0)
+  const burst = useSharedValue(0)
   const prevMark = useRef({ id: item.id, starred, confirmed })
   const [burstTone, setBurstTone] = useState<'star' | 'confirm'>('star')
 
@@ -196,39 +208,55 @@ export const HomeEvaluationCard = memo(function HomeEvaluationCard({
     const marking = starChanged ? starred : confirmed
     setBurstTone(starChanged ? 'star' : 'confirm')
     if (reduceMotion) {
-      pop.setValue(1)
-      spin.setValue(0)
-      burst.setValue(0)
+      pop.set(1)
+      spin.set(0)
+      burst.set(0)
       return
     }
 
-    pop.setValue(marking ? 0.4 : 1)
-    spin.setValue(marking ? -1 : 0)
-    burst.setValue(0)
-    const run = marking
-      ? Animated.parallel([
-          Animated.sequence([
-            Animated.spring(pop, { toValue: 1.28, damping: 7, stiffness: 320, mass: 0.6, useNativeDriver: true }),
-            Animated.spring(pop, { toValue: 1, damping: 12, stiffness: 260, useNativeDriver: true }),
-          ]),
-          Animated.spring(spin, { toValue: 0, damping: 9, stiffness: 200, useNativeDriver: true }),
-          Animated.timing(burst, { toValue: 1, duration: 520, easing: Easing.out(Easing.cubic), useNativeDriver: true }),
-        ])
-      : Animated.sequence([
-          Animated.timing(pop, { toValue: 0.78, duration: 110, easing: Easing.out(Easing.quad), useNativeDriver: true }),
-          Animated.spring(pop, { toValue: 1, damping: 14, stiffness: 260, useNativeDriver: true }),
-        ])
-    const timer = setTimeout(() => run.start(), 240)
+    pop.set(marking ? 0.4 : 1)
+    spin.set(marking ? -1 : 0)
+    burst.set(0)
+    if (marking) {
+      pop.set(
+        withDelay(
+          240,
+          withSequence(
+            withSpring(1.28, { damping: 7, stiffness: 320, mass: 0.6 }),
+            withSpring(1, { damping: 12, stiffness: 260 }),
+          ),
+        ),
+      )
+      spin.set(withDelay(240, withSpring(0, { damping: 9, stiffness: 200 })))
+      burst.set(withDelay(240, withTiming(1, { duration: 520, easing: Easing.out(Easing.cubic) })))
+    } else {
+      pop.set(
+        withDelay(
+          240,
+          withSequence(
+            withTiming(0.78, { duration: 110, easing: Easing.out(Easing.quad) }),
+            withSpring(1, { damping: 14, stiffness: 260 }),
+          ),
+        ),
+      )
+    }
     return () => {
-      clearTimeout(timer)
-      run.stop()
+      cancelAnimation(pop)
+      cancelAnimation(spin)
+      cancelAnimation(burst)
     }
   }, [item.id, starred, confirmed, pop, spin, burst, reduceMotion])
 
-  const popScale = pop
-  const popRotate = spin.interpolate({ inputRange: [-1, 0], outputRange: ['-40deg', '0deg'] })
-  const burstScale = burst.interpolate({ inputRange: [0, 1], outputRange: [0.9, 1.6] })
-  const burstOpacity = burst.interpolate({ inputRange: [0, 0.15, 1], outputRange: [0, 0.9, 0] })
+  const popStyle = useAnimatedStyle(() => ({
+    transform: [
+      { scale: pop.get() },
+      { rotate: `${interpolate(spin.get(), [-1, 0], [-40, 0])}deg` },
+    ],
+  }))
+  const burstStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(burst.get(), [0, 0.15, 1], [0, 0.9, 0]),
+    transform: [{ scale: interpolate(burst.get(), [0, 1], [0.9, 1.6]) }],
+  }))
   const when = activityWhen(item.created_at)
   const bed = bedCode(item)
   const customFields = customIdentification(item)
@@ -253,74 +281,111 @@ export const HomeEvaluationCard = memo(function HomeEvaluationCard({
     .filter(Boolean)
     .join(', ')
 
-  function setArmed(next: boolean) {
-    if (armedRef.current === next) return
-    armedRef.current = next
-    if (next) void Haptics.selectionAsync().catch(() => undefined)
-    Animated.timing(armed, {
-      toValue: next ? 1 : 0,
-      duration: 140,
-      easing: Easing.out(Easing.quad),
-      useNativeDriver: true,
-    }).start()
-  }
+  const runAction = useCallback((kind: 'star' | 'confirm') => {
+    if (kind === 'star') onStar?.()
+    else onConfirm?.()
+    setTimeout(() => {
+      origin.set(0)
+      armedFlag.set(false)
+      armed.set(withTiming(0, { duration: 140, easing: EASE_OUT }))
+      x.set(
+        withSpring(0, SETTLE_SPRING, (finished) => {
+          if (finished) locked.set(false)
+        }),
+      )
+    }, 120)
+  }, [armed, armedFlag, locked, onConfirm, onStar, origin, x])
 
-  function settle(after?: () => void) {
-    origin.current = 0
-    last.current = 0
-    setArmed(false)
-    Animated.spring(x, {
-      toValue: 0,
-      damping: 22,
-      stiffness: 260,
-      mass: 0.9,
-      useNativeDriver: true,
-    }).start(() => {
-      locked.current = false
-      after?.()
-    })
-  }
+  const pan = useMemo(
+    () =>
+      Gesture.Pan()
+        .activeOffsetX([-14, 14])
+        .failOffsetY([-10, 10])
+        .onStart(() => {
+          'worklet'
+          if (locked.get()) return
+          cancelAnimation(x)
+          origin.set(x.get())
+        })
+        .onUpdate((event) => {
+          'worklet'
+          if (locked.get()) return
+          const full = cardWidth.get()
+          let next = origin.get() + event.translationX
+          if (!canStarSV.get() && next > 0) next = 0
+          if (!canConfirmSV.get() && next < 0) next = 0
+          next = Math.max(-full, Math.min(full, next))
+          x.set(next)
+          const isArmed = Math.abs(next) >= full * ARM_RATIO
+          if (isArmed !== armedFlag.get()) {
+            armedFlag.set(isArmed)
+            armed.set(withTiming(isArmed ? 1 : 0, { duration: 140, easing: EASE_OUT }))
+            if (isArmed) scheduleOnRN(fireSelectionHaptic)
+          }
+        })
+        .onEnd((event) => {
+          'worklet'
+          if (locked.get()) return
+          const value = x.get()
+          const full = cardWidth.get()
+          const arm = full * ARM_RATIO
+          const vx = event.velocityX
+          const commitStar = canStarSV.get() && value > 0 && (value >= arm || (vx > FLING_VELOCITY_PX && value > FLING_MIN))
+          const commitConfirm = canConfirmSV.get() && value < 0 && (value <= -arm || (vx < -FLING_VELOCITY_PX && value < -FLING_MIN))
+          if (commitStar || commitConfirm) {
+            locked.set(true)
+            const kind = commitStar ? 'star' : 'confirm'
+            const edge = commitStar ? full : -full
+            scheduleOnRN(fireCommitHaptic)
+            x.set(
+              withTiming(edge, { duration: 170, easing: EASE_OUT }, (finished) => {
+                if (finished) scheduleOnRN(runAction, kind)
+              }),
+            )
+            return
+          }
+          origin.set(0)
+          armedFlag.set(false)
+          armed.set(withTiming(0, { duration: 140, easing: EASE_OUT }))
+          x.set(withSpring(0, { ...SETTLE_SPRING, velocity: vx }))
+        }),
+    [armed, armedFlag, canConfirmSV, canStarSV, cardWidth, locked, origin, runAction, x],
+  )
 
-  function commit(kind: 'star' | 'confirm') {
-    if (locked.current) return
-    locked.current = true
-    const edge = kind === 'star' ? widthRef.current : -widthRef.current
-    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => undefined)
-    Animated.timing(x, {
-      toValue: edge,
-      duration: 170,
-      easing: Easing.out(Easing.cubic),
-      useNativeDriver: true,
-    }).start(() => {
-      if (kind === 'star') onStarRef.current?.()
-      else onConfirmRef.current?.()
-      setTimeout(() => settle(), 120)
-    })
-  }
-
-  function touchDelta(event: GestureResponderEvent) {
+  const cardSlideStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: x.get() }],
+  }))
+  const starLayerStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(x.get(), [0, 1], [0, 1], Extrapolation.CLAMP),
+  }))
+  const confirmLayerStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(x.get(), [-1, 0], [1, 0], Extrapolation.CLAMP),
+  }))
+  const armedStyle = useAnimatedStyle(() => ({
+    opacity: armed.get(),
+  }))
+  const starSlotStyle = useAnimatedStyle(() => {
+    const w = cardWidth.get()
+    const follow = Math.max(0, w - ICON_ZONE)
     return {
-      dx: event.nativeEvent.pageX - touch.current.x,
-      dy: event.nativeEvent.pageY - touch.current.y,
+      opacity: interpolate(x.get(), [0, 28, ICON_ZONE], [0, 0.4, 1], Extrapolation.CLAMP),
+      transform: [
+        { translateX: interpolate(x.get(), [0, ICON_ZONE, w], [0, 0, follow], Extrapolation.CLAMP) },
+        { scale: interpolate(armed.get(), [0, 1], [0.9, 1.14]) },
+      ],
     }
-  }
-
-  const follow = Math.max(0, width - ICON_ZONE)
-  const starLayer = x.interpolate({ inputRange: [0, 1], outputRange: [0, 1], extrapolate: 'clamp' })
-  const confirmLayer = x.interpolate({ inputRange: [-1, 0], outputRange: [1, 0], extrapolate: 'clamp' })
-  const starIconX = x.interpolate({
-    inputRange: [0, ICON_ZONE, width],
-    outputRange: [0, 0, follow],
-    extrapolate: 'clamp',
   })
-  const confirmIconX = x.interpolate({
-    inputRange: [-width, -ICON_ZONE, 0],
-    outputRange: [-follow, 0, 0],
-    extrapolate: 'clamp',
+  const confirmSlotStyle = useAnimatedStyle(() => {
+    const w = cardWidth.get()
+    const follow = Math.max(0, w - ICON_ZONE)
+    return {
+      opacity: interpolate(x.get(), [-ICON_ZONE, -28, 0], [1, 0.4, 0], Extrapolation.CLAMP),
+      transform: [
+        { translateX: interpolate(x.get(), [-w, -ICON_ZONE, 0], [-follow, 0, 0], Extrapolation.CLAMP) },
+        { scale: interpolate(armed.get(), [0, 1], [0.9, 1.14]) },
+      ],
+    }
   })
-  const starIconIn = x.interpolate({ inputRange: [0, 28, ICON_ZONE], outputRange: [0, 0.4, 1], extrapolate: 'clamp' })
-  const confirmIconIn = x.interpolate({ inputRange: [-ICON_ZONE, -28, 0], outputRange: [1, 0.4, 0], extrapolate: 'clamp' })
-  const iconScale = armed.interpolate({ inputRange: [0, 1], outputRange: [0.9, 1.14] })
   const StarGlyph = starred ? StarOff : Star
 
   const headline = attendance || title
@@ -383,7 +448,7 @@ export const HomeEvaluationCard = memo(function HomeEvaluationCard({
             {author ? (
               <View style={styles.author}>
                 <View accessible={false} style={styles.authorMark}>
-                  <UserRound color={colors.navy} size={16} strokeWidth={2.2} />
+                  <UserRound color={colors.navy} size={16} strokeWidth={1.5} />
                 </View>
                 <Text numberOfLines={1} style={styles.authorName}>{author}</Text>
               </View>
@@ -398,12 +463,12 @@ export const HomeEvaluationCard = memo(function HomeEvaluationCard({
           <Text accessibilityLabel={`Avaliação número ${item.id}`} style={styles.evaluationId}>#{item.id}</Text>
           {confirmed && !draft ? (
             <View accessible accessibilityLabel="Avaliação confirmada" style={styles.confirmTag}>
-              <BadgeCheck color={colors.ok} size={18} strokeWidth={2.2} />
+              <BadgeCheck color={colors.ok} size={18} strokeWidth={1.5} />
             </View>
           ) : null}
           {starred ? (
-            <Animated.View style={[styles.statusMark, { transform: [{ scale: popScale }, { rotate: popRotate }] }]}>
-              {burstTone === 'star' ? <Animated.View pointerEvents="none" style={[styles.burst, { opacity: burstOpacity, transform: [{ scale: burstScale }] }]} /> : null}
+            <Animated.View style={[styles.statusMark, popStyle]}>
+              {burstTone === 'star' ? <Animated.View pointerEvents="none" style={[styles.burst, burstStyle]} /> : null}
               <Star color={colors.gold} fill={colors.gold} size={14} strokeWidth={2.15} />
             </Animated.View>
           ) : null}
@@ -437,112 +502,45 @@ export const HomeEvaluationCard = memo(function HomeEvaluationCard({
         style={[styles.shell, styles.cardFill]}
         onLayout={(event) => {
           const next = Math.round(event.nativeEvent.layout.width)
-          if (next > 0 && next !== widthRef.current) {
-            widthRef.current = next
-            setWidth(next)
-          }
+          if (next > 0) cardWidth.set(next)
         }}
       >
-        {canStar && swiping ? (
-          <Animated.View pointerEvents="none" style={[styles.layer, styles.starBase, { opacity: starLayer }]}>
-            <Animated.View style={[StyleSheet.absoluteFill, styles.starStrong, { opacity: armed }]} />
-            <Animated.View style={[styles.actionSlot, { opacity: starIconIn, transform: [{ translateX: starIconX }, { scale: iconScale }] }]}>
-              <StarGlyph color={colors.onAccent} fill={starred ? 'transparent' : colors.onAccent} size={22} strokeWidth={2.2} />
+        {canStar ? (
+          <Animated.View pointerEvents="none" style={[styles.layer, styles.starBase, starLayerStyle]}>
+            <Animated.View style={[StyleSheet.absoluteFill, styles.starStrong, armedStyle]} />
+            <Animated.View style={[styles.actionSlot, starSlotStyle]}>
+              <StarGlyph color={colors.navy} fill={starred ? 'transparent' : colors.navy} size={22} strokeWidth={1.5} />
               <Text style={[styles.actionLabel, styles.actionLabelOnAccent]}>{starred ? 'Tirar estrela' : 'Estrela'}</Text>
             </Animated.View>
           </Animated.View>
         ) : null}
-        {canConfirm && swiping ? (
-          <Animated.View pointerEvents="none" style={[styles.layer, styles.confirmBase, { opacity: confirmLayer }]}>
-            <Animated.View style={[StyleSheet.absoluteFill, styles.confirmStrong, { opacity: armed }]} />
-            <Animated.View style={[styles.actionSlot, { opacity: confirmIconIn, transform: [{ translateX: confirmIconX }, { scale: iconScale }] }]}>
-              <BadgeCheck color={colors.white} size={22} strokeWidth={2.2} />
+        {canConfirm ? (
+          <Animated.View pointerEvents="none" style={[styles.layer, styles.confirmBase, confirmLayerStyle]}>
+            <Animated.View style={[StyleSheet.absoluteFill, styles.confirmStrong, armedStyle]} />
+            <Animated.View style={[styles.actionSlot, confirmSlotStyle]}>
+              <BadgeCheck color={colors.white} size={22} strokeWidth={1.5} />
               <Text style={styles.actionLabel}>{confirmed ? 'Desfazer' : 'Confirmar'}</Text>
             </Animated.View>
           </Animated.View>
         ) : null}
 
-        <Animated.View
-          style={[styles.cardFill, { transform: [{ translateX: x }] }]}
-          onTouchStart={(event) => {
-            touch.current.x = event.nativeEvent.pageX
-            touch.current.y = event.nativeEvent.pageY
-            touch.current.t = Date.now()
-            touch.current.lastDx = 0
-            touch.current.vx = 0
-          }}
-          onStartShouldSetResponder={() => false}
-          onMoveShouldSetResponder={(event) => {
-            if (locked.current) return false
-            const { dx, dy } = touchDelta(event)
-            const horizontal = Math.abs(dx) > 14 && Math.abs(dx) > Math.abs(dy) * 1.8
-            if (!horizontal) return false
-            if (dx > 0 && !canStarRef.current) return false
-            if (dx < 0 && !canConfirmRef.current) return false
-            return true
-          }}
-          onResponderTerminationRequest={() => !dragging.current}
-          onResponderGrant={() => {
-            dragging.current = true
-            setSwiping(true)
-            x.stopAnimation((value) => {
-              const current = typeof value === 'number' ? value : last.current
-              origin.current = current
-              last.current = current
-            })
-          }}
-          onResponderMove={(event) => {
-            if (locked.current) return
-            const { dx } = touchDelta(event)
-            const now = Date.now()
-            const dt = Math.max(now - touch.current.t, 1)
-            touch.current.vx = (dx - touch.current.lastDx) / dt
-            touch.current.lastDx = dx
-            touch.current.t = now
-            const full = widthRef.current
-            let next = origin.current + dx
-            if (!canStarRef.current && next > 0) next = 0
-            if (!canConfirmRef.current && next < 0) next = 0
-            next = Math.max(-full, Math.min(full, next))
-            last.current = next
-            x.setValue(next)
-            setArmed(Math.abs(next) >= full * ARM_RATIO)
-          }}
-          onResponderRelease={() => {
-            dragging.current = false
-            if (locked.current) return
-            const value = last.current
-            const arm = widthRef.current * ARM_RATIO
-            const vx = touch.current.vx
-            if (canStarRef.current && value > 0 && (value >= arm || (vx > FLING_VELOCITY && value > FLING_MIN))) {
-              commit('star')
-              return
-            }
-            if (canConfirmRef.current && value < 0 && (value <= -arm || (vx < -FLING_VELOCITY && value < -FLING_MIN))) {
-              commit('confirm')
-              return
-            }
-            settle()
-          }}
-          onResponderTerminate={() => {
-            dragging.current = false
-            if (!locked.current) settle()
-          }}
-        >
-          <Pressable
-            accessibilityHint="Abre a avaliação. Deslize para a direita para estrela, para a esquerda para confirmar"
-            accessibilityLabel={a11yLabel}
-            accessibilityRole="button"
-            accessibilityState={{ selected }}
-            style={({ pressed }) => [styles.card, styles.cardFill, selected && styles.cardSelected, pressed && styles.cardPressed]}
-            onPress={() => {
-              if (dragging.current || locked.current || Math.abs(last.current) > 2) return
-              onPressRef.current()
-            }}
-          >
-            {body}
-          </Pressable>
-        </Animated.View>
+        <GestureDetector gesture={pan}>
+          <Animated.View style={[styles.cardFill, cardSlideStyle]}>
+            <Pressable
+              accessibilityHint="Abre a avaliação. Deslize para a direita para estrela, para a esquerda para confirmar"
+              accessibilityLabel={a11yLabel}
+              accessibilityRole="button"
+              accessibilityState={{ selected }}
+              style={({ pressed }) => [styles.card, styles.cardFill, selected && styles.cardSelected, pressed && styles.cardPressed]}
+              onPress={() => {
+                if (locked.get() || Math.abs(x.get()) > 2) return
+                onPressRef.current()
+              }}
+            >
+              {body}
+            </Pressable>
+          </Animated.View>
+        </GestureDetector>
       </View>
     </Wrap>
   )
@@ -567,24 +565,24 @@ const styles = StyleSheet.create({
   },
   starBase: { backgroundColor: colors.warnSoft, justifyContent: 'flex-start' },
   starStrong: { backgroundColor: colors.gold },
-  confirmBase: { backgroundColor: colors.ok, justifyContent: 'flex-end' },
-  confirmStrong: { backgroundColor: colors.ok },
+  confirmBase: { backgroundColor: colors.okStrong, justifyContent: 'flex-end' },
+  confirmStrong: { backgroundColor: colors.okStrong },
   actionSlot: {
     width: ICON_ZONE,
     alignItems: 'center',
     justifyContent: 'center',
     gap: 4,
   },
-  actionLabel: { color: colors.white, fontFamily: font.bold, fontSize: typography.micro.fontSize, letterSpacing: 0.1 },
-  actionLabelOnAccent: { color: colors.onAccent },
+  actionLabel: { color: colors.white, fontFamily: font.semibold, fontSize: typography.micro.fontSize, letterSpacing: 0.1 },
+  actionLabelOnAccent: { color: colors.navy },
   card: {
     ...listSurface,
     flexDirection: 'row',
     alignItems: 'flex-start',
-    gap: 10,
+    gap: 8,
     minHeight: 88,
     paddingVertical: 14,
-    paddingHorizontal: 14,
+    paddingHorizontal: 16,
   },
   cardFill: { flexGrow: 1, alignSelf: 'stretch' },
   cardPressed: { opacity: 0.92 },
@@ -598,11 +596,11 @@ const styles = StyleSheet.create({
     borderColor: colors.gold,
   },
   confirmTag: { width: 28, height: 28, marginHorizontal: 0, alignItems: 'center', justifyContent: 'center', borderRadius: radius.pill, backgroundColor: colors.okSoft },
-  trailingTop: { alignItems: 'flex-end', gap: 6 },
+  trailingTop: { alignItems: 'flex-end', gap: 8 },
   trailing: { alignSelf: 'stretch', alignItems: 'flex-end', justifyContent: 'space-between', paddingLeft: 2, paddingTop: 2 },
   time: { color: colors.muted, fontFamily: font.medium, ...typography.meta, fontVariant: ['tabular-nums'] },
   copy: { flexGrow: 1, flexShrink: 1, minWidth: 0 },
-  titleRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6 },
+  titleRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 },
   title: { flexShrink: 1, minWidth: 0, color: colors.navy, fontFamily: font.semibold, ...typography.itemTitle },
   titleSlot: { flexBasis: '100%' },
   bed: {
@@ -618,13 +616,13 @@ const styles = StyleSheet.create({
     paddingRight: 8,
     minHeight: 28,
   },
-  bedLabel: { flexShrink: 1, color: colors.muted, fontFamily: font.medium, ...typography.meta },
-  bedValue: { flexShrink: 1, color: colors.navy, fontFamily: font.semibold, ...typography.meta, fontVariant: ['tabular-nums'] },
+  bedLabel: { flexShrink: 1, color: colors.muted, fontFamily: font.medium, fontSize: typography.meta.fontSize },
+  bedValue: { flexShrink: 1, color: colors.navy, fontFamily: font.semibold, fontSize: typography.meta.fontSize, fontVariant: ['tabular-nums'] },
   statusMark: { width: 28, height: 28, borderRadius: radius.pill, backgroundColor: colors.warnSoft, alignItems: 'center', justifyContent: 'center' },
   titleMuted: { color: colors.body, fontFamily: font.semibold },
   draftTag: { minHeight: 28, justifyContent: 'center', paddingHorizontal: 9, borderRadius: radius.pill, backgroundColor: colors.warnSoft },
-  draftMark: { color: colors.warn, fontFamily: font.semibold, ...typography.meta },
-  marks: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6, marginTop: 4 },
+  draftMark: { color: colors.warn, fontFamily: font.semibold, fontSize: typography.meta.fontSize },
+  marks: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, marginTop: 4 },
   mark: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -636,8 +634,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
     minHeight: 28,
   },
-  markLabel: { flexShrink: 1, color: colors.muted, fontFamily: font.medium, ...typography.meta },
-  markValue: { flexShrink: 1, color: colors.navy, fontFamily: font.semibold, ...typography.meta, fontVariant: ['tabular-nums'] },
+  markLabel: { flexShrink: 1, color: colors.muted, fontFamily: font.medium, fontSize: typography.meta.fontSize },
+  markValue: { flexShrink: 1, color: colors.navy, fontFamily: font.semibold, fontSize: typography.meta.fontSize, fontVariant: ['tabular-nums'] },
   subject: { marginTop: 8 },
   meta: { color: colors.muted, fontFamily: font.medium, ...typography.secondary, marginTop: 2 },
   formFoot: { color: colors.muted, fontFamily: font.regular, ...typography.meta, marginTop: 5 },
@@ -647,10 +645,9 @@ const styles = StyleSheet.create({
   customFieldValue: { color: colors.ink, fontFamily: font.semibold, ...typography.label },
   formIdentity: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', columnGap: 8, rowGap: 4 },
   formIdentityName: { flexGrow: 1, flexShrink: 1, flexBasis: 160 },
-  evaluationId: { color: colors.muted, fontFamily: font.semibold, ...typography.meta, fontVariant: ['tabular-nums'], marginLeft: 'auto' },
+  evaluationId: { color: colors.muted, fontFamily: font.semibold, fontSize: typography.meta.fontSize, fontVariant: ['tabular-nums'], marginLeft: 'auto' },
   footer: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', columnGap: 8, rowGap: 6, marginTop: 'auto', paddingTop: 8, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.lineSoft },
-  author: { flexDirection: 'row', alignItems: 'center', gap: 6, maxWidth: '100%', minHeight: 28, paddingRight: 8, paddingLeft: 2, borderRadius: radius.pill, backgroundColor: colors.white },
+  author: { flexDirection: 'row', alignItems: 'center', gap: 8, maxWidth: '100%', minHeight: 28, paddingRight: 8, paddingLeft: 2, borderRadius: radius.pill, backgroundColor: colors.white },
   authorMark: { width: 28, height: 28, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.navySoft },
-  authorInitials: { color: colors.white, fontFamily: font.bold, fontSize: 11, lineHeight: 14 },
   authorName: { flexShrink: 1, color: colors.ink, fontFamily: font.semibold, ...typography.meta },
 })

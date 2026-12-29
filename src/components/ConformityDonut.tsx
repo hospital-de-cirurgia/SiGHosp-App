@@ -1,12 +1,11 @@
 import { StyleSheet, Text, View } from 'react-native'
 import Svg, { Circle } from 'react-native-svg'
 import { formatRate, type Tally } from '../api/dashboards'
-import { colors, font } from '../theme'
+import { colors, font, typography } from '../theme'
 
 const SIZE = 112
 const STROKE = 14
 /** Bege do BI legado para “Não se aplica” (não usar `warn` de texto). */
-const NA_RING = '#c9a227'
 
 type Props = { tally: Tally; compact?: boolean }
 
@@ -20,7 +19,7 @@ export function ConformityDonut({ tally, compact = false }: Props) {
   const parts = total
     ? [
         { value: tally.yes, color: colors.ok },
-        { value: tally.na, color: NA_RING },
+        { value: tally.na, color: colors.naRing },
         { value: tally.no, color: colors.danger },
       ]
     : []
@@ -66,7 +65,7 @@ export function ConformityDonut({ tally, compact = false }: Props) {
 const styles = StyleSheet.create({
   wrap: { alignItems: 'center', justifyContent: 'center' },
   center: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center' },
-  rate: { color: colors.ink, fontFamily: font.extrabold, fontSize: 18, letterSpacing: -0.4 },
+  rate: { color: colors.ink, fontFamily: font.semibold, fontSize: 18, letterSpacing: -0.4 },
   rateCompact: { fontSize: 15 },
-  caption: { color: colors.muted, fontFamily: font.medium, fontSize: 10, marginTop: -1 },
+  caption: { color: colors.muted, fontFamily: font.medium, fontSize: typography.micro.fontSize, marginTop: -1 },
 })

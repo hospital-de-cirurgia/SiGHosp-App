@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react'
 import { StyleSheet, View } from 'react-native'
 import { ValidationFeedback } from './ValidationFeedback'
+import { shadowStrong } from '../theme'
 
 let message: string | null = null
 let timer: ReturnType<typeof setTimeout> | undefined
@@ -35,5 +36,5 @@ export function EvaluationSavedNotice() {
 }
 
 const styles = StyleSheet.create({
-  position: { position: 'absolute', bottom: 112, left: 16, right: 16, maxWidth: 560, alignSelf: 'center', zIndex: 20, elevation: 4 },
+  position: { position: 'absolute', bottom: 112, left: 16, right: 16, maxWidth: 560, alignSelf: 'center', zIndex: 20, ...shadowStrong },
 })

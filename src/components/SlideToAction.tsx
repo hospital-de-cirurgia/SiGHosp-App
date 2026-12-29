@@ -1,19 +1,32 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
-  Animated,
-  Easing,
   StyleSheet,
   Text,
   View,
-  type GestureResponderEvent,
   type LayoutChangeEvent,
   type StyleProp,
   type ViewStyle,
 } from 'react-native'
+import { Gesture, GestureDetector } from 'react-native-gesture-handler'
+import Animated, {
+  cancelAnimation,
+  Easing,
+  Extrapolation,
+  interpolate,
+  withDelay,
+  withRepeat,
+  withSequence,
+  withSpring,
+  withTiming,
+  useAnimatedStyle,
+  useSharedValue,
+} from 'react-native-reanimated'
+import { scheduleOnRN } from 'react-native-worklets'
 import { ChevronRight } from 'lucide-react-native'
 import { tap } from './answer'
 import { LoadingDots } from './LoadingDots'
-import { colors, font, motion, typography } from '../theme'
+import { useReduceMotion } from './motion'
+import { colors, font, shadowSoft, shadowStrong, typography } from '../theme'
 
 type Props = {
   label?: string
@@ -30,6 +43,9 @@ const PAD = 5
 const THUMB = HEIGHT - PAD * 2
 const THRESHOLD = 0.88
 const SHINE = 90
+const FLING_VELOCITY_PX = 800
+const EASE_OUT = Easing.bezier(0.23, 1, 0.32, 1)
+const SETTLE_SPRING = { duration: 360, dampingRatio: 0.8, overshootClamping: false }
 
 export function SlideToAction({
   label = 'Deslize para confirmar',
@@ -40,74 +56,161 @@ export function SlideToAction({
   style,
   onConfirm,
 }: Props) {
-  const [width, setWidth] = useState(0)
+  const reduceMotion = useReduceMotion()
   const [labelWidth, setLabelWidth] = useState(0)
-  const max = Math.max(width - THUMB - PAD * 2, 0)
-  const [x] = useState(() => new Animated.Value(0))
-  const [shine] = useState(() => new Animated.Value(0))
-  const armed = useRef(false)
-  const locked = useRef(false)
-  const start = useRef(0)
-  const maxRef = useRef(0)
-  const blocked = useRef(false)
-  const onConfirmRef = useRef(onConfirm)
-  const touchX = useRef(0)
-  const lastDx = useRef(0)
-  const lastT = useRef(0)
-  const vx = useRef(0)
+  const x = useSharedValue(0)
+  const startX = useSharedValue(0)
+  const maxTrack = useSharedValue(0)
+  const armed = useSharedValue(false)
+  const locked = useSharedValue(false)
+  const blocked = useSharedValue(Boolean(disabled || loading))
+  const shine = useSharedValue(0)
+  const labelW = useSharedValue(0)
+
   useEffect(() => {
-    maxRef.current = max
-    blocked.current = Boolean(disabled || loading)
-    onConfirmRef.current = onConfirm
-  }, [disabled, loading, max, onConfirm])
+    blocked.set(Boolean(disabled || loading))
+  }, [blocked, disabled, loading])
 
-  function home() {
-    locked.current = false
-    armed.current = false
-    Animated.spring(x, { toValue: 0, speed: 20, bounciness: 7, useNativeDriver: false }).start()
-  }
+  const settleHome = useCallback((velocity = 0) => {
+    locked.set(false)
+    armed.set(false)
+    if (reduceMotion) {
+      x.set(0)
+      return
+    }
+    x.set(withSpring(0, { ...SETTLE_SPRING, velocity }))
+  }, [armed, locked, reduceMotion, x])
 
-  function finish() {
-    locked.current = true
-    Animated.timing(x, { toValue: maxRef.current, duration: 160, easing: Easing.out(Easing.cubic), useNativeDriver: false }).start(() => {
-      tap(true)
-      void Promise.resolve(onConfirmRef.current()).catch(() => home())
-    })
-  }
+  const handleConfirm = useCallback(() => {
+    tap(true)
+    void Promise.resolve(onConfirm()).catch(() => settleHome(0))
+  }, [onConfirm, settleHome])
+
+  const finishSlide = useCallback(() => {
+    locked.set(true)
+    const target = maxTrack.get()
+    if (reduceMotion) {
+      x.set(target)
+      handleConfirm()
+      return
+    }
+    x.set(
+      withTiming(target, { duration: 160, easing: EASE_OUT }, (finished) => {
+        if (finished) scheduleOnRN(handleConfirm)
+      }),
+    )
+  }, [handleConfirm, locked, maxTrack, reduceMotion, x])
 
   useEffect(() => {
     if (loading) {
-      locked.current = true
-      x.setValue(maxRef.current)
+      locked.set(true)
+      x.set(maxTrack.get())
       return
     }
-    locked.current = false
-    armed.current = false
-    Animated.spring(x, { toValue: 0, speed: 20, bounciness: 7, useNativeDriver: false }).start()
-  }, [loading, resetKey, x])
+    settleHome(0)
+  }, [loading, locked, maxTrack, resetKey, settleHome, x])
 
   useEffect(() => {
-    if (disabled || loading || !labelWidth) return
-    shine.setValue(0)
-    const loop = Animated.loop(
-      Animated.sequence([
-        Animated.timing(shine, { toValue: 1, duration: 2200, easing: Easing.inOut(Easing.ease), useNativeDriver: motion.native }),
-        Animated.delay(500),
-      ]),
+    labelW.set(labelWidth)
+    if (disabled || loading || !labelWidth || reduceMotion) {
+      cancelAnimation(shine)
+      shine.set(0)
+      return
+    }
+    shine.set(0)
+    shine.set(
+      withRepeat(
+        withSequence(
+          withTiming(1, { duration: 2200, easing: Easing.inOut(Easing.ease) }),
+          withDelay(500, withTiming(0, { duration: 0 })),
+        ),
+        -1,
+      ),
     )
-    loop.start()
-    return () => loop.stop()
-  }, [disabled, loading, labelWidth, shine])
+    return () => cancelAnimation(shine)
+  }, [disabled, loading, labelW, labelWidth, reduceMotion, shine])
 
-  function dragDx(event: GestureResponderEvent) {
-    return event.nativeEvent.pageX - touchX.current
-  }
+  const pan = useMemo(
+    () =>
+      Gesture.Pan()
+        .activeOffsetX([-3, 3])
+        .failOffsetY([-12, 12])
+        .onStart(() => {
+          'worklet'
+          if (blocked.get() || locked.get() || maxTrack.get() <= 0) return
+          cancelAnimation(x)
+          startX.set(x.get())
+          scheduleOnRN(tap, false)
+        })
+        .onUpdate((event) => {
+          'worklet'
+          if (blocked.get() || locked.get()) return
+          const limit = maxTrack.get()
+          if (limit <= 0) return
+          const next = Math.min(Math.max(startX.get() + event.translationX, 0), limit)
+          x.set(next)
+          const ratio = next / limit
+          if (ratio >= THRESHOLD && !armed.get()) {
+            armed.set(true)
+            scheduleOnRN(tap, false)
+          } else if (ratio < THRESHOLD - 0.1 && armed.get()) {
+            armed.set(false)
+          }
+        })
+        .onEnd((event) => {
+          'worklet'
+          if (blocked.get() || locked.get()) return
+          const limit = maxTrack.get()
+          if (limit <= 0) return
+          const ratio = x.get() / limit
+          if (ratio >= THRESHOLD || (event.velocityX > FLING_VELOCITY_PX && ratio > 0.5)) {
+            locked.set(true)
+            x.set(
+              withTiming(limit, { duration: 160, easing: EASE_OUT }, (finished) => {
+                if (finished) scheduleOnRN(handleConfirm)
+              }),
+            )
+          } else {
+            armed.set(false)
+            x.set(withSpring(0, { ...SETTLE_SPRING, velocity: event.velocityX }))
+          }
+        }),
+    [armed, blocked, handleConfirm, locked, maxTrack, startX, x],
+  )
 
-  const range = Math.max(max, 1)
-  const labelOpacity = x.interpolate({ inputRange: [0, range * 0.45], outputRange: [1, 0], extrapolate: 'clamp' })
-  const tint = x.interpolate({ inputRange: [0, range], outputRange: [0, 1], extrapolate: 'clamp' })
-  const shineX = shine.interpolate({ inputRange: [0, 1], outputRange: [-SHINE, labelWidth + SHINE] })
-  const shineInner = Animated.multiply(shineX, -1)
+  const tintStyle = useAnimatedStyle(() => {
+    const range = Math.max(maxTrack.get(), 1)
+    return {
+      opacity: interpolate(x.get(), [0, range], [0, 1], Extrapolation.CLAMP),
+    }
+  })
+
+  const labelWrapStyle = useAnimatedStyle(() => {
+    if (blocked.get() && locked.get()) return { opacity: 0 }
+    const range = Math.max(maxTrack.get(), 1)
+    return {
+      opacity: interpolate(x.get(), [0, range * 0.45], [1, 0], Extrapolation.CLAMP),
+    }
+  })
+
+  const shineOuterStyle = useAnimatedStyle(() => {
+    const span = labelW.get()
+    return {
+      transform: [{ translateX: interpolate(shine.get(), [0, 1], [-SHINE, span + SHINE]) }],
+    }
+  })
+
+  const shineInnerStyle = useAnimatedStyle(() => {
+    const span = labelW.get()
+    return {
+      width: span,
+      transform: [{ translateX: -interpolate(shine.get(), [0, 1], [-SHINE, span + SHINE]) }],
+    }
+  })
+
+  const thumbStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: x.get() }],
+  }))
 
   return (
     <View
@@ -118,69 +221,34 @@ export function SlideToAction({
       accessibilityState={{ disabled: Boolean(disabled || loading), busy: Boolean(loading) }}
       style={[styles.track, disabled && !loading && styles.disabled, style]}
       onAccessibilityAction={(event) => {
-        if (event.nativeEvent.actionName === 'activate' && !blocked.current && !locked.current) finish()
+        if (event.nativeEvent.actionName === 'activate' && !blocked.get() && !locked.get()) finishSlide()
       }}
-      onLayout={(event: LayoutChangeEvent) => setWidth(event.nativeEvent.layout.width)}
+      onLayout={(event: LayoutChangeEvent) => {
+        const nextMax = Math.max(event.nativeEvent.layout.width - THUMB - PAD * 2, 0)
+        maxTrack.set(nextMax)
+        if (loading) x.set(nextMax)
+      }}
     >
-      <Animated.View pointerEvents="none" style={[styles.tint, { opacity: tint }]} />
+      <Animated.View pointerEvents="none" style={[styles.tint, tintStyle]} />
 
-      <Animated.View pointerEvents="none" style={[styles.labelWrap, { opacity: loading ? 0 : labelOpacity }]}>
+      <Animated.View pointerEvents="none" style={[styles.labelWrap, labelWrapStyle]}>
         <View onLayout={(event) => setLabelWidth(event.nativeEvent.layout.width)}>
           <Text style={styles.label}>{label}</Text>
-          <Animated.View style={[styles.shineWindow, { transform: [{ translateX: shineX }] }]}>
-            <Animated.View style={{ width: labelWidth, transform: [{ translateX: shineInner }] }}>
-              <Text style={[styles.label, styles.labelShine]}>{label}</Text>
+          {!reduceMotion && !disabled && !loading ? (
+            <Animated.View style={[styles.shineWindow, shineOuterStyle]}>
+              <Animated.View style={shineInnerStyle}>
+                <Text style={[styles.label, styles.labelShine]}>{label}</Text>
+              </Animated.View>
             </Animated.View>
-          </Animated.View>
+          ) : null}
         </View>
       </Animated.View>
 
-      <Animated.View
-        style={[styles.thumb, { transform: [{ translateX: x }] }]}
-        onTouchStart={(event) => {
-          touchX.current = event.nativeEvent.pageX
-          lastDx.current = 0
-          lastT.current = Date.now()
-          vx.current = 0
-        }}
-        onStartShouldSetResponder={() => !blocked.current && !locked.current && maxRef.current > 0}
-        onMoveShouldSetResponder={(event) => !blocked.current && !locked.current && Math.abs(dragDx(event)) > 3}
-        onResponderTerminationRequest={() => false}
-        onResponderGrant={() => {
-          x.stopAnimation((value) => {
-            start.current = value
-          })
-          tap()
-        }}
-        onResponderMove={(event) => {
-          if (locked.current) return
-          const dx = dragDx(event)
-          const now = Date.now()
-          vx.current = (dx - lastDx.current) / Math.max(now - lastT.current, 1)
-          lastDx.current = dx
-          lastT.current = now
-          const next = Math.min(Math.max(start.current + dx, 0), maxRef.current)
-          x.setValue(next)
-          const ratio = maxRef.current ? next / maxRef.current : 0
-          if (ratio >= THRESHOLD && !armed.current) {
-            armed.current = true
-            tap()
-          } else if (ratio < THRESHOLD - 0.1) armed.current = false
-        }}
-        onResponderRelease={(event) => {
-          if (locked.current) return
-          const dx = dragDx(event)
-          const next = Math.min(Math.max(start.current + dx, 0), maxRef.current)
-          const ratio = maxRef.current ? next / maxRef.current : 0
-          if (ratio >= THRESHOLD || (vx.current > 0.8 && ratio > 0.5)) finish()
-          else home()
-        }}
-        onResponderTerminate={() => {
-          if (!locked.current) home()
-        }}
-      >
-        {loading ? <LoadingDots /> : <ChevronRight color={colors.navy} size={26} strokeWidth={2.5} />}
-      </Animated.View>
+      <GestureDetector gesture={pan}>
+        <Animated.View style={[styles.thumb, thumbStyle]}>
+          {loading ? <LoadingDots /> : <ChevronRight color={colors.navy} size={26} strokeWidth={2.5} />}
+        </Animated.View>
+      </GestureDetector>
     </View>
   )
 }
@@ -192,11 +260,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.navy,
     justifyContent: 'center',
     overflow: 'hidden',
-    shadowColor: colors.navy,
-    shadowOpacity: 0.22,
-    shadowRadius: 18,
-    shadowOffset: { width: 0, height: 10 },
-    elevation: 5,
+    ...shadowStrong,
   },
   disabled: { opacity: 0.5 },
   tint: { ...StyleSheet.absoluteFill, backgroundColor: colors.navyDeep },
@@ -226,10 +290,6 @@ const styles = StyleSheet.create({
     backgroundColor: colors.white,
     alignItems: 'center',
     justifyContent: 'center',
-    shadowColor: colors.navyDeep,
-    shadowOpacity: 0.28,
-    shadowRadius: 10,
-    shadowOffset: { width: 0, height: 4 },
-    elevation: 4,
+    ...shadowSoft,
   },
 })

@@ -175,12 +175,13 @@ export function DateRangeSheet({
         </Text>
 
         <View style={styles.monthRow}>
-          <Pressable accessibilityLabel="Mês anterior" hitSlop={8} style={styles.nav} onPress={() => setMonth(new Date(month.getFullYear(), month.getMonth() - 1, 1))}>
+          <Pressable accessibilityLabel="Mês anterior" accessibilityRole="button" hitSlop={8} style={styles.nav} onPress={() => setMonth(new Date(month.getFullYear(), month.getMonth() - 1, 1))}>
             <ChevronLeft color={colors.navy} size={18} strokeWidth={2.25} />
           </Pressable>
           <Text style={styles.month}>{monthLabel(month)}</Text>
           <Pressable
             accessibilityLabel="Próximo mês"
+            accessibilityRole="button"
             disabled={nextDisabled}
             hitSlop={8}
             style={[styles.nav, nextDisabled && styles.off]}
@@ -250,6 +251,8 @@ const styles = StyleSheet.create({
   wrap: { paddingHorizontal: 8, paddingBottom: 4 },
   presets: { gap: 6, paddingBottom: 12, paddingHorizontal: 2 },
   preset: {
+    minHeight: 40,
+    justifyContent: 'center',
     paddingHorizontal: 12,
     paddingVertical: 8,
     borderRadius: radius.pill,
@@ -257,25 +260,25 @@ const styles = StyleSheet.create({
   },
   presetOn: { backgroundColor: colors.navy },
   presetLabel: { color: colors.body, fontFamily: font.semibold, fontSize: typography.meta.fontSize },
-  presetLabelOn: { color: colors.white, fontFamily: font.bold },
+  presetLabelOn: { color: colors.white, fontFamily: font.semibold },
   hint: { color: colors.muted, fontFamily: font.medium, fontSize: typography.meta.fontSize, marginBottom: 10, marginLeft: 2 },
   monthRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 },
-  nav: { width: 36, height: 36, borderRadius: 12, backgroundColor: colors.fill, alignItems: 'center', justifyContent: 'center' },
+  nav: { width: 36, height: 36, borderRadius: radius.md, backgroundColor: colors.fill, alignItems: 'center', justifyContent: 'center' },
   off: { opacity: 0.3 },
-  month: { color: colors.ink, fontFamily: font.display, fontSize: typography.itemTitle.fontSize },
+  month: { color: colors.ink, fontFamily: font.semibold, fontSize: typography.itemTitle.fontSize },
   grid: { flexDirection: 'row', flexWrap: 'wrap' },
-  weekday: { width: `${100 / 7}%`, textAlign: 'center', color: colors.muted, fontFamily: font.bold, fontSize: typography.micro.fontSize, paddingVertical: 8 },
+  weekday: { width: `${100 / 7}%`, textAlign: 'center', color: colors.muted, fontFamily: font.semibold, fontSize: typography.micro.fontSize, paddingVertical: 8 },
   cell: { width: `${100 / 7}%`, height: 44, alignItems: 'center', justifyContent: 'center' },
   band: { position: 'absolute', left: 0, right: 0, top: 5, bottom: 5, backgroundColor: colors.navySoft },
   bandStart: { left: '50%' },
   bandEnd: { right: '50%' },
-  day: { width: 38, height: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center' },
+  day: { width: 38, height: 38, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center' },
   dayToday: { borderWidth: 1.5, borderColor: colors.navy },
   dayOn: { backgroundColor: colors.navy },
   dayText: { color: colors.ink, fontFamily: font.semibold, fontSize: 14 },
-  dayInside: { color: colors.navy, fontFamily: font.bold },
-  dayTextOn: { color: colors.white, fontFamily: font.bold },
-  today: { color: colors.navy, fontFamily: font.extrabold },
+  dayInside: { color: colors.navy, fontFamily: font.semibold },
+  dayTextOn: { color: colors.white, fontFamily: font.semibold },
+  today: { color: colors.navy, fontFamily: font.semibold },
   future: { color: colors.line },
   apply: { marginTop: 16 },
   pressed: { opacity: 0.85 },

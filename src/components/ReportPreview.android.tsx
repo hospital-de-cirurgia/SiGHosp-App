@@ -1,14 +1,16 @@
 import { useState } from 'react'
 import { ActivityIndicator, Modal, UIManager, Pressable, StyleSheet, Text, View } from 'react-native'
-import { ArrowLeft, FileText, Share2, ScanLine } from 'lucide-react-native'
+import { FileText, Share2, ScanLine } from 'lucide-react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import * as Sharing from 'expo-sharing'
-import { colors, font, typography } from '../theme'
-import { PrimaryButton } from './ui'
+import { colors, font, radius, typography } from '../theme'
+import { useReduceMotion } from './motion'
+import { BackButton, PrimaryButton } from './ui'
 import type { ReportPreviewProps } from './ReportPreview'
 
 export function ReportPreview({ source, title, period, orientation = 'landscape', onClose }: ReportPreviewProps) {
   const insets = useSafeAreaInsets()
+  const reduceMotion = useReduceMotion()
   const [Viewer] = useState(() => {
     try {
       if (!UIManager.getViewManagerConfig('RNPDFPdfView')) return null
@@ -38,12 +40,10 @@ export function ReportPreview({ source, title, period, orientation = 'landscape'
   }
 
   return (
-    <Modal visible animationType="slide" onRequestClose={onClose} statusBarTranslucent>
+    <Modal visible animationType={reduceMotion ? 'none' : 'slide'} onRequestClose={onClose} statusBarTranslucent>
       <View style={[styles.screen, { paddingTop: insets.top, paddingBottom: insets.bottom }]}>
         <View style={styles.header}>
-          <Pressable accessibilityRole="button" accessibilityLabel="Voltar ao dashboard" onPress={onClose} style={({ pressed }) => [styles.back, pressed && styles.pressed]}>
-            <ArrowLeft color={colors.navy} size={22} />
-          </Pressable>
+          <BackButton accessibilityLabel="Voltar ao dashboard" onPress={onClose} />
           <View style={styles.heading}>
             <Text style={styles.title}>{title}</Text>
             <Text style={styles.subtitle}>{period}</Text>
@@ -91,21 +91,20 @@ export function ReportPreview({ source, title, period, orientation = 'landscape'
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.white },
   header: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: 20, paddingTop: 14, paddingBottom: 18 },
-  back: { width: 48, height: 48, borderRadius: 24, borderWidth: 1, borderColor: colors.line, backgroundColor: colors.white, alignItems: 'center', justifyContent: 'center' },
-  heading: { flex: 1 }, title: { fontFamily: font.bold, fontSize: typography.pageTitle.fontSize, color: colors.ink, letterSpacing: -0.4 }, subtitle: { fontFamily: font.regular, fontSize: typography.secondary.fontSize, color: colors.muted, marginTop: 4 },
+  heading: { flex: 1 }, title: { fontFamily: font.semibold, fontSize: typography.pageTitle.fontSize, color: colors.ink, letterSpacing: -0.4 }, subtitle: { fontFamily: font.regular, fontSize: typography.secondary.fontSize, color: colors.muted, marginTop: 4 },
   documentBar: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 10, paddingHorizontal: 20, paddingVertical: 12, backgroundColor: colors.surfaceRaised, borderTopWidth: 1, borderBottomWidth: 1, borderColor: colors.lineSoft },
   format: { flexDirection: 'row', alignItems: 'center', gap: 7 }, formatText: { fontFamily: font.semibold, color: colors.navy, fontSize: typography.label.fontSize },
   separator: { height: 12, width: 1, backgroundColor: colors.line, marginHorizontal: 3 },
   documentMeta: { fontFamily: font.medium, fontSize: typography.meta.fontSize, color: colors.muted },
   zoomHint: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   canvas: { flex: 1, backgroundColor: colors.fill, paddingHorizontal: 16, paddingVertical: 12 }, pdf: { flex: 1, backgroundColor: colors.fill },
-  message: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 16, padding: 24 }, messageTitle: { fontFamily: font.bold, fontSize: typography.pageTitle.fontSize, color: colors.ink, textAlign: 'center' },
-  messageIcon: { width: 72, height: 80, borderRadius: 16, backgroundColor: colors.white, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: colors.line },
+  message: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 16, padding: 24 }, messageTitle: { fontFamily: font.semibold, fontSize: typography.pageTitle.fontSize, color: colors.ink, textAlign: 'center' },
+  messageIcon: { width: 72, height: 80, borderRadius: radius.lg, backgroundColor: colors.white, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: colors.line },
   hint: { fontFamily: font.regular, fontSize: typography.meta.fontSize, color: colors.muted, textAlign: 'center' },
   footer: { paddingHorizontal: 20, paddingVertical: 14, gap: 12, borderTopWidth: 1, borderTopColor: colors.line },
   footerRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 18 },
   details: { minWidth: 64, gap: 2 }, pageLabel: { fontFamily: font.medium, fontSize: typography.meta.fontSize, color: colors.muted },
-  page: { fontFamily: font.bold, fontSize: typography.pageTitle.fontSize, color: colors.ink, fontVariant: ['tabular-nums'] }, pageTotal: { fontFamily: font.regular, fontSize: typography.secondary.fontSize, color: colors.muted },
-  share: { flexGrow: 1, flexBasis: 180, minHeight: 52, paddingHorizontal: 18, paddingVertical: 12, borderRadius: 16, backgroundColor: colors.navy, alignItems: 'center', justifyContent: 'center', flexDirection: 'row', gap: 10 }, shareText: { fontFamily: font.semibold, fontSize: typography.body.fontSize, color: colors.white, flexShrink: 1 },
+  page: { fontFamily: font.semibold, fontSize: typography.pageTitle.fontSize, color: colors.ink, fontVariant: ['tabular-nums'] }, pageTotal: { fontFamily: font.regular, fontSize: typography.secondary.fontSize, color: colors.muted },
+  share: { flexGrow: 1, flexBasis: 180, minHeight: 52, paddingHorizontal: 18, paddingVertical: 12, borderRadius: radius.sm, backgroundColor: colors.accent, alignItems: 'center', justifyContent: 'center', flexDirection: 'row', gap: 10 }, shareText: { fontFamily: font.semibold, fontSize: typography.body.fontSize, color: colors.white, flexShrink: 1 },
   disabled: { opacity: 0.45 }, pressed: { opacity: 0.75 }, error: { color: colors.danger, fontFamily: font.regular, textAlign: 'center' },
 })

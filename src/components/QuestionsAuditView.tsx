@@ -10,10 +10,9 @@ import { AuditBodySkeleton } from './DashboardLoading'
 import { PullRefreshControl } from './PullRefreshIndicator'
 import { EmptyState } from './ui'
 import { useLayout } from '../layout'
-import { colors, font, radius, shadowSoft, typography } from '../theme'
+import { colors, dashboardCardSurface, font, typography } from '../theme'
 
 const GRID_GAP = 12
-const NA_RING = '#c9a227'
 const TABULAR = { fontVariant: ['tabular-nums'] as const }
 
 type Props = {
@@ -107,7 +106,7 @@ const QuestionCard = memo(function QuestionCard({ question }: { question: AuditQ
           <ConformityDonut compact tally={question} />
           <View style={styles.legend}>
             <LegendRow color={colors.ok} label="Conforme" value={question.yes} total={question.yes + question.no + question.na} />
-            <LegendRow color={NA_RING} label="Não se aplica" value={question.na} total={question.yes + question.no + question.na} />
+            <LegendRow color={colors.naRing} label="Não se aplica" value={question.na} total={question.yes + question.no + question.na} />
             <LegendRow color={colors.danger} label="Não conforme" value={question.no} total={question.yes + question.no + question.na} />
           </View>
         </View>
@@ -145,23 +144,15 @@ const styles = StyleSheet.create({
   list: { paddingBottom: 28 },
   header: { gap: 16, paddingBottom: 4 },
   cell: { flex: 1, padding: GRID_GAP / 2 },
-  sectionTitle: { color: colors.ink, fontFamily: font.bold, fontSize: typography.section.fontSize, marginTop: 4 },
+  sectionTitle: { color: colors.ink, fontFamily: font.semibold, fontSize: typography.section.fontSize, marginTop: 4 },
   unitCard: {
-    backgroundColor: colors.surface,
-    borderRadius: radius.lg,
+    ...dashboardCardSurface,
     padding: 16,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.line,
-    ...shadowSoft,
   },
   qCard: {
-    backgroundColor: colors.surface,
-    borderRadius: radius.lg,
-    padding: 14,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.line,
+    ...dashboardCardSurface,
+    padding: 16,
     gap: 12,
-    ...shadowSoft,
   },
   qTitle: { color: colors.ink, fontFamily: font.semibold, ...typography.meta },
   qBody: { flexDirection: 'row', alignItems: 'center', gap: 12 },

@@ -2,11 +2,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { FlatList, LayoutAnimation, Platform, StyleSheet, View } from 'react-native'
 import { UpdatingStatus } from '../components/LoadingDots'
 import { EvaluationSavedNotice } from '../components/EvaluationSavedNotice'
-import { useFocusEffect, useNavigation, useRoute } from '@react-navigation/native'
+import { useFocusEffect, useNavigation, useRoute, useScrollToTop } from '@react-navigation/native'
 import type { RouteProp } from '@react-navigation/native'
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack'
 import { SafeAreaInsetsContext, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { AvaliacoesIcon, EstrelaIcon, FormularioIcon, LenteIcon, PeriodoIcon, RascunhosIcon, SetorIcon } from '../components/SighospIcons'
+import emptyCalendarSearch from '../../assets/animations/empty-calendar-search.json'
 import { loadCatalog } from '../api/catalog'
 import { prefetchEvaluation } from '../api/evaluationCache'
 import { toggleEvaluationConfirmation, toggleEvaluationStar } from '../api/evaluationMutations'
@@ -26,6 +27,7 @@ import { AlertBox, EmptyState, InPaneContext, PrimaryButton, SkeletonList, useSt
 import { BREAKPOINT_SPLIT, LayoutWidth, SPLIT_LIST_WIDTH, useLayout } from '../layout'
 import type { EvaluationParams, EvaluationsStack } from '../navigation/types'
 import { EvaluationScreen } from './EvaluationScreen'
+import { setDraftCount as publishDraftCount } from '../modules/entry'
 import { useReportCreateLead } from '../navigation/createLead'
 import { useModuleDockPadding } from '../navigation/moduleDock'
 import { colors, motion, radius } from '../theme'
@@ -104,7 +106,6 @@ function rangeFor(period: Period, custom: Range | null): Range | null {
 export function EvaluationsScreen({ mode = 'saved' }: { mode?: EvaluationsMode }) {
   const layout = useLayout()
   const insets = useSafeAreaInsets()
-  const { leaveModule } = useAuth()
   const navigation = useNavigation<NativeStackNavigationProp<EvaluationsStack>>()
   const route = useRoute<RouteProp<EvaluationsStack, 'EvaluationsList'>>()
   const entry = route.params?.entry
@@ -162,7 +163,7 @@ export function EvaluationsScreen({ mode = 'saved' }: { mode?: EvaluationsMode }
   return (
     <View style={styles.workspace}>
       {split ? (
-        <ModuleHeader detail={headerDetail} detailTone={headerTone} title={mode === 'saved' ? 'Avaliações' : 'Rascunhos'} onSwitchModule={() => void leaveModule()} />
+        <ModuleHeader detail={headerDetail} detailTone={headerTone} title={mode === 'saved' ? 'Avaliações' : 'Rascunhos'} />
       ) : null}
       <View style={[styles.split, split && styles.splitWorkspace]}>
         <View
@@ -342,7 +343,7 @@ function EvaluationsList({
   onDetail?: (detail: string, tone: 'danger' | 'default') => void
 }) {
   const layout = useLayout()
-  const { leaveModule, user } = useAuth()
+  const { user } = useAuth()
   const canManage = can(user, PERMS.evaluationsManage)
   const paddingBottom = useModuleDockPadding()
   const { multiCol, frame } = findLayout(layout)
@@ -406,12 +407,15 @@ function EvaluationsList({
     clearAll(key === 'today' ? 'today' : 'all', key === 'starred' ? 'starred' : 'all')
   }
 
+  const listRef = useRef<FlatList<Evaluation>>(null)
+  useScrollToTop(listRef)
   const refreshCounts = useCallback(async () => {
     try {
       const body = await api<{ data: { today: number; drafts: number; starred: number } }>('/api/v1/formularios/evaluations/summary')
       setTodayCount(body.data.today)
       setDraftCount(body.data.drafts)
       setStarredCount(body.data.starred)
+      publishDraftCount(body.data.drafts)
     } catch {
       /* mantém o último valor conhecido */
     }
@@ -726,7 +730,7 @@ function EvaluationsList({
   return (
     <View style={styles.page}>
       <EvaluationSavedNotice />
-      {!embedded ? <ModuleHeader detail={headerDetail} detailTone={headerTone} title={title} onSwitchModule={() => void leaveModule()} /> : null}
+      {!embedded ? <ModuleHeader detail={headerDetail} detailTone={headerTone} title={title} /> : null}
       <View style={[styles.listFrame, embedded && styles.listFrameEmbedded]}>
         <ListFindShell rail={rail}>
         <ListResultBar
@@ -740,6 +744,7 @@ function EvaluationsList({
           </View>
         ) : null}
         <FlatList
+          ref={listRef}
           key={`evaluations-${columns}`}
           style={styles.list}
           contentContainerStyle={{ paddingBottom, paddingTop: 8, flexGrow: 1 }}
@@ -792,6 +797,7 @@ function EvaluationsList({
               <View style={[frame, styles.emptyFill]}>
                 <EmptyState
                   icon={starred ? EstrelaIcon : drafts ? RascunhosIcon : AvaliacoesIcon}
+                  lottie={!starred && !drafts ? emptyCalendarSearch : undefined}
                   message={starred ? 'Nenhuma avaliação com estrela' : confirmedOnly ? 'Nenhuma avaliação confirmada' : drafts ? 'Nenhum rascunho' : period === 'today' ? 'Nenhuma avaliação hoje' : 'Nenhuma avaliação neste período'}
                   hint={
                     starred

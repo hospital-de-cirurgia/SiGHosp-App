@@ -102,8 +102,8 @@ const styles = StyleSheet.create({
   dateCopy: { flex: 1, minWidth: 0, gap: 2 },
   dateLabel: { color: colors.muted, fontFamily: font.medium, ...typography.meta },
   dateValue: { color: colors.ink, fontFamily: font.semibold, ...typography.secondary },
-  datePlaceholder: { color: colors.navy, fontFamily: font.bold },
+  datePlaceholder: { color: colors.navy, fontFamily: font.semibold },
   clearDate: { minHeight: 40, flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-end', gap: 6, marginRight: 4, paddingHorizontal: 8, borderRadius: radius.sm },
   clearDatePressed: { backgroundColor: colors.fill },
-  clearDateText: { color: colors.muted, fontFamily: font.semibold, ...typography.meta },
+  clearDateText: { color: colors.muted, fontFamily: font.semibold, fontSize: typography.meta.fontSize },
 })

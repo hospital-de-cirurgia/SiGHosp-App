@@ -16,7 +16,7 @@ export function ValidationFeedback({ message, tone = 'info', action, compact = f
   const content = (
     <>
       <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-        <Icon color={tone === 'success' ? colors.ok : color} size={18} strokeWidth={2} />
+        <Icon color={tone === 'success' ? colors.okStrong : color} size={18} strokeWidth={2} />
       </View>
       <View style={styles.copy}>
         <Text style={[styles.message, { color }]}>{message}</Text>
@@ -52,6 +52,6 @@ const styles = StyleSheet.create({
   success: { backgroundColor: colors.okSoft },
   copy: { flex: 1, minWidth: 0, gap: 2 },
   message: { fontFamily: font.semibold, ...typography.meta },
-  action: { fontFamily: font.bold, ...typography.meta, textDecorationLine: 'underline' },
+  action: { fontFamily: font.semibold, fontSize: typography.meta.fontSize, textDecorationLine: 'underline' },
   dimmed: { opacity: 0.65 },
 })

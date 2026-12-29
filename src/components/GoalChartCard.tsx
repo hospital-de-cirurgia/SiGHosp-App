@@ -1,12 +1,13 @@
 import { memo, useEffect, useMemo, useState } from 'react'
-import { Animated, Easing, StyleSheet, Text, View } from 'react-native'
+import { StyleSheet, Text, View } from 'react-native'
+import Reanimated, { Easing, useAnimatedStyle, useSharedValue, withDelay, withTiming } from 'react-native-reanimated'
 import { formatRate, goalColor, goalTitle, type Goal, type GoalColor, type GoalSector } from '../api/dashboards'
 import { GoalGlyph } from '../goalIcons'
 import { plural } from '../api/types'
 import { DashedLine } from './DashedLine'
 import { GoalFlag } from './GoalFlag'
 import { useLayout } from '../layout'
-import { colors, font, goalCardSurface, motion } from '../theme'
+import { colors, font, goalCardSurface, motion, typography } from '../theme'
 
 const HEAD = 18
 const PLOT = 150
@@ -122,20 +123,24 @@ function ColumnChart({ sectors, color, reduceMotion }: { sectors: GoalSector[]; 
   )
 }
 
+const GROW_EASE = Easing.out(Easing.cubic)
+
 function Column({ sector, color, width, delay, reduceMotion }: { sector: GoalSector; color: GoalColor; width: number; delay: number; reduceMotion: boolean }) {
   const rate = sector.rate ?? 0
   const height = Math.max((rate / 100) * PLOT, 3)
-  const [grow] = useState(() => new Animated.Value(reduceMotion ? height : 0))
+  const progress = useSharedValue(reduceMotion ? 1 : 0)
   useEffect(() => {
     if (reduceMotion) {
-      grow.setValue(height)
+      progress.set(1)
       return
     }
-    grow.setValue(0)
-    const animation = Animated.timing(grow, { toValue: height, duration: motion.slow, delay, easing: Easing.out(Easing.cubic), useNativeDriver: false })
-    animation.start()
-    return () => animation.stop()
-  }, [delay, grow, height, reduceMotion])
+    progress.set(0)
+    progress.set(withDelay(delay, withTiming(1, { duration: motion.slow, easing: GROW_EASE })))
+  }, [delay, progress, reduceMotion])
+
+  const barStyle = useAnimatedStyle(() => ({
+    transform: [{ scaleY: progress.get() }],
+  }))
 
   return (
     <View
@@ -146,7 +151,7 @@ function Column({ sector, color, width, delay, reduceMotion }: { sector: GoalSec
       <Text adjustsFontSizeToFit minimumFontScale={0.7} numberOfLines={1} style={[styles.columnValue, { color: color.ink }]}>
         {formatRate(sector.rate)}
       </Text>
-      <Animated.View style={[styles.bar, { height: grow, backgroundColor: color.bar }]} />
+      <Reanimated.View style={[styles.bar, { height, backgroundColor: color.bar, transformOrigin: 'bottom' }, barStyle]} />
     </View>
   )
 }
@@ -161,24 +166,24 @@ const styles = StyleSheet.create({
   head: { flexDirection: 'row', alignItems: 'flex-start', gap: 12, marginBottom: 14 },
   badge: { width: 42, height: 42, alignItems: 'center', justifyContent: 'center' },
   copy: { flex: 1, minWidth: 0 },
-  title: { color: colors.ink, fontFamily: font.bold, fontSize: 15, lineHeight: 20 },
+  title: { color: colors.ink, fontFamily: font.semibold, fontSize: 15, lineHeight: 20 },
   meta: { color: colors.muted, fontFamily: font.medium, fontSize: 12, marginTop: 2 },
   side: { alignItems: 'flex-end', gap: 6, flexShrink: 0 },
   flagRow: { alignSelf: 'stretch', alignItems: 'flex-start', marginTop: -4, marginBottom: 12 },
-  value: { color: colors.ink, fontFamily: font.extrabold, fontSize: 22, lineHeight: 26, ...TABULAR },
+  value: { color: colors.ink, fontFamily: font.semibold, fontSize: 22, lineHeight: 26, ...TABULAR },
   stack: { gap: 16 },
   chart: { flexDirection: 'row', gap: AXIS_GAP },
   axis: { width: AXIS_WIDTH, height: HEAD + PLOT },
-  axisText: { position: 'absolute', right: 0, color: colors.muted, fontFamily: font.semibold, fontSize: 10, lineHeight: 14, ...TABULAR },
+  axisText: { position: 'absolute', right: 0, color: colors.muted, fontFamily: font.semibold, fontSize: typography.micro.fontSize, lineHeight: typography.micro.lineHeight, ...TABULAR },
   plotArea: { flex: 1, minWidth: 0 },
   gridLayer: { position: 'absolute', top: 0, left: 0, right: 0, height: HEAD + PLOT },
   gridLine: { position: 'absolute', left: 0, right: 0 },
   columns: { flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'center', gap: COLUMN_GAP, height: HEAD + PLOT },
   column: { alignItems: 'stretch', justifyContent: 'flex-end' },
-  columnValue: { textAlign: 'center', fontFamily: font.bold, fontSize: 11, lineHeight: 14, marginBottom: 3, ...TABULAR },
+  columnValue: { textAlign: 'center', fontFamily: font.semibold, fontSize: typography.micro.fontSize, lineHeight: typography.micro.lineHeight, marginBottom: 3, ...TABULAR },
   bar: { borderTopLeftRadius: 5, borderTopRightRadius: 5 },
   names: { flexDirection: 'row', justifyContent: 'center', gap: COLUMN_GAP, marginTop: 6 },
-  name: { color: colors.body, fontFamily: font.semibold, fontSize: 10, lineHeight: 12, textAlign: 'center', minHeight: 24 },
+  name: { color: colors.body, fontFamily: font.semibold, fontSize: typography.micro.fontSize, lineHeight: 13, textAlign: 'center', minHeight: 26 },
   empty: { color: colors.muted, fontFamily: font.medium, fontSize: 13 },
   foot: {
     color: colors.muted,

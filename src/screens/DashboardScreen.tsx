@@ -4,8 +4,9 @@ import { ReportPreview, type ReportPreviewProps } from '../components/ReportPrev
 import { alaPdfSource } from '../api/dashboards'
 import type { NativeStackScreenProps } from '@react-navigation/native-stack'
 import { BarChart3, Building2, Flag } from 'lucide-react-native'
-import { DashboardFilterToolbar, DashboardPeriodBar } from '../components/DashboardFilters'
-import { dashboardDisplayName, dashboardIconKey, exportAlaPdf, isGoalsBySector, isIndicatorAnalysis, isQuestionsAudit, isScihHygiene, isSectorHistory, type DashboardSummary, type TabData } from '../api/dashboards'
+import { DashboardPublication, publicationMonth } from '../components/DashboardPublication'
+import { DashboardFilterToolbar, DashboardPeriodBar, rangeForPreset } from '../components/DashboardFilters'
+import { dashboardDisplayName, dashboardIconKey, exportAlaPdf, exportIndicatorAnalysisExcel, isGoalsBySector, isIndicatorAnalysis, isQuestionsAudit, isScihHygiene, isSectorHistory, type DashboardSummary, type TabData } from '../api/dashboards'
 import { QuestionsAuditView } from '../components/QuestionsAuditView'
 import { PullRefreshControl } from '../components/PullRefreshIndicator'
 import {
@@ -26,16 +27,17 @@ import { SectorHistoryView, sectorHistoryCopy, type SectorHistoryFilter } from '
 import { ExportPdfChip } from '../components/ExportPdfChip'
 import { GoalChartCard } from '../components/GoalChartCard'
 import { KpiHero } from '../components/KpiHero'
-import { errorText, readData } from '../api/client'
+import { errorText } from '../api/client'
 import { plural } from '../api/types'
 import { useAuth } from '../auth/AuthProvider'
 import { endOfDay, formatRange, startOfDay, type Range } from '../components/DateRange'
 import { afterUi, useReduceMotion } from '../components/motion'
 import { DashboardHeader } from '../components/DashboardHeader'
 import { AlertBox, EmptyState, FilterChip, PrimaryButton } from '../components/ui'
+import emptyCalendarSearch from '../../assets/animations/empty-calendar-search.json'
 import { contentFrame, useLayout } from '../layout'
 import type { DashboardsStack } from '../navigation/types'
-import { dashboardEntryKey, peekEntry } from '../modules/entry'
+import { dashboardEntryKey, dashboardMonthQuery, ensureDashboards, ensureTabData, peekEntry, peekTab } from '../modules/entry'
 import { colors, font, radius, typography } from '../theme'
 type Props = NativeStackScreenProps<DashboardsStack, 'Dashboard'>
 type Period = 'month' | '7d' | '30d' | 'lastMonth' | 'custom'
@@ -54,31 +56,8 @@ function appendSectorIds(query: URLSearchParams, ids: string[]) {
 }
 
 function rangeFor(period: Period, custom: Range | null): Range {
-  const now = new Date()
-  const year = now.getFullYear()
-  const month = now.getMonth()
-  switch (period) {
-    case '7d':
-      return {
-        from: startOfDay(new Date(year, month, now.getDate() - 6)),
-        to: endOfDay(now),
-      }
-    case '30d':
-      return {
-        from: startOfDay(new Date(year, month, now.getDate() - 29)),
-        to: endOfDay(now),
-      }
-    case 'lastMonth':
-      return {
-        from: new Date(year, month - 1, 1),
-        to: endOfDay(new Date(year, month, 0)),
-      }
-    case 'custom':
-      if (custom) return { from: startOfDay(custom.from), to: endOfDay(custom.to) }
-      return { from: new Date(year, month, 1), to: endOfDay(now) }
-    default:
-      return { from: new Date(year, month, 1), to: endOfDay(now) }
-  }
+  if (period === 'custom' && custom) return { from: startOfDay(custom.from), to: endOfDay(custom.to) }
+  return rangeForPreset(period === 'custom' ? 'month' : period)
 }
 
 export function DashboardScreen({ navigation, route }: Props) {
@@ -89,11 +68,12 @@ export function DashboardScreen({ navigation, route }: Props) {
   const layout = useLayout()
   const wideHistory = layout.innerWidth >= 680 * Math.max(1, layout.fontScale)
   const seeded = peekEntry<DashboardSummary>(dashboardEntryKey(id))
+  const firstTab = seeded?.tabs[0]?.key ?? ''
   const [dashboard, setDashboard] = useState<DashboardSummary | null>(seeded)
-  const [tabKey, setTabKey] = useState(seeded?.tabs[0]?.key ?? '')
+  const [tabKey, setTabKey] = useState(firstTab)
   const [period, setPeriod] = useState<Period>('month')
   const [custom, setCustom] = useState<Range | null>(null)
-  const [data, setData] = useState<TabData | null>(null)
+  const [data, setData] = useState<TabData | null>(() => (firstTab ? peekTab(id, firstTab, dashboardMonthQuery()) : null))
   const [historyFilter, setHistoryFilter] = useState<SectorHistoryFilter>({
     sectors: [],
     goals: [],
@@ -108,8 +88,6 @@ export function DashboardScreen({ navigation, route }: Props) {
   const [exporting, setExporting] = useState(false)
   const [exportError, setExportError] = useState('')
   const [updatedAt, setUpdatedAt] = useState<Date | null>(null)
-  const cache = useRef(new Map<string, TabData>())
-  const inflight = useRef(new Map<string, Promise<TabData>>())
   const requestSeq = useRef(0)
   const dataRef = useRef<TabData | null>(null)
   useEffect(() => {
@@ -125,9 +103,32 @@ export function DashboardScreen({ navigation, route }: Props) {
   const periods = monthly ? MONTH_PERIODS : PERIODS
   const reduceMotion = useReduceMotion()
 
+  const tabQuery = useCallback((key: string, nextRange = range) => {
+    const query = new URLSearchParams({
+      from: nextRange.from.toISOString(),
+      to: nextRange.to.toISOString(),
+    })
+    const type = dashboard?.tabs.find((item) => item.key === key)?.type
+    const sectorIds = type === 'sector_history'
+      ? historyFilter.sectors
+      : type === 'questions_audit'
+        ? auditSectors
+        : type === 'indicator_analysis' || type === 'scih_hygiene'
+          ? analysisFilter.sectors
+          : []
+    appendSectorIds(query, sectorIds)
+    return query.toString()
+  }, [analysisFilter.sectors, auditSectors, dashboard, historyFilter.sectors, range])
+
   const loadDashboard = useCallback(async () => {
     try {
-      const next = await readData<DashboardSummary>(`/api/v1/dashboards/${id}`)
+      const list = await ensureDashboards()
+      const next = list.find((item) => item.id === id)
+      if (!next) {
+        setError('Painel indisponível.')
+        setLoading(false)
+        return
+      }
       setDashboard(next)
       setTabKey((current) => (next.tabs.some((item) => item.key === current) ? current : (next.tabs[0]?.key ?? '')))
       if (!next.tabs.length) setLoading(false)
@@ -139,76 +140,41 @@ export function DashboardScreen({ navigation, route }: Props) {
   }, [id])
 
   useEffect(() => {
-    const task = queueMicrotask(() => {
+    queueMicrotask(() => {
       void loadDashboard()
     })
-    return () => {
-      void task
-    }
   }, [loadDashboard])
-
-  const ensureTab = useCallback((key: string, query: string, fresh = false) => {
-    const cacheKey = `${key}?${query}`
-    if (!fresh) {
-      const hit = cache.current.get(cacheKey)
-      if (hit) return Promise.resolve(hit)
-      const pending = inflight.current.get(cacheKey)
-      if (pending) return pending
-    }
-    const path = `/api/v1/dashboards/${id}/tabs/${key}?${query}${fresh ? '&fresh=1' : ''}`
-    const job = readData<TabData>(path)
-      .then((data) => {
-        cache.current.set(cacheKey, data)
-        return data
-      })
-      .finally(() => {
-        if (inflight.current.get(cacheKey) === job) inflight.current.delete(cacheKey)
-      })
-    inflight.current.set(cacheKey, job)
-    return job
-  }, [id])
 
   const loadTab = useCallback(
     async (mode: 'auto' | 'refresh' = 'auto') => {
       if (!tabKey) return
-      const query = new URLSearchParams({
-        from: range.from.toISOString(),
-        to: range.to.toISOString(),
-      })
-      const sectorIds = monthly ? historyFilter.sectors : auditTab ? auditSectors : (analysisTab || hygieneTab) ? analysisFilter.sectors : []
-      appendSectorIds(query, sectorIds)
-      const qs = query.toString()
-      const cacheKey = `${tabKey}?${qs}`
+      const qs = tabQuery(tabKey)
       const seq = ++requestSeq.current
+      const cached = mode === 'refresh' ? null : peekTab(id, tabKey, qs)
 
-      // Abertura / troca de aba: só memória. Rede só na 1ª vez ou no refresh manual.
-      if (mode === 'auto' && cache.current.has(cacheKey)) {
+      if (cached) {
         startTransition(() => {
-          setData(cache.current.get(cacheKey) as TabData)
+          setData(cached)
           setLoading(false)
           setSwitching(false)
           setQuietUpdate(false)
           setRefreshing(false)
         })
-        return
       }
 
-      const keepContent = dataRef.current?.tab.key === tabKey
+      const keepContent = Boolean(cached) || dataRef.current?.tab.key === tabKey
       if (mode === 'refresh') {
-        cache.current.delete(cacheKey)
-        inflight.current.delete(cacheKey)
         setSwitching(false)
         setQuietUpdate(false)
         setRefreshing(true)
-      } else {
+      } else if (!cached) {
         setRefreshing(false)
-        // Mesma aba: mantém o conteúdo e só mostra “Atualizando…” (evita sumir e voltar).
         setSwitching(!keepContent)
         setQuietUpdate(keepContent)
       }
 
       try {
-        const next = await ensureTab(tabKey, qs, mode === 'refresh')
+        const next = await ensureTabData(id, tabKey, qs, mode === 'refresh')
         if (seq !== requestSeq.current) return
         startTransition(() => {
           setData(next)
@@ -220,7 +186,7 @@ export function DashboardScreen({ navigation, route }: Props) {
           setRefreshing(false)
         })
       } catch (caught) {
-        if (seq === requestSeq.current) {
+        if (seq === requestSeq.current && !cached) {
           setError(errorText(caught))
           setLoading(false)
           setSwitching(false)
@@ -229,7 +195,7 @@ export function DashboardScreen({ navigation, route }: Props) {
         }
       }
     },
-    [analysisFilter.sectors, analysisTab, auditSectors, auditTab, ensureTab, historyFilter.sectors, hygieneTab, monthly, range, tabKey],
+    [id, tabKey, tabQuery],
   )
 
   useEffect(() => {
@@ -238,8 +204,33 @@ export function DashboardScreen({ navigation, route }: Props) {
     })
   }, [loadTab])
 
+  useEffect(() => {
+    if (!dashboard) return
+    const query = new URLSearchParams({
+      from: range.from.toISOString(),
+      to: range.to.toISOString(),
+    }).toString()
+    let cancelled = false
+    const timer = setTimeout(() => {
+      void (async () => {
+        for (const item of dashboard.tabs) {
+          if (cancelled) return
+          if (item.key === tabKey || peekTab(id, item.key, query)) continue
+          try {
+            await ensureTabData(id, item.key, query)
+          } catch {
+            // Falhas de prefetch não bloqueiam a aba ativa.
+          }
+        }
+      })()
+    }, 600)
+    return () => {
+      cancelled = true
+      clearTimeout(timer)
+    }
+  }, [dashboard, id, range, tabKey])
+
   const refresh = useCallback(() => {
-    cache.current.clear()
     if (!dashboard) void loadDashboard()
     void loadTab('refresh')
   }, [dashboard, loadDashboard, loadTab])
@@ -271,7 +262,25 @@ export function DashboardScreen({ navigation, route }: Props) {
     }
   }, [dashboard, exporting, historyFilter.goals, historyFilter.sectors, id, monthly, range, tabKey])
 
-  const exportScope = `${tabKey}|${period}|${historyFilter.sectors.join(',')}|${historyFilter.goals.join(',')}`
+  const exportExcel = useCallback(async () => {
+    if (!tabKey || exporting) return
+    setExporting(true)
+    setExportError('')
+    try {
+      await exportIndicatorAnalysisExcel(id, tabKey, {
+        from: range.from.toISOString(),
+        to: range.to.toISOString(),
+        sectorIds: analysisFilter.sectors,
+        goals: analysisFilter.goals,
+      })
+    } catch (caught) {
+      setExportError(errorText(caught))
+    } finally {
+      setExporting(false)
+    }
+  }, [analysisFilter.goals, analysisFilter.sectors, exporting, id, range, tabKey])
+
+  const exportScope = `${tabKey}|${period}|${historyFilter.sectors.join(',')}|${historyFilter.goals.join(',')}|${analysisFilter.sectors.join(',')}|${analysisFilter.goals.join(',')}`
   const [exportScopeSeen, setExportScopeSeen] = useState(exportScope)
   if (exportScope !== exportScopeSeen) {
     setExportScopeSeen(exportScope)
@@ -293,16 +302,15 @@ export function DashboardScreen({ navigation, route }: Props) {
     })
     if (next?.type === 'questions_audit') appendSectorIds(query, auditSectors)
     if (next?.type === 'indicator_analysis' || next?.type === 'scih_hygiene') appendSectorIds(query, analysisFilter.sectors)
-    const cached = cache.current.get(`${key}?${query.toString()}`)
+    const cached = peekTab(id, key, query.toString())
     setTabKey(key)
     if (cached) {
-      // Aba já vista: pinta do cache na hora, sem esqueleto (DESIGN §6 / registro).
       setData(cached)
       setSwitching(false)
       return
     }
     setSwitching(true)
-  }, [analysisFilter.sectors, auditSectors, custom, dashboard, period, range])
+  }, [analysisFilter.sectors, auditSectors, custom, dashboard, id, period, range])
 
   const current = data && data.tab.key === tabKey ? data : null
   const geral = current && isGoalsBySector(current) ? current : null
@@ -339,6 +347,7 @@ export function DashboardScreen({ navigation, route }: Props) {
     const source = audit?.sector_options ?? audit?.sectors ?? []
     return source.filter((item) => item.id != null).map((item) => ({ value: String(item.id), label: item.name }))
   }, [audit])
+  const month = period === '7d' || period === '30d' ? null : publicationMonth(range)
   const filterActive = history
     ? historyFilter.sectors.length > 0 || historyFilter.goals.length > 0
     : audit
@@ -352,14 +361,19 @@ export function DashboardScreen({ navigation, route }: Props) {
   return (
     <View style={styles.page}>
       <DashboardHeader
+        detail
         busy={refreshing}
-        showBack={!isRoot}
+        showBack
+        backHint={isRoot ? 'Volta para a lista de módulos' : 'Volta para a lista de painéis'}
+        backLabel={isRoot ? 'Voltar para Módulos' : 'Voltar para Dashboards'}
         title={dashboard ? dashboardDisplayName(dashboard.name) : route.params.name}
         subtitle={updatedAt ? `Atualizado às ${updatedAt.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}` : ''}
         tabKey={tabKey}
         tabs={dashboard?.tabs ?? []}
-        onBack={isRoot ? undefined : () => navigation.goBack()}
-        onSwitchModule={() => void leaveModule()}
+        action={dashboard?.id === id && dashboard.can_publish_indicators && month ? (
+          <DashboardPublication key={id + '/' + month} id={id} name={dashboard.name} month={month} />
+        ) : null}
+        onBack={isRoot ? () => void leaveModule() : () => navigation.goBack()}
         onTab={selectTab}
       />
       <View style={styles.filterBar}>
@@ -380,10 +394,14 @@ export function DashboardScreen({ navigation, route }: Props) {
               />
             )}
             actions={
-              history && !switching ? (
-                <ExportPdfChip exporting={exporting} label={historyCopy.pdfLabel} onPress={() => void exportPdf()} />
-              ) : geral && !switching ? (
-                <ExportPdfChip exporting={exporting} label="Baixar PDF da aba Geral" onPress={() => void exportPdf()} />
+              (history || geral || analysis) && !switching ? (
+                history ? (
+                  <ExportPdfChip exporting={exporting} label={historyCopy.pdfLabel} onPress={() => void exportPdf()} />
+                ) : analysis ? (
+                  <ExportPdfChip exporting={exporting} format="excel" label="Baixar detalhamento em Excel" onPress={() => void exportExcel()} />
+                ) : (
+                  <ExportPdfChip exporting={exporting} label="Baixar PDF da aba Geral" onPress={() => void exportPdf()} />
+                )
               ) : null
             }
             onClear={
@@ -494,7 +512,7 @@ export function DashboardScreen({ navigation, route }: Props) {
               data={showGoals ? goals : []}
               ItemSeparatorComponent={GoalSeparator}
               keyExtractor={(item) => item.key}
-              ListEmptyComponent={<EmptyState icon={BarChart3} message="Sem avaliações no período" hint="Escolha outro período para ver a conformidade das metas." />}
+              ListEmptyComponent={<EmptyState icon={BarChart3} lottie={emptyCalendarSearch} message="Sem avaliações no período" hint="Escolha outro período para ver a conformidade das metas." />}
               ListHeaderComponent={
                 <View>
                   {exportError ? (
@@ -543,7 +561,14 @@ export function DashboardScreen({ navigation, route }: Props) {
               onFilter={setHistoryFilter}
             />
           ) : analysis ? (
-            <IndicatorAnalysisView busy={switching} data={analysis} filter={analysisFilter} onFilter={setAnalysisFilter} />
+            <>
+              {exportError ? (
+                <View style={styles.alert}>
+                  <AlertBox tone="error" message={exportError} />
+                </View>
+              ) : null}
+              <IndicatorAnalysisView busy={switching} data={analysis} filter={analysisFilter} onFilter={setAnalysisFilter} />
+            </>
           ) : hygiene ? (
             <ScihHygieneView busy={switching} data={hygiene} />
           ) : error ? null : auditTab ? (
@@ -573,11 +598,21 @@ function GoalSeparator() {
 const styles = StyleSheet.create({
   page: { flex: 1, backgroundColor: colors.page },
   scroll: { paddingBottom: 48, flexGrow: 1 },
-  filterBar: { marginTop: -20, paddingTop: 14, paddingBottom: 6, backgroundColor: colors.page, borderTopLeftRadius: radius.xl, borderTopRightRadius: radius.xl, overflow: 'hidden' },
-  body: { paddingTop: 8, position: 'relative' },
+  filterBar: {
+    marginTop: -20,
+    paddingTop: 16,
+    paddingBottom: 10,
+    backgroundColor: colors.page,
+    borderTopLeftRadius: radius.xl,
+    borderTopRightRadius: radius.xl,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.lineSoft,
+    overflow: 'hidden',
+  },
+  body: { paddingTop: 12, position: 'relative' },
   fill: { flex: 1 },
   alert: { gap: 8, marginBottom: 12 },
-  sectionHead: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: 8, marginBottom: 10 },
-  sectionTitle: { color: colors.ink, fontFamily: font.bold, fontSize: typography.section.fontSize },
+  sectionHead: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: 8, paddingTop: 4, marginBottom: 12 },
+  sectionTitle: { color: colors.ink, fontFamily: font.semibold, fontSize: typography.section.fontSize },
   sectionHint: { color: colors.muted, fontFamily: font.medium, fontSize: typography.meta.fontSize },
 })

@@ -1,17 +1,21 @@
 import { StyleSheet, Text } from 'react-native'
-import { Download } from 'lucide-react-native'
+import { Download, FileSpreadsheet } from 'lucide-react-native'
 import { LoadingDots } from './LoadingDots'
 import { PressableScale } from './motion'
 import { CHIP_HIT_SLOP } from './ui'
-import { colors, font, radius, shadowSoft, typography } from '../theme'
+import { colors, font, radius, typography } from '../theme'
 
-type Props = { label: string; exporting: boolean; onPress: () => void }
+type Props = { label: string; exporting: boolean; onPress: () => void; format?: 'pdf' | 'excel' }
 
-/** Chip "PDF" dos relatórios das abas. */
-export function ExportPdfChip({ label, exporting, onPress }: Props) {
+/** Chip de exportação ("PDF" ou "Excel") das abas dos dashboards. */
+export function ExportPdfChip({ label, exporting, onPress, format = 'pdf' }: Props) {
+  const isExcel = format === 'excel'
+  const Icon = isExcel ? FileSpreadsheet : Download
+  const text = isExcel ? 'Excel' : 'PDF'
+  const busyLabel = isExcel ? 'Gerando Excel' : 'Gerando PDF'
   return (
     <PressableScale
-      accessibilityLabel={exporting ? 'Gerando PDF' : label}
+      accessibilityLabel={exporting ? busyLabel : label}
       accessibilityRole="button"
       accessibilityState={{ busy: exporting, disabled: exporting }}
       disabled={exporting}
@@ -24,8 +28,8 @@ export function ExportPdfChip({ label, exporting, onPress }: Props) {
         <LoadingDots />
       ) : (
         <>
-          <Download color={colors.navy} size={14} strokeWidth={2.2} />
-          <Text style={styles.text}>PDF</Text>
+          <Icon color={isExcel ? colors.okStrong : colors.navy} size={15} strokeWidth={2.1} />
+          <Text style={styles.text}>{text}</Text>
         </>
       )}
     </PressableScale>
@@ -38,12 +42,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 6,
     minHeight: 48,
-    paddingHorizontal: 12,
+    paddingHorizontal: 14,
     borderRadius: radius.pill,
-    backgroundColor: colors.white,
+    backgroundColor: colors.fill,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.line,
-    ...shadowSoft,
   },
   busy: { opacity: 0.75 },
   text: { color: colors.navy, fontFamily: font.semibold, fontSize: typography.meta.fontSize },

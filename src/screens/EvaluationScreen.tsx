@@ -50,6 +50,7 @@ import {
   tap,
   type PendingItem,
 } from '../components/answer'
+import { ConfirmationActions, ConfirmationSummary } from '../components/Confirmation'
 import { DeleteEvaluationSheet } from '../components/DeleteEvaluationSheet'
 import { useLayout } from '../layout'
 import { notifyEvaluationSaved } from '../components/EvaluationSavedNotice'
@@ -1372,20 +1373,31 @@ export function EvaluationScreen({ route, navigation }: Props) {
         ) : null}
       </Sheet>
 
-      <Sheet open={Boolean(riskToDisable)} title="Desativar bloco de risco?" onClose={() => setRiskToDisable(null)}>
-        <Text style={styles.intentText}>As respostas vinculadas a este bloco serão removidas.</Text>
-        <PrimaryButton
-          size="lg"
-          style={styles.reviewSave}
-          title="Desativar e limpar respostas"
-          tone="danger"
-          onPress={() => {
-            if (!riskToDisable) return
-            answerQuestion(riskToDisable, [], true)
-            setRiskToDisable(null)
-          }}
-        />
-        <PrimaryButton style={styles.reviewBack} title="Manter respostas" tone="ghost" onPress={() => setRiskToDisable(null)} />
+      <Sheet
+        open={Boolean(riskToDisable)}
+        title="Desativar bloco de risco"
+        onClose={() => setRiskToDisable(null)}
+        footer={
+          <ConfirmationActions
+            confirmLabel="Desativar e limpar"
+            cancelLabel="Manter respostas"
+            busy={false}
+            destructive
+            onClose={() => setRiskToDisable(null)}
+            onConfirm={() => {
+              if (!riskToDisable) return
+              answerQuestion(riskToDisable, [], true)
+              setRiskToDisable(null)
+            }}
+          />
+        }
+      >
+        <View style={styles.reviewCard}>
+          {riskToDisable && (
+            <ConfirmationSummary details={[{ label: 'Bloco', value: riskToDisable.group_name || riskToDisable.text }]} />
+          )}
+          <Text style={styles.intentText}>As respostas vinculadas a este bloco serão removidas.</Text>
+        </View>
       </Sheet>
 
       <Sheet
@@ -1393,15 +1405,21 @@ export function EvaluationScreen({ route, navigation }: Props) {
         title="Revisar respostas"
         onClose={() => busy !== 'save' && setReviewOpen(false)}
         footer={
-          <>
-            <PrimaryButton disabled={pending} label={busy === 'save' ? 'Salvando avaliação' : 'Salvar avaliação'} loading={busy === 'save'} size="lg" title="Salvar avaliação" onPress={() => void commit()} />
-            <PrimaryButton disabled={pending} style={styles.reviewBack} title="Editar respostas" tone="ghost" onPress={() => setReviewOpen(false)} />
-          </>
+          <ConfirmationActions
+            confirmLabel={busy === 'save' ? 'Salvando avaliação' : 'Salvar avaliação'}
+            cancelLabel="Editar respostas"
+            busy={busy === 'save'}
+            disabled={pending}
+            onClose={() => setReviewOpen(false)}
+            onConfirm={() => void commit()}
+          />
         }
       >
         <View style={styles.reviewCard}>
-          <Text style={styles.reviewForm}>{upper(selected?.name)}</Text>
-          <Text style={styles.reviewSummary}>{store.summary().answered} de {counted.length} respondidas</Text>
+          <ConfirmationSummary details={[
+            { label: 'Formulário', value: selected?.name || 'Não informado' },
+            { label: 'Respondidas', value: store.summary().answered + ' de ' + counted.length },
+          ]} />
         </View>
 
         {reviewIdentity.length ? (

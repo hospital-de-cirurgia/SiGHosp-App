@@ -50,7 +50,7 @@ export function EvaluationCard({
       >
         {!dense ? (
           <View accessible={false} importantForAccessibility="no" style={[styles.avatar, draft && styles.avatarDraft]}>
-            <ClipboardCheck color={draft ? colors.warn : colors.navy} size={18} strokeWidth={2.2} />
+            <ClipboardCheck color={draft ? colors.warn : colors.navy} size={18} strokeWidth={1.5} />
           </View>
         ) : (
           <View accessible={false} importantForAccessibility="no" style={[styles.rail, draft && styles.railDraft]} />
@@ -61,7 +61,7 @@ export function EvaluationCard({
               {title}
             </Text>
             <Text style={styles.date}>{whenLabel}</Text>
-            <ChevronRight color={colors.faint} size={16} strokeWidth={2.25} />
+            <ChevronRight color={colors.faint} size={16} strokeWidth={1.5} />
           </View>
           <Text numberOfLines={1} style={[styles.subtitle, dense && styles.subtitleDense]}>
             {[evaluationSubtitle(item), ...meta].filter(Boolean).join(' · ')}
@@ -93,7 +93,7 @@ const styles = StyleSheet.create({
   },
   cardDense: {
     alignItems: 'center',
-    gap: 10,
+    gap: 8,
     borderRadius: 0,
     borderWidth: 0,
     borderBottomWidth: StyleSheet.hairlineWidth,
@@ -108,8 +108,8 @@ const styles = StyleSheet.create({
   rail: { width: 3, alignSelf: 'stretch', borderRadius: 2, backgroundColor: colors.line, marginVertical: 2 },
   railDraft: { backgroundColor: colors.warn },
   copy: { flex: 1, minWidth: 0 },
-  top: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  title: { flex: 1, color: colors.ink, fontFamily: font.bold, fontSize: typography.itemTitle.fontSize },
+  top: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  title: { flex: 1, color: colors.ink, fontFamily: font.semibold, fontSize: typography.itemTitle.fontSize },
   titleDense: { fontSize: typography.secondary.fontSize },
   date: { color: colors.muted, fontFamily: font.medium, fontSize: typography.meta.fontSize },
   subtitle: { color: colors.body, fontFamily: font.medium, fontSize: typography.meta.fontSize, marginTop: 2, marginRight: 18 },
@@ -117,5 +117,5 @@ const styles = StyleSheet.create({
   metaRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 6, marginRight: 18 },
   draft: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999, backgroundColor: colors.warnSoft },
   draftDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: colors.warn },
-  draftText: { color: colors.warn, fontFamily: font.bold, fontSize: typography.micro.fontSize },
+  draftText: { color: colors.warn, fontFamily: font.semibold, fontSize: typography.micro.fontSize },
 })

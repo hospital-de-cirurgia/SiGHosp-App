@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   Image,
-  Pressable,
   ScrollView,
   StyleSheet,
   Text,
@@ -12,28 +11,26 @@ import * as Haptics from 'expo-haptics'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useFocusEffect, useNavigation } from '@react-navigation/native'
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack'
-import { StatusBar } from 'expo-status-bar'
-import { BrandBackdrop } from '../components/BrandBackdrop'
-import { Clock3, Layers, LockKeyhole, WifiOff } from 'lucide-react-native'
+import { ArrowRight, Clock3, Layers, LockKeyhole, Settings, WifiOff } from 'lucide-react-native'
 import Animated, { Easing, LinearTransition } from 'react-native-reanimated'
-import { initials, MODULE_DASHBOARDS, MODULE_FORMULARIOS, type AppModule } from '../api/types'
+import { type AppModule } from '../api/types'
 import { useAuth } from '../auth/AuthProvider'
+import { MODULE_SHEET_RADIUS, ModuleHeader } from '../components/HomeHeader'
 import { LoadingDots } from '../components/LoadingDots'
 import { ErrorFeedback } from '../components/ErrorFeedback'
+import { ModuleCover } from '../components/ModuleCover'
 import { FadeIn, PressableScale, useReduceMotion } from '../components/motion'
 import { PullRefreshControl, PullRefreshIndicator } from '../components/PullRefreshIndicator'
-import { EmptyState, PrimaryButton } from '../components/ui'
-import { contentFrame, useLayout } from '../layout'
-import { moduleLook } from '../modules/catalog'
+import { EmptyState, PrimaryButton, useStatusBar } from '../components/ui'
+import { cellWidth, contentFrame, useLayout } from '../layout'
+import { moduleLook, supportsModule } from '../modules/catalog'
 import { InboxBell } from '../components/Inbox'
 import { prefetchModule } from '../modules/entry'
-import { cachedPulses, loadPulses, type ModulePulse } from '../modules/pulse'
 import type { ModulesStack } from '../navigation/types'
-import { colors, font, motion, radius, typography } from '../theme'
+import { colors, font, motion, radius, shadow, typography } from '../theme'
 
-const SHEET_RADIUS = 28
 const CARD_GAP = 12
-/** Cabeçalho como era antes da paleta 60-30-10: navy clínico, degradê e arte do login. */
+const TABLET_COLUMNS = 3
 const reflow = LinearTransition.duration(motion.fast).easing(Easing.out(Easing.cubic))
 
 const listNotices = {
@@ -58,8 +55,12 @@ const listNotices = {
   },
 }
 
-function supportsModule(id: string) {
-  return id === MODULE_FORMULARIOS || id === MODULE_DASHBOARDS
+/** Pelo relógio do aparelho; o plantão da madrugada ainda é “boa noite”. */
+function greeting(now: Date) {
+  const hour = now.getHours()
+  if (hour >= 5 && hour < 12) return 'Bom dia'
+  if (hour >= 12 && hour < 18) return 'Boa tarde'
+  return 'Boa noite'
 }
 
 export function ModulesScreen() {
@@ -74,7 +75,6 @@ export function ModulesScreen() {
   const [openingId, setOpeningId] = useState<string | null>(null)
   const opening = useRef(false)
   const reloadModulesRef = useRef(reloadModules)
-  const [pulses, setPulses] = useState<Record<string, ModulePulse>>(() => cachedPulses() ?? {})
 
   useEffect(() => {
     reloadModulesRef.current = reloadModules
@@ -86,23 +86,14 @@ export function ModulesScreen() {
     }, []),
   )
 
-  useFocusEffect(
-    useCallback(() => {
-      let active = true
-      void loadPulses(modules.map((module) => module.id)).then((next) => {
-        if (active) setPulses(next)
-      })
-      return () => {
-        active = false
-      }
-    }, [modules]),
-  )
-
   const available = modules.filter((module) => supportsModule(module.id))
-  // Grade de cartões iguais: uma coluna no telefone, duas no tablet em pé, três deitado.
-  const columns = layout.innerWidth >= 840 ? 3 : layout.listColumns
-  const cardWidth = columns > 1 ? Math.floor((layout.innerWidth - CARD_GAP * (columns - 1)) / columns) : undefined
+  // Tablet: três por linha. Telefone: empilhados, baixos o bastante para três caberem na tela.
+  const columns = layout.isTablet ? TABLET_COLUMNS : layout.listColumns
+  const cardWidth = Math.floor(cellWidth(layout.innerWidth, columns, CARD_GAP))
   const firstName = user?.name?.trim().split(/\s+/)[0]
+  const salutation = firstName ? `${greeting(new Date())}, ${firstName}.` : `${greeting(new Date())}.`
+  // Os cartões já mostram quantos são; a linha só diz o que fazer quando há escolha.
+  const headerDetail = available.length > 1 ? `${salutation} Escolha um módulo.` : salutation
   const profileLabel = user?.name ? `Perfil de ${user.name}` : 'Abrir perfil'
   const refreshLabel = modulesError && modulesError !== 'forbidden' ? 'Tentar novamente' : 'Atualizar lista'
 
@@ -133,53 +124,37 @@ export function ModulesScreen() {
     }
   }
 
-  return (
-    <View style={[styles.page, { paddingTop: insets.top }]}>
-      <StatusBar style="light" />
-      <View style={styles.heroWrap}>
-        <BrandBackdrop />
-        <Image
-          accessible={false}
-          pointerEvents="none"
-          source={require('../../assets/sighosp-login-mobile.webp')}
-          resizeMode="cover"
-          style={styles.artwork}
-        />
-        <View style={[styles.hero, contentFrame(layout)]}>
-          <View style={styles.heroTop}>
-            <Image
-              accessibilityLabel="SIGHosp"
-              accessibilityRole="image"
-              resizeMode="contain"
-              source={require('../../assets/sighosp-login-logo.png')}
-              style={[styles.logo, layout.isTablet && styles.logoTablet]}
-            />
-            <View style={styles.accountActions}>
-            <InboxBell />
-            <PressableScale
-              accessibilityLabel={profileLabel}
-              accessibilityRole="button"
-              accessibilityState={{ disabled: !!openingId }}
-              disabled={!!openingId}
-              style={[styles.profile, !!openingId && styles.dimmed]}
-              onPress={() => navigation.navigate('Profile')}
-            >
-              <View style={styles.avatar}>
-                <Text accessible={false} maxFontSizeMultiplier={1.5} style={styles.avatarText}>
-                  {initials(user?.name)}
-                </Text>
-              </View>
-              <Text accessible={false} numberOfLines={1} style={styles.profileLabel}>Perfil</Text>
-            </PressableScale>
-            </View>
-          </View>
-          <Text accessibilityRole="header" style={[styles.hello, layout.isTablet && styles.helloTablet]}>
-            {firstName ? `Olá, ${firstName}` : 'Olá'}
-          </Text>
-        </View>
+  const brandBar = (
+    <View style={styles.brandBar}>
+      <Image
+        accessibilityLabel="SIGHosp"
+        accessibilityRole="image"
+        resizeMode="contain"
+        source={require('../../assets/sighosp-login-logo.png')}
+        style={[styles.logo, layout.isTablet && styles.logoTablet]}
+      />
+      <View style={styles.accountActions}>
+        <InboxBell />
+        <PressableScale
+          accessibilityLabel={profileLabel}
+          accessibilityRole="button"
+          accessibilityState={{ disabled: !!openingId }}
+          disabled={!!openingId}
+          style={[styles.profile, !!openingId && styles.dimmed]}
+          onPress={() => navigation.navigate('Profile')}
+        >
+          <Settings color={colors.onDark} size={22} strokeWidth={2} />
+        </PressableScale>
       </View>
+    </View>
+  )
 
-      <View style={[styles.sheet, layout.isTablet && styles.sheetTablet]}>
+  useStatusBar('light')
+  return (
+    <View style={styles.page}>
+      <ModuleHeader bar={brandBar} detail={headerDetail} title="Módulos" />
+
+      <View style={styles.sheet}>
         <ScrollView
           ref={scroll}
           contentContainerStyle={[styles.scroll, { paddingBottom: Math.max(insets.bottom, 24) + 20 }]}
@@ -187,12 +162,7 @@ export function ModulesScreen() {
           showsVerticalScrollIndicator={false}
           style={styles.scroller}
         >
-          <View style={contentFrame(layout)}>
-            <View style={styles.sectionHead}>
-              <Text accessibilityRole="header" style={styles.sectionTitle}>Módulos</Text>
-              <View style={styles.sectionRule} />
-            </View>
-
+          <View style={[styles.frame, contentFrame(layout)]}>
             {modules.length === 0 ? (
               <View style={styles.recovery}>
                 {modulesError ? (
@@ -208,7 +178,7 @@ export function ModulesScreen() {
                 />
               </View>
             ) : (
-              <FadeIn>
+              <FadeIn duration={motion.slow} from={12}>
                 {modulesError ? (
                   <View style={styles.openFailure}>
                     <ErrorFeedback key={modulesError} {...listNotices[modulesError]} />
@@ -231,7 +201,7 @@ export function ModulesScreen() {
                   </View>
                 ) : null}
                 <Animated.View layout={reduceMotion ? undefined : reflow}>
-                  <View style={styles.doors}>
+                  <View style={styles.covers}>
                     {available.map((module) => (
                       <ModuleCard
                         key={module.id}
@@ -239,7 +209,6 @@ export function ModulesScreen() {
                         width={cardWidth}
                         disabled={!!openingId}
                         loading={openingId === module.id}
-                        pulse={pulses[module.id]}
                         onPress={() => void open(module)}
                       />
                     ))}
@@ -257,118 +226,81 @@ export function ModulesScreen() {
 
 type ModuleCardProps = {
   module: AppModule
-  /** Largura do cartão na grade; sem valor, ocupa a linha inteira. */
-  width?: number
-  pulse?: ModulePulse
+  width: number
   disabled: boolean
   loading: boolean
   onPress: () => void
 }
 
-function ModuleCard({ module, width, pulse, disabled, loading, onPress }: ModuleCardProps) {
+function ModuleCard({ module, width, disabled, loading, onPress }: ModuleCardProps) {
   const look = moduleLook(module.id, module.icon)
-  const reduceMotion = useReduceMotion()
-  const label = [module.name, look.blurb, pulse?.label].filter(Boolean).join(', ')
+  const layout = useLayout()
 
   return (
-    <Pressable
+    <PressableScale
       accessibilityHint="Abre o módulo"
-      accessibilityLabel={loading ? `Abrindo ${module.name}` : label}
+      accessibilityLabel={loading ? `Abrindo ${module.name}` : `${module.name}, ${look.blurb}`}
       accessibilityRole="button"
       accessibilityState={{ busy: loading, disabled }}
       disabled={disabled}
-      style={width ? { width } : undefined}
+      scaleTo={0.98}
+      style={[styles.card, { width }, disabled && !loading && styles.dimmed]}
       onPress={onPress}
     >
-      {({ pressed }) => (
-        <Animated.View
-          style={[
-            styles.card,
-            (pressed || loading) && styles.cardOpening,
-            disabled && !loading && styles.dimmed,
-            !reduceMotion && {
-              transitionProperty: 'transform',
-              transitionDuration: pressed ? 100 : motion.fast,
-              transform: [{ scale: pressed ? 0.98 : 1 }],
-            },
-          ]}
-        >
-          <View style={styles.mark}>
-            {loading ? (
-              <LoadingDots color={colors.navy} />
-            ) : (
-              <look.Icon accessible={false} color={colors.accentDeep} size={28} strokeWidth={1.75} />
-            )}
-          </View>
-          <View>
+      <View style={styles.cardClip}>
+        <View style={[styles.cover, layout.isTablet && styles.coverTablet]}>
+          <ModuleCover moduleId={module.id} />
+        </View>
+        <View style={styles.caption}>
+          <View style={styles.copy}>
             <Text style={styles.name}>{module.name}</Text>
             <Text style={styles.blurb}>{look.blurb}</Text>
-            {pulse?.count ? (
-              <View style={styles.pulse}>
-                <Text style={styles.pulseText}>{pulse.label}</Text>
-              </View>
-            ) : null}
           </View>
-        </Animated.View>
-      )}
-    </Pressable>
+          <View style={styles.go}>
+            {loading ? (
+              <LoadingDots color={colors.onAccent} />
+            ) : (
+              <ArrowRight accessible={false} color={colors.onAccent} size={20} strokeWidth={2.25} />
+            )}
+          </View>
+        </View>
+      </View>
+    </PressableScale>
   )
 }
 
 const styles = StyleSheet.create({
-  page: { flex: 1, backgroundColor: colors.navy },
-  heroWrap: { overflow: 'hidden' },
+  page: { flex: 1, backgroundColor: colors.page },
   scroller: { flex: 1 },
   scroll: { flexGrow: 1 },
   dimmed: { opacity: 0.5 },
-  hero: { paddingTop: 16, paddingBottom: SHEET_RADIUS + 24 },
-  artwork: { ...StyleSheet.absoluteFill, width: '100%', height: '100%', opacity: 0.42 },
-  heroTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 16 },
-  accountActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  brandBar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginBottom: 20 },
+  accountActions: { flexDirection: 'row', alignItems: 'center', gap: 8, flexShrink: 0 },
   logo: { width: 156, aspectRatio: 1397 / 340, flexShrink: 1 },
   logoTablet: { width: 200 },
-  profile: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 8, flexShrink: 0 },
-  avatar: {
-    width: 48,
-    height: 48,
-    borderRadius: radius.pill,
-    backgroundColor: colors.accent,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  avatarText: { color: colors.white, fontFamily: font.bold, fontSize: 15 },
-  profileLabel: { color: colors.onDark, fontFamily: font.semibold, fontSize: typography.label.fontSize },
-  hello: { color: colors.onDark, fontFamily: font.extrabold, fontSize: 30, lineHeight: 36, letterSpacing: -0.6, marginTop: 24 },
-  helloTablet: { fontSize: 34, lineHeight: 40, marginTop: 32 },
+  profile: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center', borderRadius: radius.lg },
   sheet: {
     flex: 1,
-    marginTop: -SHEET_RADIUS,
-    paddingTop: 24,
+    marginTop: -20,
+    paddingTop: 20,
     backgroundColor: colors.page,
-    borderTopLeftRadius: SHEET_RADIUS,
-    borderTopRightRadius: SHEET_RADIUS,
+    borderTopLeftRadius: MODULE_SHEET_RADIUS,
+    borderTopRightRadius: MODULE_SHEET_RADIUS,
     overflow: 'hidden',
   },
-  sheetTablet: { paddingTop: 32 },
-  sectionHead: { marginBottom: 16, gap: 8 },
-  sectionTitle: { color: colors.ink, fontFamily: font.bold, fontSize: 22, lineHeight: 28, letterSpacing: -0.4 },
-  sectionRule: { width: 28, height: 3, borderRadius: radius.pill, backgroundColor: colors.accent },
+  frame: { flexGrow: 1 },
   recovery: { width: '100%', maxWidth: 460, alignSelf: 'center', gap: 16, flexGrow: 1, justifyContent: 'center' },
   openFailure: { marginBottom: 20 },
-  doors: { flexDirection: 'row', flexWrap: 'wrap', gap: CARD_GAP },
-  card: {
-    flexGrow: 1,
-    gap: 12,
-    padding: 16,
-    borderRadius: radius.lg,
-    borderWidth: 1.5,
-    borderColor: colors.line,
-    backgroundColor: colors.surface,
-  },
-  cardOpening: { borderColor: colors.accentDeep },
-  mark: { height: 28, alignSelf: 'flex-start', justifyContent: 'center' },
-  name: { color: colors.ink, fontFamily: font.extrabold, ...typography.section, letterSpacing: -0.3 },
-  blurb: { color: colors.muted, fontFamily: font.medium, ...typography.secondary, marginTop: 2 },
-  pulse: { alignSelf: 'flex-start', marginTop: 10, paddingHorizontal: 12, paddingVertical: 6, borderRadius: radius.pill, backgroundColor: colors.accent },
-  pulseText: { color: colors.onAccent, fontFamily: font.bold, fontSize: 14, lineHeight: 18, fontVariant: ['tabular-nums'] },
+  covers: { flexDirection: 'row', flexWrap: 'wrap', gap: CARD_GAP },
+  // `flexGrow` definido faz o PressableScale preencher a altura da linha: os três ficam iguais.
+  card: { ...shadow, flexGrow: 0, borderRadius: radius.lg, backgroundColor: colors.white },
+  // O recorte fica dentro da superfície para não apagar a sombra do cartão.
+  cardClip: { flexGrow: 1, borderRadius: radius.lg, borderWidth: 1, borderColor: colors.line, overflow: 'hidden' },
+  cover: { height: 96, backgroundColor: colors.navy },
+  coverTablet: { height: 136 },
+  caption: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingVertical: 12 },
+  copy: { flex: 1, minWidth: 0 },
+  name: { color: colors.ink, fontFamily: font.semibold, ...typography.section },
+  blurb: { color: colors.muted, fontFamily: font.medium, ...typography.meta, marginTop: 2 },
+  go: { width: 40, height: 40, borderRadius: radius.pill, backgroundColor: colors.accent, alignItems: 'center', justifyContent: 'center' },
 })

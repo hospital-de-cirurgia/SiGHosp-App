@@ -35,7 +35,7 @@ Uso em telefone e tablet, no Android e no iOS, durante o turno. A pessoa entra c
 
 - Nome: SIGHosp.
 - Login com conta institucional.
-- Paleta 60-30-10 confirmada: 60% `#FFFFFF`, 30% `#10182B`, 10% `#D4AF37`.
+- Paleta 60-30-10 confirmada: 60% `#FFFFFF`, 30% `#10182B`, 10% `#0066CC` (azul clínico no claro, texto branco) com `#38BDF8` sobre `navy`.
 - Marca em `assets/`: logo e arte de login do SIGHosp.
 
 ## Evidence on Hand

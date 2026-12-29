@@ -12,7 +12,7 @@
     },
     "android": {
       "package": "com.sighosp.app",
-      "versionCode": 12,
+      "versionCode": 13,
       "permissions": [
         "REQUEST_INSTALL_PACKAGES"
       ],
@@ -34,7 +34,7 @@
         }
       ],
       "adaptiveIcon": {
-        "backgroundColor": "#10182B",
+        "backgroundColor": "#121A33",
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"

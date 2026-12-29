@@ -16,7 +16,7 @@ import { GoalFlag } from './GoalFlag'
 import { KpiHero } from './KpiHero'
 import { RankBars } from './RankBars'
 import { MultipleChoice } from './ui'
-import { colors, font, radius, shadowSoft, typography } from '../theme'
+import { colors, dashboardCardSurface, font, typography } from '../theme'
 import { afterUi } from './motion'
 import { useLayout } from '../layout'
 
@@ -327,7 +327,7 @@ function ConformityTrend({ points }: { points: TrendPoint[] }) {
             <Line key={tick} stroke={colors.lineSoft} strokeWidth={1} x1={TREND_LEFT} x2={width - TREND_RIGHT} y1={yAt(tick)} y2={yAt(tick)} />
           ))}
           {domain.ticks.map((tick) => (
-            <SvgText key={`label-${tick}`} fill={colors.muted} fontFamily={font.semibold} fontSize={10} textAnchor="end" x={TREND_LEFT - 6} y={yAt(tick) + 3}>
+            <SvgText key={`label-${tick}`} fill={colors.muted} fontFamily={font.semibold} fontSize={typography.micro.fontSize} textAnchor="end" x={TREND_LEFT - 6} y={yAt(tick) + 3}>
               {tick}
             </SvgText>
           ))}
@@ -350,8 +350,8 @@ function ConformityTrend({ points }: { points: TrendPoint[] }) {
               <SvgText
                 key={`value-${point.month}`}
                 fill={colors.navy}
-                fontFamily={font.bold}
-                fontSize={10}
+                fontFamily={font.semibold}
+                fontSize={typography.micro.fontSize}
                 textAnchor="middle"
                 x={point.x}
                 y={above ? point.y - lift : point.y + lift}
@@ -361,7 +361,7 @@ function ConformityTrend({ points }: { points: TrendPoint[] }) {
             )
           })}
           {placed.map((point) => (
-            <SvgText key={`month-${point.month}`} fill={colors.body} fontFamily={font.semibold} fontSize={10} textAnchor="middle" x={point.x} y={TREND_H - 6}>
+            <SvgText key={`month-${point.month}`} fill={colors.body} fontFamily={font.semibold} fontSize={typography.micro.fontSize} textAnchor="middle" x={point.x} y={TREND_H - 6}>
               {monthTick(point.month, withYear)}
             </SvgText>
           ))}
@@ -424,16 +424,12 @@ const styles = StyleSheet.create({
   splitWide: { flexDirection: 'row', alignItems: 'flex-start' },
   splitCard: { flex: 1, minWidth: 0 },
   card: {
-    backgroundColor: colors.surface,
-    borderRadius: radius.lg,
+    ...dashboardCardSurface,
     padding: 16,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.line,
-    ...shadowSoft,
     marginTop: 12,
   },
   cardHead: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 10, marginBottom: 12 },
-  cardTitle: { flex: 1, minWidth: 0, color: colors.ink, fontFamily: font.bold, ...typography.itemTitle },
+  cardTitle: { flex: 1, minWidth: 0, color: colors.ink, fontFamily: font.semibold, ...typography.itemTitle },
   empty: { color: colors.muted, fontFamily: font.medium, fontSize: typography.meta.fontSize },
   tableCard: { padding: 0, overflow: 'hidden' },
   tableToolbar: {
@@ -447,7 +443,7 @@ const styles = StyleSheet.create({
     borderBottomColor: colors.lineSoft,
   },
   tableToolbarCopy: { flex: 1, minWidth: 0, gap: 6 },
-  tableToolbarTitle: { color: colors.ink, fontFamily: font.bold, fontSize: 15, lineHeight: 20 },
+  tableToolbarTitle: { color: colors.ink, fontFamily: font.semibold, fontSize: 15, lineHeight: 20 },
   groupPressed: { opacity: 0.65 },
   questionGroup: { backgroundColor: colors.white, paddingHorizontal: 12 },
   questionRow: { paddingVertical: 12, gap: 8, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.line },
@@ -455,7 +451,7 @@ const styles = StyleSheet.create({
   questionMetrics: { flexDirection: 'row', gap: 6 },
   questionMetric: { flex: 1, minWidth: 0 },
   questionMetricLabel: { color: colors.muted, fontFamily: font.semibold, fontSize: typography.micro.fontSize },
-  questionMetricValue: { color: colors.ink, fontFamily: font.bold, fontSize: typography.meta.fontSize, ...TABULAR },
+  questionMetricValue: { color: colors.ink, fontFamily: font.semibold, fontSize: typography.meta.fontSize, ...TABULAR },
   tableEmpty: { padding: 16 },
   tableRow: { flexDirection: 'row', alignItems: 'center', minHeight: 44, backgroundColor: colors.white },
   tableHead: { minHeight: 36, backgroundColor: colors.navy },
@@ -464,8 +460,8 @@ const styles = StyleSheet.create({
   tableMeta: { flex: 1.5, minWidth: 0, color: colors.ink, fontFamily: font.semibold, fontSize: 12, lineHeight: 16, paddingHorizontal: 10, paddingVertical: 8 },
   tableLabel: { flex: 1.5, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 8, paddingVertical: 8 },
   tableLabelText: { flex: 1, minWidth: 0, color: colors.ink, fontFamily: font.semibold, fontSize: 12, lineHeight: 16 },
-  tableNum: { flex: 1, minWidth: 0, textAlign: 'right', color: colors.ink, fontFamily: font.medium, fontSize: 11, lineHeight: 14, paddingRight: 6, ...TABULAR },
-  tablePct: { flex: 1, minWidth: 0, textAlign: 'right', color: colors.ink, fontFamily: font.bold, fontSize: 11, lineHeight: 14, paddingRight: 8, ...TABULAR },
-  tableHeadText: { color: colors.white, fontFamily: font.bold, fontSize: 10, lineHeight: 13 },
-  tableTotalText: { fontFamily: font.bold },
+  tableNum: { flex: 1, minWidth: 0, textAlign: 'right', color: colors.ink, fontFamily: font.medium, fontSize: typography.micro.fontSize, lineHeight: typography.micro.lineHeight, paddingRight: 6, ...TABULAR },
+  tablePct: { flex: 1, minWidth: 0, textAlign: 'right', color: colors.ink, fontFamily: font.semibold, fontSize: typography.micro.fontSize, lineHeight: typography.micro.lineHeight, paddingRight: 8, ...TABULAR },
+  tableHeadText: { color: colors.white, fontFamily: font.semibold, fontSize: typography.micro.fontSize, lineHeight: typography.micro.lineHeight },
+  tableTotalText: { fontFamily: font.semibold },
 })
